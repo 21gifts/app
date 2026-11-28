@@ -617,8 +617,9 @@ interface HeldWalletStep {
  * the confirm fixture {@link WALLET_SEND_PIN_OPEN_MS} after it opened, and so
  * does **Try again** under `send-confirm-wallet-error`. `sendTo` puts a
  * known receiver into the field and reads it at once, exactly like
- * **Continue** on the input step (`/wallet?send=<username>`, opened by the
- * public Fond page's **Send from your wallet**, see `useSendLink`).
+ * **Continue** on the input step (`/wallet?send=<username>`, opened by
+ * **Send from your wallet** on the public Fond page or a member profile, see
+ * `useSendLink`).
  *
  * @returns The current step, drafts, and actions.
  */

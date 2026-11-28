@@ -58,7 +58,7 @@ async function signIn(page: Page, username: string): Promise<void> {
   });
 }
 
-test('Function: FondSendButton — signed out, the Fond page shows no Send from your wallet', async ({
+test('Function: SendFromWalletButton — signed out, the Fond page shows no Send from your wallet', async ({
   page,
 }) => {
   await fulfillSpot(page);
@@ -67,7 +67,7 @@ test('Function: FondSendButton — signed out, the Fond page shows no Send from 
   await expect(page.getByRole('link', { name: 'Send from your wallet' })).toHaveCount(0);
 });
 
-test('Function: FondSendButton — signed in without a ready wallet, the page stays as it is', async ({
+test('Function: SendFromWalletButton — signed in without a ready wallet, the Fond page stays as it is', async ({
   page,
 }) => {
   await fulfillSpot(page);
@@ -78,7 +78,7 @@ test('Function: FondSendButton — signed in without a ready wallet, the page st
   await expect(page.getByRole('link', { name: 'Send from your wallet' })).toHaveCount(0);
 });
 
-test('Function: FondSendButton — the Fond account itself gets no Send from your wallet', async ({
+test('Function: SendFromWalletButton — the Fond account itself gets no Send from your wallet', async ({
   page,
 }) => {
   await fulfillSpot(page);

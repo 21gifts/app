@@ -9,8 +9,8 @@ vi.mock('@/components/QrCode', () => ({
   ),
 }));
 
-vi.mock('@/components/FondSendButton', () => ({
-  FondSendButton: ({ username }: { username: string }) => (
+vi.mock('@/components/SendFromWalletButton', () => ({
+  SendFromWalletButton: ({ username }: { username: string }) => (
     <p data-testid="fond-send" data-username={username} />
   ),
 }));

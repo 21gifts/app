@@ -46,6 +46,7 @@ import {
   dailyRosterSchema,
   fondPayoutListSchema,
   fondSummarySchema,
+  openLoansSchema,
   fondPayoutInvoiceSchema,
   fondDepositAddressSchema,
   trustActionResultSchema,
@@ -100,6 +101,7 @@ import {
   type DailyRoster,
   type FondPayout,
   type FondSummary,
+  type OpenLoan,
   type FondPayoutInvoice,
   type OwnerFunding,
   type PasskeyBegin,
@@ -2428,6 +2430,23 @@ export async function fetchFondSummary(username: string): Promise<FondSummary | 
     throw new Error(`Failed to fetch Fond summary: ${response.status}`);
   }
   return fondSummarySchema.parse(await response.json());
+}
+
+/**
+ * Fetches the public list of open loans.
+ *
+ * Reads the same-origin `GET /loans/open` proxy and validates the body with
+ * {@link openLoansSchema}.
+ *
+ * @returns The open loans in the api's order.
+ * @throws Error on a non-2xx status or a body that fails validation.
+ */
+export async function fetchOpenLoans(): Promise<OpenLoan[]> {
+  const response = await fetch('/loans/open');
+  if (!response.ok) {
+    throw new Error(`Failed to fetch open loans: ${response.status}`);
+  }
+  return openLoansSchema.parse(await response.json());
 }
 
 /** One cursor-paginated page of the forum feed. */

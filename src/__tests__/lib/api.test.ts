@@ -74,6 +74,7 @@ import {
   fetchViewForumList,
   fetchViewProfile,
   fetchFondSummary,
+  fetchOpenLoans,
   fetchPreviousWallets,
   deletePreviousWallet,
   fetchHeldShareBoxes,
@@ -338,6 +339,48 @@ describe('fetchFondSummary', () => {
   it('throws when the body fails validation', async () => {
     stubFetch({ ok: true, status: 200, body: { username: 'tondo-fond' } });
     await expect(fetchFondSummary('tondo-fond')).rejects.toThrow();
+  });
+});
+
+describe('fetchOpenLoans', () => {
+  const loans = [
+    {
+      messageId: 'loan-ana',
+      accountId: 'acc-ana',
+      name: 'Ana',
+      currency: 'BTC',
+      outstanding: 9000,
+      overdue: true,
+    },
+    {
+      messageId: 'loan-ben',
+      accountId: 'acc-ben',
+      name: 'Ben',
+      currency: 'USD',
+      outstanding: '12.50',
+      overdue: false,
+    },
+  ];
+
+  it('returns the validated list from the same-origin proxy path', async () => {
+    const fetchMock = stubFetch({ ok: true, status: 200, body: loans });
+    await expect(fetchOpenLoans()).resolves.toEqual(loans);
+    expect(fetchMock).toHaveBeenCalledWith('/loans/open');
+  });
+
+  it('reads a { loans } envelope as the same list', async () => {
+    stubFetch({ ok: true, status: 200, body: { loans } });
+    await expect(fetchOpenLoans()).resolves.toEqual(loans);
+  });
+
+  it('throws on a non-ok response', async () => {
+    stubFetch({ ok: false, status: 503, body: { error: 'unavailable' } });
+    await expect(fetchOpenLoans()).rejects.toThrow('Failed to fetch open loans: 503');
+  });
+
+  it('throws when the body fails validation', async () => {
+    stubFetch({ ok: true, status: 200, body: [{ ...loans[0], outstanding: '9000' }] });
+    await expect(fetchOpenLoans()).rejects.toThrow();
   });
 });
 

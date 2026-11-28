@@ -61,7 +61,14 @@ describe('useSendLink', () => {
 
   it.each([
     ['a full address', 'bob@example.com'],
-    ['a payment request', 'lnbc1example'],
+    // A real BOLT11 request is far longer than the 32 characters a username
+    // may have. A short `lnbc…` text is a valid username and is read as the
+    // member address `<username>@<host>` (see the test below).
+    [
+      'a payment request',
+      'lnbc21000n1p54u09dpp5gyjj0mzas99ht7ryr67cwkllhun2zxmurqpcpcc7sv7hwl86nkyshp5ewnunlsxs9mz7ctw5x5a8re84asfyuhxr7herhyx54qlz20whr5q',
+    ],
+    ['a payment request with the `lightning:` scheme', 'lightning:lnbc21n1p54u09d'],
     ['an empty value', ''],
   ])('removes and ignores %s', (_label, value) => {
     window.history.replaceState(
@@ -77,6 +84,17 @@ describe('useSendLink', () => {
     expect(openSend).not.toHaveBeenCalled();
     expect(sendTo).not.toHaveBeenCalled();
     expect(window.location.search).toBe('');
+  });
+
+  it('reads a username that starts like a payment request only as a member address', () => {
+    window.history.replaceState(null, '', '/wallet?send=lnbc1example');
+    const sendTo = vi.fn();
+    renderHook(() => {
+      useSendLink(vi.fn(), sendWith(sendTo));
+    });
+    expect(sendTo).toHaveBeenCalledTimes(1);
+    expect(sendTo).toHaveBeenCalledWith('lnbc1example@21.gifts');
+    expect(sendTo).not.toHaveBeenCalledWith('lnbc1example');
   });
 
   it('does nothing without the parameter', () => {

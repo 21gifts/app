@@ -5322,6 +5322,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/members/[accountId]:send-from-wallet",
+    "label": "/members/[accountId] send-from-wallet",
+    "visual": "state-members-send-from-wallet",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/members/[accountId]:images",
     "label": "/members/[accountId] images",
     "visual": "state-members-images",
@@ -7071,6 +7077,12 @@
     "id": "/view/[viewKey]:cannot-receive",
     "label": "/view/[viewKey] cannot-receive",
     "visual": "state-view-cannot-receive",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/view/[viewKey]:send-from-wallet",
+    "label": "/view/[viewKey] send-from-wallet",
+    "visual": "state-view-send-from-wallet",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -11073,6 +11085,42 @@
     "id": "/fonds/[username]:loading",
     "label": "/fonds/[username] loading",
     "visual": "state-fonds-loading",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/loans:default",
+    "label": "/loans default",
+    "visual": "screen-loans",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/loans:signed-in",
+    "label": "/loans signed-in",
+    "visual": "state-open-loans-signed-in",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/loans:no-rate",
+    "label": "/loans no-rate",
+    "visual": "state-open-loans-no-rate",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/loans:empty",
+    "label": "/loans empty",
+    "visual": "state-open-loans-empty",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/loans:error",
+    "label": "/loans error",
+    "visual": "state-open-loans-error",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/loans:loading",
+    "label": "/loans loading",
+    "visual": "state-open-loans-loading",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   }
 ]

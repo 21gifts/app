@@ -21,7 +21,9 @@ export const SEND_LINK_PARAM = 'send';
  * `history.replaceState`, so a later visit of this entry shows the page
  * itself, as `useReceiveLink` does for `?receive=1`. A value that is not a
  * valid username (`usernameProblem`) is removed and ignored. Without a send
- * flow nothing happens.
+ * flow (`send` is `undefined`, as on `/wallet/phrase`) nothing happens and the
+ * parameter stays. Signed out, `OnboardingGate` does not mount `WalletScreen`,
+ * so the parameter stays in the address until the signed-in view runs this.
  *
  * @param openSend - The page's Send opener.
  * @param send - The page's send flow, or `undefined` where the page has no Send.

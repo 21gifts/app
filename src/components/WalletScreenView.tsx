@@ -52,8 +52,10 @@ export type WalletScreenViewProps = UseWalletPhraseResult & {
  * recovery phrase yet (no `passkeyCredentialId`), home adds a small **Back up
  * your wallet** link to **Account security** (`/security`). `?receive=1`
  * opens Receive (`useReceiveLink`), and `?send=<username>` opens Send with
- * that member's address already read (`useSendLink`, the public Fond page's
- * **Send from your wallet**).
+ * that member's address already read (`useSendLink`, **Send from your
+ * wallet** on the public Fond page or a member profile), landing on the
+ * amount step; Back then returns
+ * to the Send input step, then home, then to the page the member came from.
  *
  * @param props - Phrase state, surface, and optional wallet balance and send state.
  * @returns The card, and the one-step Back registered through `AppShellTopLeft`.

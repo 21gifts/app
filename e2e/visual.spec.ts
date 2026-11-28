@@ -15986,6 +15986,66 @@ test.describe('onboarding screens', () => {
     await shotScreen(page, 'state-members-accountId-software-developer');
   });
 
+  test('state /members/[accountId] send-from-wallet', async ({ page }) => {
+    const memberId = '22222222-2222-4222-8222-222222222222';
+    await fulfillSpot(page);
+    await page.addInitScript(() => {
+      localStorage.setItem('21gifts.session', 'sess-e2e');
+    });
+    await page.route(/\/me$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...E2E_ACCOUNT,
+          name: 'Ada',
+          location: null,
+          username: 'alice',
+          lightningAddress: null,
+          rulesAgreedAt: 1_700_000_001,
+          setup: null,
+          missing: [],
+          walletRequired: true,
+          walletBackupSeenAt: 1,
+          passkeyCredentialId: 'cred-seed',
+        }),
+      });
+    });
+    await page.route(`**/forum/members/${memberId}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: memberId,
+          name: 'Carol',
+          location: null,
+          role: 'verified',
+          username: 'carol',
+          lightningAddress: 'carol@21.gifts',
+          createdAt: '2026-01-15T12:00:00.000Z',
+          aboutMe: 'Hello from Carol.',
+          profileMessage: null,
+          postCount: 0,
+          replyCount: 0,
+        }),
+      });
+    });
+    await page.route(`**/forum/members/${memberId}/activity`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(EMPTY_ACTIVITY),
+      });
+    });
+    // `balance-ready` pins the wallet as ready (Playwright builds only).
+    await page.goto(`/members/${memberId}?visual=balance-ready`);
+    await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible();
+    await expect(page.getByText('carol@21.gifts')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Send from your wallet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Shop sticker' })).toBeVisible();
+    await shotScreen(page, 'state-members-send-from-wallet');
+  });
+
   test('state /members images', async ({ page }) => {
     // state-members-images
     const memberId = '22222222-2222-4222-8222-222222222222';
@@ -26858,6 +26918,88 @@ test.describe('onboarding screens', () => {
     await expect(page.getByText("Can't receive yet")).toBeVisible();
     await expect(page.getByText('alice@', { exact: false })).toHaveCount(0);
     await shotScreen(page, 'state-view-cannot-receive');
+  });
+
+  test('state /view/[viewKey] send-from-wallet', async ({ page }) => {
+    const memberId = '22222222-2222-4222-8222-222222222222';
+    const carolViewKey = 'c'.repeat(64);
+    await fulfillSpot(page);
+    await page.addInitScript(() => {
+      localStorage.setItem('21gifts.session', 'sess-e2e');
+    });
+    await page.route(/\/me$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...E2E_ACCOUNT,
+          name: 'Ada',
+          username: 'alice',
+          rulesAgreedAt: 1_700_000_001,
+          setup: null,
+          missing: [],
+          walletRequired: true,
+          walletBackupSeenAt: 1,
+          passkeyCredentialId: 'cred-seed',
+        }),
+      });
+    });
+    await page.route(new RegExp(`/view-key/${carolViewKey}$`), async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: memberId,
+          name: 'Carol',
+          location: null,
+          username: 'carol',
+          lightningAddress: 'carol@21.gifts',
+          lightningAddressVerified: true,
+          createdAt: 1,
+          hasPasskey: true,
+          aboutMe: null,
+        }),
+      });
+    });
+    await page.route('**/view-key/**/activity**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(VIEW_RECEIVED_ACTIVITY),
+      });
+    });
+    await page.route(`**/forum/members/${memberId}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: memberId,
+          name: 'Carol',
+          location: null,
+          role: 'verified',
+          username: 'carol',
+          lightningAddress: 'carol@21.gifts',
+          createdAt: '2026-01-15T12:00:00.000Z',
+          aboutMe: null,
+          profileMessage: null,
+          postCount: 0,
+          replyCount: 0,
+        }),
+      });
+    });
+    await page.route(`**/forum/members/${memberId}/activity`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(VIEW_RECEIVED_ACTIVITY),
+      });
+    });
+    // `balance-ready` pins the wallet as ready (Playwright builds only).
+    await page.goto(`/view/${carolViewKey}?visual=balance-ready`);
+    await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible();
+    await expect(page.getByText('carol@21.gifts')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Send from your wallet' })).toBeVisible();
+    await shotScreen(page, 'state-view-send-from-wallet');
   });
 
   test('state /view about-filled', async ({ page }) => {
@@ -48857,5 +48999,90 @@ test.describe('fonds screen', () => {
     await page.goto('/fonds/tondo-fond');
     await expect(page.getByText('Loading…')).toBeVisible();
     await shotScreen(page, 'state-fonds-loading');
+  });
+});
+
+test.describe('open loans screen', () => {
+  test('screen /loans default', async ({ page }) => {
+    await fulfillSpot(page);
+    await page.goto('/loans');
+    await expect(page.getByRole('heading', { level: 1, name: 'Open loans' })).toBeVisible();
+    const rows = page.getByRole('list', { name: 'Open loans' }).getByRole('listitem');
+    await expect(rows).toHaveCount(4);
+    await expect(rows.nth(0)).toContainText("₱1'500.00 · ₿26'786");
+    await expect(rows.nth(2)).toContainText("₿42'000 · $42.00");
+    await shotScreen(page, 'screen-loans');
+  });
+
+  test('state /loans signed-in', async ({ page }) => {
+    await fulfillSpot(page);
+    await page.addInitScript(() => {
+      localStorage.setItem('21gifts.session', 'sess-e2e');
+    });
+    await page.route(/\/me$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...E2E_ACCOUNT,
+          name: 'Ada',
+          username: 'ada',
+          rulesAgreedAt: 1,
+          setup: null,
+          missing: [],
+          walletRequired: true,
+          walletBackupSeenAt: 1,
+          passkeyCredentialId: 'cred-seed',
+        }),
+      });
+    });
+    await page.goto('/loans');
+    await expect(page.getByRole('button', { name: 'Menu' })).toBeVisible();
+    await expect(
+      page.getByRole('list', { name: 'Open loans' }).getByRole('link', { name: 'Maria' }),
+    ).toHaveAttribute('href', '/members/acc-maria');
+    await shotScreen(page, 'state-open-loans-signed-in');
+  });
+
+  test('state /loans no-rate', async ({ page }) => {
+    await fulfillSpot(page, {});
+    await page.goto('/loans');
+    const rows = page.getByRole('list', { name: 'Open loans' }).getByRole('listitem');
+    await expect(rows).toHaveCount(4);
+    await expect(rows.nth(0)).toContainText('Ana');
+    await expect(rows.nth(1)).toContainText("₱1'500.00");
+    await shotScreen(page, 'state-open-loans-no-rate');
+  });
+
+  test('state /loans empty', async ({ page }) => {
+    await page.route('**/loans/open', async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    });
+    await page.goto('/loans');
+    await expect(page.getByText('There are no open loans right now.')).toBeVisible();
+    await shotScreen(page, 'state-open-loans-empty');
+  });
+
+  test('state /loans error', async ({ page }) => {
+    await page.route('**/loans/open', async (route) => {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Loans unavailable' }),
+      });
+    });
+    await page.goto('/loans');
+    await expect(page.getByText('Could not load the open loans. Please try again.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await shotScreen(page, 'state-open-loans-error');
+  });
+
+  test('state /loans loading', async ({ page }) => {
+    await page.route('**/loans/open', async () => {
+      // never fulfill
+    });
+    await page.goto('/loans');
+    await expect(page.getByText('Loading…')).toBeVisible();
+    await shotScreen(page, 'state-open-loans-loading');
   });
 });
