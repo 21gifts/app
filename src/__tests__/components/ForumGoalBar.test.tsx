@@ -475,9 +475,9 @@ describe('ForumGoalBar on a posted loan', () => {
     expect(screen.queryByText(/₿12'500/)).toBeNull();
   });
 
-  it('reads a fiat loan as funded once its sats are full, whatever its percent', () => {
+  it('keeps a fiat loan collecting while its currency is short, even with full sats', () => {
     noFetch();
-    renderWithLocale(
+    const { container } = renderWithLocale(
       <ForumGoalBar
         sats={25_000}
         goalSats={25_000}
@@ -491,6 +491,29 @@ describe('ForumGoalBar on a posted loan', () => {
         onLend={vi.fn()}
       />,
     );
+    expect(container.querySelector('[data-loan-block="collecting"]')).not.toBeNull();
+    expect(screen.queryByText('Fully funded')).toBeNull();
+    expect(screen.getByText('50%')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Lend' })).toBeTruthy();
+  });
+
+  it('reads a fiat loan as funded once its currency reaches the goal, with fewer sats', () => {
+    noFetch();
+    const { container } = renderWithLocale(
+      <ForumGoalBar
+        sats={20_000}
+        goalSats={25_000}
+        rateDay={RATE_DAY}
+        goalCurrency="CHF"
+        goalAmount="20"
+        amountChf="20.00"
+        goalRepayable
+        messageId="m1"
+        ledgerCollapsed
+        onLend={vi.fn()}
+      />,
+    );
+    expect(container.querySelector('[data-loan-block="funded"]')).not.toBeNull();
     expect(screen.getByText('Fully funded')).toBeTruthy();
     expect(screen.getByText('100%')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Lend' })).toBeNull();

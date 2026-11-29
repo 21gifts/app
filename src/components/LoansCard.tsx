@@ -12,7 +12,7 @@ import { ButtonLink } from '@/components/ui';
 import { useMyLoans } from '@/hooks/useMyLoans';
 import { useSpotRate } from '@/hooks/useSpotRate';
 import type { MyLoan } from '@/lib/api';
-import { forumGoalPercent } from '@/lib/forum-goal';
+import { forumAskFunded, forumAskPercent } from '@/lib/forum-goal';
 import { definedDueLabel, isCollecting, summarizeLoans } from '@/lib/loan-repay';
 import { formatBitcoin, formatFiatDisplay, satsToFiatAmount } from '@/lib/stats-money';
 
@@ -34,6 +34,12 @@ function localDay(date: Date): string {
  * its own fiat-defined goal bar and label. Shares waiting for a lender's wallet
  * are a muted line of their own, never part of the amount to send.
  *
+ * Whether a loan is funded is {@link forumAskFunded}: a fiat loan once the
+ * collected amount in its own currency reaches the goal, a bitcoin loan once
+ * its sats do. That rule decides the status line, the border, the due line,
+ * and the collecting link. The list percent is {@link forumAskPercent}, the same
+ * percent the bars show.
+ *
  * @param props - Card placement.
  * @returns The loan card, or `null` while unavailable or when there are no loans.
  */
@@ -48,8 +54,12 @@ export function LoansCard({ place }: LoansCardProps): ReactElement | null {
   if (loans === null || loans.loans.length === 0) {
     return null;
   }
-  const summary = summarizeLoans(loans, numberFormat);
-  const collecting = loans.loans.some(isCollecting);
+  // Funded follows the ask in its own unit, like the bars: a fiat loan once its currency
+  // reaches the goal (21gifts/api#632), not when its sats pass `goalSats`.
+  const summary = summarizeLoans(loans, numberFormat, forumAskFunded);
+  const collecting = loans.loans.some((loan) =>
+    isCollecting({ fundedAt: forumAskFunded(loan) ? 'funded' : null, closedAt: loan.closedAt }),
+  );
   const definedPayable = definedDueLabel(loans.loans, 'payable', numberFormat);
   const definedWaiting = definedDueLabel(loans.loans, 'waiting', numberFormat);
   const single = summary.count === 1;
@@ -291,7 +301,7 @@ export function LoansCard({ place }: LoansCardProps): ReactElement | null {
               </Link>
               <span className="shrink-0 tabular-nums text-app-muted">
                 {t('forum.goalPercent', {
-                  percent: String(forumGoalPercent(loan.sats, loan.goalSats)),
+                  percent: String(forumAskPercent(loan)),
                 })}
               </span>
             </li>

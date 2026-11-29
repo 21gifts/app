@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatDefinedGoalAmount,
+  forumAskFunded,
   forumAskPercent,
   forumFiatGoalPercent,
   forumGoalPercent,
@@ -167,5 +168,110 @@ describe('forumAskPercent', () => {
       forumAskPercent({ sats: 5, goalSats: 10, goalCurrency: 'USD', goalAmount: 'nope' }),
     ).toBe(50);
     expect(forumAskPercent({ sats: 5, goalSats: 10, goalCurrency: 'USD' })).toBe(50);
+  });
+});
+
+describe('forumAskFunded', () => {
+  it('uses the sats for a bitcoin or legacy ask', () => {
+    expect(forumAskFunded({ sats: 21_000, goalSats: 21_000 })).toBe(true);
+    expect(forumAskFunded({ sats: 30_000, goalSats: 21_000, goalCurrency: 'BTC' })).toBe(true);
+    expect(forumAskFunded({ sats: 20_999, goalSats: 21_000, goalCurrency: 'BTC' })).toBe(false);
+  });
+
+  it('is not funded without a positive finite goal or finite sats', () => {
+    expect(forumAskFunded({ sats: 5, goalSats: 0 })).toBe(false);
+    expect(forumAskFunded({ sats: 5, goalSats: Number.NaN })).toBe(false);
+    expect(forumAskFunded({ sats: Number.POSITIVE_INFINITY, goalSats: 10 })).toBe(false);
+  });
+
+  it('is funded once the collected amount in the loan currency reaches the goal', () => {
+    for (const [code, field] of [
+      ['USD', 'amountUsd'],
+      ['CHF', 'amountChf'],
+      ['EUR', 'amountEur'],
+      ['PHP', 'amountPhp'],
+    ] as const) {
+      // Fewer sats than asked: the currency decides.
+      expect(
+        forumAskFunded({
+          sats: 1,
+          goalSats: 1_000,
+          goalCurrency: code,
+          goalAmount: '20',
+          [field]: '20.00',
+        }),
+      ).toBe(true);
+      expect(
+        forumAskFunded({
+          sats: 1,
+          goalSats: 1_000,
+          goalCurrency: code,
+          goalAmount: '20.125',
+          [field]: '20.13',
+        }),
+      ).toBe(true);
+    }
+  });
+
+  it('is not funded while the loan currency is short, even when the sats passed the goal', () => {
+    expect(
+      forumAskFunded({
+        sats: 2_000,
+        goalSats: 1_000,
+        goalCurrency: 'CHF',
+        goalAmount: '20',
+        amountChf: '19.99',
+        amountUsd: '25.00',
+      }),
+    ).toBe(false);
+    expect(
+      forumAskFunded({
+        sats: 2_000,
+        goalSats: 1_000,
+        goalCurrency: 'EUR',
+        goalAmount: '20.125',
+        amountEur: '20.12',
+      }),
+    ).toBe(false);
+  });
+
+  it('is not funded without a usable snapshot or with a zero goal', () => {
+    expect(
+      forumAskFunded({ sats: 2_000, goalSats: 1_000, goalCurrency: 'USD', goalAmount: '20' }),
+    ).toBe(false);
+    expect(
+      forumAskFunded({
+        sats: 2_000,
+        goalSats: 1_000,
+        goalCurrency: 'USD',
+        goalAmount: '20',
+        amountUsd: null,
+      }),
+    ).toBe(false);
+    expect(
+      forumAskFunded({
+        sats: 2_000,
+        goalSats: 1_000,
+        goalCurrency: 'USD',
+        goalAmount: '20',
+        amountUsd: '20',
+      }),
+    ).toBe(false);
+    expect(
+      forumAskFunded({
+        sats: 2_000,
+        goalSats: 1_000,
+        goalCurrency: 'USD',
+        goalAmount: '0',
+        amountUsd: '1.00',
+      }),
+    ).toBe(false);
+  });
+
+  it('falls back to the sats when the defined amount is unusable', () => {
+    expect(
+      forumAskFunded({ sats: 10, goalSats: 10, goalCurrency: 'USD', goalAmount: 'nope' }),
+    ).toBe(true);
+    expect(forumAskFunded({ sats: 10, goalSats: 10, goalCurrency: 'USD' })).toBe(true);
   });
 });

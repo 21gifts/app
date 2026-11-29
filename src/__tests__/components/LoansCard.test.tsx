@@ -330,7 +330,7 @@ describe('LoansCard', () => {
   });
 
   it('keeps a collecting-only entry off the card on Sunday', () => {
-    show({ sundayRest: true, loans: [loan({ fundedAt: null })] });
+    show({ sundayRest: true, loans: [loan({ sats: 12_000, fundedAt: null })] });
     expect(screen.getByText('No repayments on Sundays')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Pay early or end collecting' })).toBeNull();
   });
@@ -338,7 +338,7 @@ describe('LoansCard', () => {
   it('shows Sunday rest for a manually closed underfunded loan', () => {
     show({
       sundayRest: true,
-      loans: [loan({ fundedAt: null, closedAt: '2026-10-09T12:00:00.000Z' })],
+      loans: [loan({ sats: 12_000, fundedAt: null, closedAt: '2026-10-09T12:00:00.000Z' })],
     });
     expect(screen.getByText('Not fully funded yet.')).toBeTruthy();
     expect(screen.getByText('No repayments on Sundays')).toBeTruthy();
@@ -349,11 +349,71 @@ describe('LoansCard', () => {
   it('uses ordinary repayment wording for a manually closed underfunded loan on a weekday', () => {
     show({
       sundayRest: false,
-      loans: [loan({ fundedAt: null, closedAt: '2026-10-09T12:00:00.000Z' })],
+      loans: [loan({ sats: 12_000, fundedAt: null, closedAt: '2026-10-09T12:00:00.000Z' })],
     });
     expect(screen.getByText('Not fully funded yet.')).toBeTruthy();
     expect(screen.queryByText('No repayments on Sundays')).toBeNull();
     expect(screen.getByRole('link', { name: 'Repay your loan' })).toBeTruthy();
+  });
+
+  it('shows a fiat loan as funded once its currency reached the goal, with fewer sats', () => {
+    show({
+      sundayRest: false,
+      loans: [
+        phpLoan({
+          sats: 150_000,
+          goalSats: 192_814,
+          amountPhp: '10000.00',
+          fundedAt: null,
+          due: { ...loan().due, payableSats: 0, payablePeople: 0 },
+          next: { dueOn: '2026-10-11', sats: 1_000, amount: '50.00' },
+        }),
+      ],
+    });
+    const card = screen.getByRole('region', { name: 'Your loan' });
+    expect(screen.getByText('Fully funded.')).toBeTruthy();
+    expect(card.className).toContain('border-app-success/50');
+    expect(screen.getByText('Nothing due today')).toBeTruthy();
+    expect(screen.getByText("Next: tomorrow, ₱50.00 · ₿1'000")).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Pay early or end collecting' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show loan' }));
+    expect(screen.getByText('100%')).toBeTruthy();
+  });
+
+  it('keeps a fiat loan collecting while its currency is short, even with more sats', () => {
+    show({
+      sundayRest: false,
+      loans: [
+        phpLoan({
+          sats: 200_000,
+          goalSats: 192_814,
+          amountPhp: '9999.99',
+          due: { ...loan().due, payableSats: 0, payablePeople: 0 },
+          next: null,
+        }),
+      ],
+    });
+    const card = screen.getByRole('region', { name: 'Your loan' });
+    expect(screen.getByText('Not fully funded yet.')).toBeTruthy();
+    expect(card.className).toContain('border-app-border');
+    expect(screen.queryByText('Nothing due today')).toBeNull();
+    expect(
+      screen.getByRole('link', { name: 'Pay early or end collecting' }).getAttribute('href'),
+    ).toBe('/loans/repay');
+    fireEvent.click(screen.getByRole('button', { name: 'Show loan' }));
+    expect(screen.getByText('99%')).toBeTruthy();
+  });
+
+  it('counts funded fiat and bitcoin loans each in their own unit', () => {
+    show({
+      sundayRest: false,
+      loans: [
+        phpLoan({ sats: 1, fundedAt: null }),
+        collectingPhpLoan(),
+        loan({ messageId: 'btc', text: 'Bitcoin loan', fundedAt: null }),
+      ],
+    });
+    expect(screen.getByText('2 of 3 fully funded.')).toBeTruthy();
   });
 
   it('shows an ordinary due-today row with the funded status', () => {
