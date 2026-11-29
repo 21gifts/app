@@ -210,16 +210,9 @@ export interface LoansSummary {
  *
  * @param data - Body returned by `GET /me/loans`.
  * @param style - Visitor number format for a defined next amount.
- * @param funded - Which loans count as funded for `fundedCount` and the tone. Defaults to the
- *   api's `fundedAt !== null`; the loans card passes `forumAskFunded`, so a fiat loan counts as
- *   funded once its collected amount in the loan currency reaches the goal.
  * @returns Totals, next due day, tone, and payable state.
  */
-export function summarizeLoans(
-  data: MyLoans,
-  style: NumberFormatStyle,
-  funded: (loan: MyLoan) => boolean = (loan) => loan.fundedAt !== null,
-): LoansSummary {
+export function summarizeLoans(data: MyLoans, style: NumberFormatStyle): LoansSummary {
   let fundedCount = 0;
   let payableSats = 0;
   let waitingSats = 0;
@@ -238,7 +231,7 @@ export function summarizeLoans(
   let nextSats: number | null = 0;
 
   for (const loan of data.loans) {
-    if (funded(loan)) {
+    if (loan.fundedAt !== null) {
       fundedCount += 1;
     }
     if (loan.due.payableSats === null) {

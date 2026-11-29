@@ -266,6 +266,37 @@ describe('forumAskFunded', () => {
         amountUsd: '1.00',
       }),
     ).toBe(false);
+    // A goal that rounds to 0.00 is never reached.
+    expect(
+      forumAskFunded({
+        sats: 2_000,
+        goalSats: 1_000,
+        goalCurrency: 'USD',
+        goalAmount: '0.004',
+        amountUsd: '1.00',
+      }),
+    ).toBe(false);
+  });
+
+  it('compares against the goal rounded to cents, half away from zero, like the api', () => {
+    const chf = (goalAmount: string, amountChf: string): boolean =>
+      forumAskFunded({ sats: 1, goalSats: 1_000, goalCurrency: 'CHF', goalAmount, amountChf });
+    // Below the half cent rounds down: 20.121 and 20.124 are 20.12.
+    expect(chf('20.121', '20.12')).toBe(true);
+    expect(chf('20.124', '20.12')).toBe(true);
+    expect(chf('20.12499999', '20.12')).toBe(true);
+    expect(chf('20.124', '20.11')).toBe(false);
+    // The half cent and above round up: 20.125 and 20.129 are 20.13.
+    expect(chf('20.125', '20.12')).toBe(false);
+    expect(chf('20.125', '20.13')).toBe(true);
+    expect(chf('20.12500001', '20.12')).toBe(false);
+    expect(chf('20.129', '20.13')).toBe(true);
+    // Rounding carries into the whole part.
+    expect(chf('19.995', '19.99')).toBe(false);
+    expect(chf('19.995', '20.00')).toBe(true);
+    // The smallest goal that rounds to a cent.
+    expect(chf('0.005', '0.01')).toBe(true);
+    expect(chf('0.005', '0.00')).toBe(false);
   });
 
   it('falls back to the sats when the defined amount is unusable', () => {

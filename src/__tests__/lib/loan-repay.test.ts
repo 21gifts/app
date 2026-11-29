@@ -313,35 +313,6 @@ describe('summarizeLoans', () => {
     ).toBe('neutral');
   });
 
-  it('counts funded loans by the rule the caller passes', () => {
-    const clear = {
-      payableSats: 0,
-      payablePeople: 0,
-      waitingSats: 0,
-      waitingPeople: 0,
-      behindDays: 0,
-      payableAmount: null,
-      waitingAmount: null,
-      lastPayment: false,
-    };
-    const reached = loan({
-      goalCurrency: 'CHF',
-      goalAmount: '20',
-      sats: 500,
-      goalSats: 1_000,
-      amountChf: '20.00',
-      fundedAt: null,
-      due: clear,
-      next: null,
-    });
-    const body = { sundayRest: false, loans: [reached] };
-    expect(summarizeLoans(body, 'ch')).toMatchObject({ fundedCount: 0, tone: 'neutral' });
-    expect(summarizeLoans(body, 'ch', (row) => row.amountChf === '20.00')).toMatchObject({
-      fundedCount: 1,
-      tone: 'success',
-    });
-  });
-
   it('keeps an earlier next day when a later valid day follows it', () => {
     expect(
       summarizeLoans(
