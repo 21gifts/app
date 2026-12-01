@@ -2,7 +2,8 @@
  * The box a holder keeps another member's share in on the api
  * (`/me/held-shares`). The holder's browser encrypts the share code with a key
  * derived from the holder's own 12 words, so the api stores only bytes it
- * cannot read: the owner's id and name exist only inside the ciphertext. A
+ * cannot read: the owner's username and the share exist only inside the
+ * ciphertext (the app reports the owner's account id beside the box). A
  * box is `0x01` (version) ‖ 12-byte random IV ‖ AES-256-GCM ciphertext and
  * tag, sent as base64url without padding. The additional data binds a box to
  * the holder's account and its box id. WebCrypto only.

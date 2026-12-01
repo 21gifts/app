@@ -1,10 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Account } from '@/lib/api-types';
 import { heldShareBoxKey, openHeldShare, sealHeldShare } from '@/lib/held-share-box';
-import { keepHeldShare, loadHeldShares, relockHeldShares } from '@/lib/held-shares';
+import {
+  keepHeldShare,
+  listenForHeldShareLabels,
+  loadHeldShares,
+  relockHeldShares,
+} from '@/lib/held-shares';
+import { clearSessionPhrase, rememberSessionPhrase, SESSION_PHRASE_EVENT } from '@/lib/tab-phrase';
+import { useAuthStore } from '@/stores/auth-store';
 
 const api = vi.hoisted(() => ({
   fetchHeldShareBoxes: vi.fn(),
   putHeldShareBox: vi.fn(),
+  labelHeldShareBox: vi.fn(),
   deleteHeldShareBox: vi.fn(),
 }));
 
@@ -65,6 +74,7 @@ async function box(
 beforeEach(() => {
   api.fetchHeldShareBoxes.mockReset();
   api.putHeldShareBox.mockReset().mockResolvedValue('created');
+  api.labelHeldShareBox.mockReset().mockResolvedValue(undefined);
   api.deleteHeldShareBox.mockReset().mockResolvedValue(undefined);
 });
 
@@ -200,8 +210,14 @@ describe('keepHeldShare', () => {
       },
     });
     expect(result.ok && result.share.boxId).not.toBe('a'.repeat(32));
-    const [session, id, ciphertext] = api.putHeldShareBox.mock.calls[0] as [string, string, string];
+    const [session, id, ciphertext, owner] = api.putHeldShareBox.mock.calls[0] as [
+      string,
+      string,
+      string,
+      string,
+    ];
     expect(session).toBe('sess');
+    expect(owner).toBe('acc_bob');
     expect(result.ok && id === result.share.boxId).toBe(true);
     expect(await openHeldShare(key, HOLDER, id, ciphertext)).toBe(code(OTHER_SET));
     const again = await keepHeldShare('sess', HOLDER, key, code(OTHER_SET, 'acc_cara', 'cara'));
@@ -216,6 +232,7 @@ describe('keepHeldShare', () => {
       share: { ownerAccountId: 'acc_cara', identifier: 2864 },
     });
     expect(api.putHeldShareBox).toHaveBeenCalledTimes(1);
+    expect(api.putHeldShareBox.mock.calls[0]?.[3]).toBe('acc_cara');
   });
 
   it('answers save when the boxes cannot be read again, and writes nothing', async () => {
@@ -254,6 +271,8 @@ describe('relockHeldShares', () => {
       'a'.repeat(32),
       'c'.repeat(32),
     ]);
+    // Written back without an owner, so the api keeps the stored label.
+    expect(api.putHeldShareBox.mock.calls.map((call) => call.length)).toEqual([3, 3]);
     const [, id, ciphertext] = api.putHeldShareBox.mock.calls[1] as [string, string, string];
     expect(await openHeldShare(await heldShareBoxKey(WORDS), HOLDER, id, ciphertext)).toBe(
       code(OTHER_SET),
@@ -319,5 +338,290 @@ describe('relockHeldShares', () => {
     api.fetchHeldShareBoxes.mockRejectedValue(new Error('Held shares are unavailable'));
     expect(await relockHeldShares('sess', HOLDER, OLD_WORDS, WORDS)).toBe(0);
     expect(api.putHeldShareBox).not.toHaveBeenCalled();
+  });
+});
+
+describe('listenForHeldShareLabels', () => {
+  /** Unsubscribe of the listener under test. */
+  let stop: () => void = () => undefined;
+
+  /**
+   * A box as the api lists it with an owner label.
+   *
+   * @param words - Words whose key seals it.
+   * @param id - Box id.
+   * @param text - Plaintext.
+   * @param ownerAccountId - The label, `null` for none, `undefined` for an api that lists none.
+   * @returns The box.
+   */
+  async function listed(
+    words: string,
+    id: string,
+    text: string,
+    ownerAccountId: string | null | undefined,
+  ): Promise<Record<string, unknown>> {
+    const sealed = await box(words, id, text);
+    return ownerAccountId === undefined ? sealed : { ...sealed, ownerAccountId };
+  }
+
+  /**
+   * Signs the holder in without touching the tab phrase.
+   *
+   * @param session - Session token.
+   */
+  function signIn(session = 'sess'): void {
+    useAuthStore.setState({ session, account: { id: HOLDER } as Account });
+  }
+
+  /** Lets the background run of the listener finish its awaits. */
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 20; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  }
+
+  beforeEach(() => {
+    clearSessionPhrase();
+    useAuthStore.setState({ session: null, account: null });
+  });
+
+  afterEach(() => {
+    stop();
+    vi.unstubAllGlobals();
+    clearSessionPhrase();
+    useAuthStore.setState({ session: null, account: null });
+  });
+
+  it('labels only the boxes without a label, with the owner read from inside each box', async () => {
+    const credentialsGet = vi.fn();
+    vi.stubGlobal('navigator', { credentials: { get: credentialsGet } });
+    api.fetchHeldShareBoxes.mockResolvedValue([
+      await listed(WORDS, 'a'.repeat(32), code(SHARES[0], 'acc_bob', 'bob'), null),
+      await listed(WORDS, 'b'.repeat(32), code(SHARES[1], 'acc_cara', 'cara'), 'acc_cara'),
+      await listed(OLD_WORDS, 'c'.repeat(32), code(OTHER_SET, 'acc_dan', 'dan'), null),
+      await listed(WORDS, 'd'.repeat(32), '21gifts-share:v2:acc_eve:eve:words', null),
+      await listed(WORDS, 'e'.repeat(32), code(OTHER_SET, HOLDER, 'hal'), null),
+      await listed(WORDS, 'f'.repeat(32), code(OTHER_SET, 'acc_fay', 'fay'), null),
+    ]);
+    signIn();
+    rememberSessionPhrase(WORDS);
+    stop = listenForHeldShareLabels();
+    await vi.waitFor(() => {
+      expect(api.labelHeldShareBox).toHaveBeenCalledTimes(2);
+    });
+    expect(api.fetchHeldShareBoxes).toHaveBeenCalledWith('sess');
+    expect(api.labelHeldShareBox.mock.calls).toEqual([
+      ['sess', 'a'.repeat(32), 'acc_bob'],
+      ['sess', 'f'.repeat(32), 'acc_fay'],
+    ]);
+    expect(api.putHeldShareBox).not.toHaveBeenCalled();
+    expect(api.deleteHeldShareBox).not.toHaveBeenCalled();
+    expect(credentialsGet).not.toHaveBeenCalled();
+  });
+
+  it('reads nothing while the words are not in tab memory, and starts once they arrive', async () => {
+    api.fetchHeldShareBoxes.mockResolvedValue([
+      await listed(WORDS, 'a'.repeat(32), code(SHARES[0]), null),
+    ]);
+    signIn();
+    stop = listenForHeldShareLabels();
+    useAuthStore.setState({ account: { id: HOLDER, username: 'hal' } as Account });
+    window.dispatchEvent(new Event(SESSION_PHRASE_EVENT));
+    await settle();
+    expect(api.fetchHeldShareBoxes).not.toHaveBeenCalled();
+    rememberSessionPhrase(WORDS);
+    await vi.waitFor(() => {
+      expect(api.labelHeldShareBox).toHaveBeenCalledWith('sess', 'a'.repeat(32), 'acc_bob');
+    });
+  });
+
+  it('reads nothing without a session or an account, even with words in tab memory', async () => {
+    rememberSessionPhrase(WORDS);
+    stop = listenForHeldShareLabels();
+    useAuthStore.setState({ session: 'sess' });
+    useAuthStore.setState({ session: null, account: { id: HOLDER } as Account });
+    await settle();
+    expect(api.fetchHeldShareBoxes).not.toHaveBeenCalled();
+  });
+
+  it('runs once per words in tab memory, and again for new words or a new session', async () => {
+    api.fetchHeldShareBoxes.mockResolvedValue([]);
+    signIn('sess-1');
+    rememberSessionPhrase(WORDS);
+    stop = listenForHeldShareLabels();
+    await settle();
+    expect(api.fetchHeldShareBoxes).toHaveBeenCalledTimes(1);
+    useAuthStore.setState({ account: { id: HOLDER, username: 'hal' } as Account });
+    window.dispatchEvent(new Event(SESSION_PHRASE_EVENT));
+    stop();
+    stop = listenForHeldShareLabels();
+    await settle();
+    expect(api.fetchHeldShareBoxes).toHaveBeenCalledTimes(1);
+    rememberSessionPhrase(WORDS);
+    await settle();
+    expect(api.fetchHeldShareBoxes).toHaveBeenCalledTimes(2);
+    signIn('sess-2');
+    await settle();
+    expect(api.fetchHeldShareBoxes).toHaveBeenCalledTimes(3);
+    expect(api.fetchHeldShareBoxes).toHaveBeenLastCalledWith('sess-2');
+  });
+
+  it('labels nothing from an api that lists no labels, and derives no key without unlabelled boxes', async () => {
+    api.fetchHeldShareBoxes.mockResolvedValue([
+      await listed(WORDS, 'a'.repeat(32), code(SHARES[0]), undefined),
+      await listed(WORDS, 'b'.repeat(32), code(SHARES[1], 'acc_cara', 'cara'), 'acc_cara'),
+    ]);
+    signIn();
+    // The words open box a, so only the missing field keeps it from a label.
+    rememberSessionPhrase(WORDS);
+    const keySpy = vi.spyOn(crypto.subtle, 'deriveKey');
+    stop = listenForHeldShareLabels();
+    await settle();
+    expect(api.fetchHeldShareBoxes).toHaveBeenCalledTimes(1);
+    expect(api.labelHeldShareBox).not.toHaveBeenCalled();
+    expect(keySpy).not.toHaveBeenCalled();
+  });
+
+  it('labels the boxes a recovery moved, after the pass of these words read them under the previous words', async () => {
+    let stored = [await listed(OLD_WORDS, 'a'.repeat(32), code(SHARES[0]), null)];
+    api.fetchHeldShareBoxes.mockImplementation(async () => stored);
+    api.putHeldShareBox.mockImplementation(
+      async (_session: string, id: string, ciphertext: string) => {
+        stored = stored.map((kept) => (kept['id'] === id ? { ...kept, ciphertext } : kept));
+        return 'replaced';
+      },
+    );
+    signIn();
+    rememberSessionPhrase(WORDS);
+    stop = listenForHeldShareLabels();
+    await settle();
+    // The pass of these words found the box still under the previous words.
+    expect(api.fetchHeldShareBoxes).toHaveBeenCalledTimes(1);
+    expect(api.labelHeldShareBox).not.toHaveBeenCalled();
+    expect(await relockHeldShares('sess', HOLDER, OLD_WORDS, WORDS)).toBe(1);
+    expect(api.labelHeldShareBox.mock.calls).toEqual([['sess', 'a'.repeat(32), 'acc_bob']]);
+    expect(api.putHeldShareBox).toHaveBeenCalledTimes(1);
+    expect(api.putHeldShareBox.mock.calls[0]).toHaveLength(3);
+  });
+
+  it('labels nothing after a move while the tab holds no words or other words, or when nothing moved', async () => {
+    const unmoved = await listed(WORDS, 'b'.repeat(32), code(SHARES[1]), null);
+    api.fetchHeldShareBoxes.mockImplementation(async () => [
+      await listed(OLD_WORDS, 'a'.repeat(32), code(SHARES[0]), null),
+    ]);
+    api.putHeldShareBox.mockResolvedValue('replaced');
+    signIn();
+    expect(await relockHeldShares('sess', HOLDER, OLD_WORDS, WORDS)).toBe(1);
+    rememberSessionPhrase(OLD_WORDS);
+    expect(await relockHeldShares('sess', HOLDER, OLD_WORDS, WORDS)).toBe(1);
+    expect(api.fetchHeldShareBoxes).toHaveBeenCalledTimes(2);
+    rememberSessionPhrase(WORDS);
+    api.fetchHeldShareBoxes.mockImplementation(async () => [unmoved]);
+    expect(await relockHeldShares('sess', HOLDER, OLD_WORDS, WORDS)).toBe(0);
+    expect(api.fetchHeldShareBoxes).toHaveBeenCalledTimes(3);
+    expect(api.labelHeldShareBox).not.toHaveBeenCalled();
+  });
+
+  it('swallows a refused or failed label and goes on with the next box', async () => {
+    api.fetchHeldShareBoxes.mockResolvedValue([
+      await listed(WORDS, 'a'.repeat(32), code(SHARES[0], 'acc_ann', 'ann'), null),
+      await listed(WORDS, 'b'.repeat(32), code(SHARES[0], 'acc_bob', 'bob'), null),
+      await listed(WORDS, 'c'.repeat(32), code(SHARES[0], 'acc_cara', 'cara'), null),
+      await listed(WORDS, 'd'.repeat(32), code(SHARES[0], 'acc_dan', 'dan'), null),
+    ]);
+    // 404 (box gone or route missing on an older api), 409 (another owner), a lost answer.
+    api.labelHeldShareBox
+      .mockRejectedValueOnce(new Error('Could not label the share'))
+      .mockRejectedValueOnce(new Error('Could not label the share'))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    signIn();
+    rememberSessionPhrase(WORDS);
+    stop = listenForHeldShareLabels();
+    await vi.waitFor(() => {
+      expect(api.labelHeldShareBox).toHaveBeenCalledTimes(4);
+    });
+    expect(api.labelHeldShareBox.mock.calls.map((call) => call[2])).toEqual([
+      'acc_ann',
+      'acc_bob',
+      'acc_cara',
+      'acc_dan',
+    ]);
+  });
+
+  it('swallows boxes that cannot be read and words that give no key', async () => {
+    api.fetchHeldShareBoxes.mockRejectedValueOnce(new Error('Held shares are unavailable'));
+    signIn();
+    rememberSessionPhrase(WORDS);
+    stop = listenForHeldShareLabels();
+    await settle();
+    expect(api.fetchHeldShareBoxes).toHaveBeenCalledTimes(1);
+    api.fetchHeldShareBoxes.mockResolvedValue([
+      await listed(WORDS, 'a'.repeat(32), code(SHARES[0]), null),
+    ]);
+    rememberSessionPhrase('not twelve words');
+    await settle();
+    expect(api.fetchHeldShareBoxes).toHaveBeenCalledTimes(2);
+    expect(api.labelHeldShareBox).not.toHaveBeenCalled();
+  });
+
+  it('stops labelling once the session changes', async () => {
+    api.fetchHeldShareBoxes.mockResolvedValue([
+      await listed(WORDS, 'a'.repeat(32), code(SHARES[0], 'acc_ann', 'ann'), null),
+      await listed(WORDS, 'b'.repeat(32), code(SHARES[0], 'acc_bob', 'bob'), null),
+    ]);
+    api.labelHeldShareBox.mockImplementationOnce(async () => {
+      useAuthStore.setState({ session: null });
+    });
+    signIn();
+    rememberSessionPhrase(WORDS);
+    stop = listenForHeldShareLabels();
+    await vi.waitFor(() => {
+      expect(api.labelHeldShareBox).toHaveBeenCalledTimes(1);
+    });
+    await settle();
+    expect(api.labelHeldShareBox).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a sign-out', (): void => useAuthStore.setState({ session: null, account: null })],
+    [
+      'another account',
+      (): void => useAuthStore.setState({ account: { id: 'acc_eve' } as Account }),
+    ],
+    ['another session', (): void => useAuthStore.setState({ session: 'sess-other' })],
+    ['words cleared from tab memory', (): void => clearSessionPhrase()],
+    ['other words in tab memory', (): void => rememberSessionPhrase(OLD_WORDS)],
+  ])('sends no label when %s happens while a box is being opened', async (_case, change) => {
+    api.fetchHeldShareBoxes.mockResolvedValue([
+      await listed(WORDS, 'a'.repeat(32), code(SHARES[0], 'acc_ann', 'ann'), null),
+      await listed(WORDS, 'b'.repeat(32), code(SHARES[0], 'acc_bob', 'bob'), null),
+    ]);
+    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+    vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(async (...args) => {
+      const plain = await decrypt(...args);
+      // Only the run that is opening this box is watched; a new run the change starts is not.
+      stop();
+      change();
+      return plain;
+    });
+    signIn();
+    rememberSessionPhrase(WORDS);
+    stop = listenForHeldShareLabels();
+    await vi.waitFor(() => {
+      expect(crypto.subtle.decrypt).toHaveBeenCalledTimes(1);
+    });
+    await settle();
+    expect(api.labelHeldShareBox).not.toHaveBeenCalled();
+  });
+
+  it('stops listening once unsubscribed', async () => {
+    api.fetchHeldShareBoxes.mockResolvedValue([]);
+    signIn();
+    stop = listenForHeldShareLabels();
+    stop();
+    rememberSessionPhrase(WORDS);
+    signIn('sess-2');
+    await settle();
+    expect(api.fetchHeldShareBoxes).not.toHaveBeenCalled();
   });
 });

@@ -61,6 +61,19 @@ async function newSession(request: APIRequestContext): Promise<string> {
 }
 
 /**
+ * The account id of a session on the api stub.
+ *
+ * @param request - Request context of the test.
+ * @param token - The session token.
+ * @returns The account id.
+ */
+async function accountIdOf(request: APIRequestContext, token: string): Promise<string> {
+  const me = await request.get('/me', { headers: { Authorization: `Bearer ${token}` } });
+  expect(me.status()).toBe(200);
+  return ((await me.json()) as { id: string }).id;
+}
+
+/**
  * Lets the login passkey answer, spies on `signalUnknownCredential`, and
  * answers authenticate finish with the api's `recovery_pending` refusal.
  *
@@ -405,6 +418,95 @@ test.describe('social recovery endpoints', () => {
       headers: { Authorization: `Bearer ${other}` },
     });
     expect(await none.json()).toEqual({ boxes: [] });
+  });
+
+  test('Function: putHeldShareBox — a box stored with its owner is listed with that owner, and a replace without one keeps it', async ({
+    request,
+  }) => {
+    const token = await newSession(request);
+    const auth = { Authorization: `Bearer ${token}` };
+    const owner = await accountIdOf(request, await newSession(request));
+    const id = newHeldShareBoxId();
+    const box = await sealedBox('acc_any', id, HELD_CODE);
+    for (const [ownerAccountId, status] of [
+      [await accountIdOf(request, token), 400],
+      ['acc_nobody', 404],
+    ] as const) {
+      const refused = await request.put(`/me/held-shares/${id}`, {
+        headers: auth,
+        data: { ciphertext: box.ciphertext, ownerAccountId },
+      });
+      expect(refused.status(), ownerAccountId).toBe(status);
+    }
+    const created = await request.put(`/me/held-shares/${id}`, {
+      headers: auth,
+      data: { ciphertext: box.ciphertext, ownerAccountId: owner },
+    });
+    expect(created.status()).toBe(201);
+    const replaced = await request.put(`/me/held-shares/${id}`, {
+      headers: auth,
+      data: { ciphertext: box.ciphertext },
+    });
+    expect(replaced.status()).toBe(200);
+    const listed = await request.get('/me/held-shares', { headers: auth });
+    expect(((await listed.json()) as { boxes: unknown[] }).boxes).toEqual([
+      expect.objectContaining({ id, ownerAccountId: owner }),
+    ]);
+  });
+
+  test('Function: proxyMeHeldShareOwnerPut — label without a session is 401', async ({
+    request,
+  }) => {
+    expect((await request.put('/me/held-shares/[id]/owner')).status()).toBe(401);
+  });
+
+  test('Function: labelHeldShareBox — only the label is written; the same owner again is accepted, another owner is 409, another account’s box is 404', async ({
+    request,
+  }) => {
+    const token = await newSession(request);
+    const auth = { Authorization: `Bearer ${token}` };
+    const other = await newSession(request);
+    const owner = await accountIdOf(request, other);
+    const secondOwner = await accountIdOf(request, await newSession(request));
+    const id = newHeldShareBoxId();
+    const box = await sealedBox('acc_any', id, HELD_CODE);
+    await request.put(`/me/held-shares/${id}`, {
+      headers: auth,
+      data: { ciphertext: box.ciphertext },
+    });
+    const before = (await (await request.get('/me/held-shares', { headers: auth })).json()) as {
+      boxes: Array<{ ciphertext: string; ownerAccountId: string | null; updatedAt: string }>;
+    };
+    expect(before.boxes[0]?.ownerAccountId).toBeNull();
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const labelled = await request.put(`/me/held-shares/${id}/owner`, {
+        headers: auth,
+        data: { ownerAccountId: owner },
+      });
+      expect(labelled.status()).toBe(200);
+      expect(await labelled.json()).toEqual({ id, ownerAccountId: owner });
+    }
+    const conflict = await request.put(`/me/held-shares/${id}/owner`, {
+      headers: auth,
+      data: { ownerAccountId: secondOwner },
+    });
+    expect(conflict.status()).toBe(409);
+    const foreign = await request.put(`/me/held-shares/${id}/owner`, {
+      headers: { Authorization: `Bearer ${other}` },
+      data: { ownerAccountId: secondOwner },
+    });
+    expect(foreign.status()).toBe(404);
+    const after = (await (await request.get('/me/held-shares', { headers: auth })).json()) as {
+      boxes: unknown[];
+    };
+    expect(after.boxes).toEqual([
+      {
+        id,
+        ciphertext: before.boxes[0]?.ciphertext,
+        ownerAccountId: owner,
+        updatedAt: before.boxes[0]?.updatedAt,
+      },
+    ]);
   });
 
   test('Function: proxyMeHeldShareDelete — delete without a session is 401', async ({
@@ -860,14 +962,44 @@ test.describe('social recovery libraries', () => {
     const held = await routeHeldShares(page);
     await signInMember(page, HELD_CREDENTIAL_ID);
     await openHeldShares(page);
+    const stored = page.waitForRequest(
+      (request) =>
+        request.method() === 'PUT' && /\/me\/held-shares\/[0-9a-f]{32}$/.test(request.url()),
+    );
     await page.getByRole('button', { name: 'Keep a share' }).click();
     await expect(page.getByRole('status')).toHaveText('You now keep a share for @bob.');
     expect(held.boxes).toHaveLength(1);
     const { id, ciphertext } = held.boxes[0] as { id: string; ciphertext: string };
+    // Only the owner's account id goes beside the box; the code stays inside it.
+    expect((await stored).postDataJSON()).toEqual({ ciphertext, ownerAccountId: 'acc_owner' });
     const key = await heldShareBoxKey(await fakePasskeyWords());
     expect(await openHeldShare(key, 'acc_e2e', id, ciphertext)).toBe(HELD_CODE);
     const otherKey = await heldShareBoxKey(PREVIOUS_WORDS);
     expect(await openHeldShare(otherKey, 'acc_e2e', id, ciphertext)).toBeNull();
+  });
+
+  test('Function: listenForHeldShareLabels — without the wallet’s words in tab memory no box is labelled, also after Open my shares', async ({
+    page,
+  }) => {
+    await installFakeWebAuthn(page, true);
+    await routeHeldShares(page, [
+      { ...(await sealedBox('acc_e2e', 'b'.repeat(32), HELD_CODE)), ownerAccountId: null },
+    ]);
+    const labels: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().endsWith('/owner')) {
+        labels.push(request.url());
+      }
+    });
+    await signInMember(page, HELD_CREDENTIAL_ID);
+    // This build has no wallet, so the passkey opens the page's boxes but puts
+    // no words in tab memory, and the background labelling never starts.
+    await openHeldShares(page);
+    await expect(page.getByRole('listitem')).toHaveCount(1);
+    await expect(
+      page.waitForRequest((request) => request.url().endsWith('/owner'), { timeout: 1_000 }),
+    ).rejects.toThrow();
+    expect(labels).toEqual([]);
   });
 
   test('Function: newHeldShareBoxId — a kept share gets a new 32-hex box id, not one in use', async ({
