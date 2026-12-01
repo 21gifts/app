@@ -270,7 +270,9 @@ let labelledRun: string | null = null;
  * are left alone, so a member without such boxes derives no key. A box that
  * does not open or holds no share code is skipped. Best effort: it never
  * throws, every failure (boxes not read, a label refused or not sent) is
- * dropped, and it stops once the session changes.
+ * dropped, and it stops as soon as the session, the account, or the words in
+ * tab memory are no longer the ones it started with (checked before each box
+ * is opened and again before its label is sent).
  *
  * @param sessionToken - Bearer session of the member.
  * @param holderAccountId - The member's account.
@@ -282,6 +284,16 @@ async function labelHeldShares(
   holderAccountId: string,
   words: string,
 ): Promise<void> {
+  const current = (): boolean => {
+    const { session, account } = useAuthStore.getState();
+    const tabWords = peekSessionPhrase();
+    return (
+      session === sessionToken &&
+      account?.id === holderAccountId &&
+      tabWords !== null &&
+      sameWords(tabWords, words)
+    );
+  };
   try {
     const boxes = await fetchHeldShareBoxes(sessionToken);
     const unlabelled = boxes.filter((box) => box.ownerAccountId === null);
@@ -290,7 +302,7 @@ async function labelHeldShares(
     }
     const key = await heldShareBoxKey(words);
     for (const box of unlabelled) {
-      if (useAuthStore.getState().session !== sessionToken) {
+      if (!current()) {
         return;
       }
       const code = await openHeldShare(key, holderAccountId, box.id, box.ciphertext);
@@ -298,10 +310,13 @@ async function labelHeldShares(
       if (owner === undefined || owner === holderAccountId) {
         continue;
       }
+      if (!current()) {
+        return;
+      }
       await labelHeldShareBox(sessionToken, box.id, owner).catch(() => undefined);
     }
   } catch {
-    // Nothing is labelled now; the next time the words are in this tab tries again.
+    // Nothing is labelled now; the next tab-phrase generation tries again.
   }
 }
 

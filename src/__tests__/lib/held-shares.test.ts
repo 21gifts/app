@@ -582,6 +582,38 @@ describe('listenForHeldShareLabels', () => {
     expect(api.labelHeldShareBox).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['a sign-out', (): void => useAuthStore.setState({ session: null, account: null })],
+    [
+      'another account',
+      (): void => useAuthStore.setState({ account: { id: 'acc_eve' } as Account }),
+    ],
+    ['another session', (): void => useAuthStore.setState({ session: 'sess-other' })],
+    ['words cleared from tab memory', (): void => clearSessionPhrase()],
+    ['other words in tab memory', (): void => rememberSessionPhrase(OLD_WORDS)],
+  ])('sends no label when %s happens while a box is being opened', async (_case, change) => {
+    api.fetchHeldShareBoxes.mockResolvedValue([
+      await listed(WORDS, 'a'.repeat(32), code(SHARES[0], 'acc_ann', 'ann'), null),
+      await listed(WORDS, 'b'.repeat(32), code(SHARES[0], 'acc_bob', 'bob'), null),
+    ]);
+    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+    vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(async (...args) => {
+      const plain = await decrypt(...args);
+      // Only the run that is opening this box is watched; a new run the change starts is not.
+      stop();
+      change();
+      return plain;
+    });
+    signIn();
+    rememberSessionPhrase(WORDS);
+    stop = listenForHeldShareLabels();
+    await vi.waitFor(() => {
+      expect(crypto.subtle.decrypt).toHaveBeenCalledTimes(1);
+    });
+    await settle();
+    expect(api.labelHeldShareBox).not.toHaveBeenCalled();
+  });
+
   it('stops listening once unsubscribed', async () => {
     api.fetchHeldShareBoxes.mockResolvedValue([]);
     signIn();
