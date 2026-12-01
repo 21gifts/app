@@ -6,16 +6,21 @@ import { finishWalletOpen, type WalletOpenOutcome } from '@/lib/wallet/wallet-op
 import { useAuthStore } from '@/stores/auth-store';
 import { renderWithLocale } from '@/__tests__/render-with-locale';
 
-/** When `on`, the card renders the real `LoginCard` instead of the stand-in. */
+/**
+ * When `on`, the card renders the real `LoginCard` with every prop
+ * `WalletLoginCard` passes, instead of the stand-in.
+ */
 const realLoginCard = vi.hoisted(() => ({ on: false }));
 
 vi.mock('@/components/LoginCard', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/LoginCard')>();
   return {
-    LoginCard: ({ heldProblem = null }: { heldProblem?: 'noPrf' | 'failed' | null }) =>
-      realLoginCard.on ? (
-        <actual.LoginCard heldProblem={heldProblem} />
-      ) : (
+    LoginCard: (props: Parameters<typeof actual.LoginCard>[0]) => {
+      if (realLoginCard.on) {
+        return <actual.LoginCard {...props} />;
+      }
+      const heldProblem = props?.heldProblem ?? null;
+      return (
         <>
           <p>login card</p>
           {heldProblem === null ? null : (
@@ -26,7 +31,8 @@ vi.mock('@/components/LoginCard', async (importOriginal) => {
             </p>
           )}
         </>
-      ),
+      );
+    },
   };
 });
 vi.mock('@/lib/wallet/wallet-open', () => ({ finishWalletOpen: vi.fn() }));
