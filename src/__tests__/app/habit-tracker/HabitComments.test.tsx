@@ -98,9 +98,9 @@ describe('HabitComments', () => {
     },
   );
 
-  it('hides comment deletion from a verified member', () => {
+  it.each(['verified', 'director'] as const)('hides comment deletion from a %s member', (role) => {
     renderComments({
-      account: { ...owner, role: 'verified' },
+      account: { ...owner, role },
       habit: habit([otherComment]),
     });
     expect(screen.queryByRole('button', { name: 'Delete comment' })).toBeNull();
