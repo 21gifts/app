@@ -485,10 +485,8 @@ test('a passkey of an unfinished recovery is offered the way to finish it', asyn
   await expect(page.getByRole('heading', { level: 1, name: 'Recover your account' })).toBeVisible();
 });
 
-test('a held session whose Log in is answered by the passkey of an unfinished recovery is offered the way to finish it', async ({
-  page,
-}) => {
-  await answerRecoveryPending(page);
+/** Stores Ada's session and answers `/me` with her account, so `?visual=held-session` holds it back. */
+async function holdAdaSession(page: Page): Promise<void> {
   await page.addInitScript(() => {
     localStorage.setItem('21gifts.session', 'sess-e2e');
   });
@@ -520,10 +518,40 @@ test('a held session whose Log in is answered by the passkey of an unfinished re
       }),
     });
   });
+}
+
+test('a held session on a signed-in screen offers the quiet Social Recovery link under Log in before any Log in, which opens /recover', async ({
+  page,
+}) => {
+  await holdAdaSession(page);
   await page.goto('/welcome?visual=held-session');
   await expect(page.getByText('Welcome back, Ada')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Recover account via Social Recovery' })).toHaveCount(
-    0,
+  await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
+  const login = page.getByRole('button', { name: 'Log in', exact: true });
+  const entry = page.getByRole('link', { name: 'Recover account via Social Recovery' });
+  await expect(entry).toBeVisible();
+  await expect(entry).toHaveAttribute('href', '/recover');
+  await expect(entry).toHaveClass(/(^|\s)underline(\s|$)/);
+  const loginBox = await login.boundingBox();
+  const entryBox = await entry.boundingBox();
+  if (loginBox === null || entryBox === null) {
+    throw new Error('Log in and the Social Recovery link must both be laid out');
+  }
+  expect(entryBox.y).toBeGreaterThan(loginBox.y);
+  await entry.click();
+  await expect(page).toHaveURL(/\/recover$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Recover your account' })).toBeVisible();
+});
+
+test('a held session whose Log in is answered by the passkey of an unfinished recovery is offered the way to finish it', async ({
+  page,
+}) => {
+  await answerRecoveryPending(page);
+  await holdAdaSession(page);
+  await page.goto('/welcome?visual=held-session');
+  await expect(page.getByText('Welcome back, Ada')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Recover account via Social Recovery' })).toHaveClass(
+    /(^|\s)underline(\s|$)/,
   );
   await page.getByRole('button', { name: 'Log in', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveText(
