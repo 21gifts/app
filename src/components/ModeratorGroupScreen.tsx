@@ -21,7 +21,7 @@ import {
 } from '@/lib/api-types';
 import { bumpUnreadAppBadgeEpoch, refreshUnreadAppBadge } from '@/lib/app-badge';
 import { prepareForumPhoto, type ForumPhotoPayload } from '@/lib/forum-photo';
-import { roleAtLeast } from '@/lib/roles';
+import { isModeratorGroupMember } from '@/lib/roles';
 import { useAuthStore } from '@/stores/auth-store';
 
 /** Revoke a blob URL; data URLs from {@link prepareForumPhoto} are left alone. */
@@ -46,14 +46,15 @@ function appendUnseenMessages(
 /**
  * Signed-in closed moderator-group thread.
  *
- * Moderators fetch {@link fetchModeratorGroup} then
+ * Group members ({@link isModeratorGroupMember}: at least director, so the
+ * director as well as every moderator) fetch {@link fetchModeratorGroup} then
  * {@link fetchConversation} and reuse {@link InboxScreen} as the open thread
  * (`showFilter` and `showAmount` false; `showAttach` true; the heading is
  * always the catalog `moderate.groupLabel`, never the api row name).
  * JPEG/PNG/WebP stills use {@link prepareForumPhoto} (cap 10); photo-only
  * send is allowed. Send is disabled while a pick is still preparing
  * (`posting || preparing`). Thread stills load via {@link fetchConversationMessagePhoto}.
- * Losing staff while mounted bumps `pickGeneration`, clears drafts and
+ * Losing group membership while mounted bumps `pickGeneration`, clears drafts and
  * preparing, and revokes blob URLs (same cleanup as unmount). Passes
  * `rateDay` from {@link useSpotRate} into {@link InboxScreen}.
  * After a successful group and thread fetch, marks the room read
@@ -78,7 +79,7 @@ export function ModeratorGroupScreen(): ReactElement | null {
   const sunday = useLocalSunday();
   const session = useAuthStore((state) => state.session);
   const account = useAuthStore((state) => state.account);
-  const staff = roleAtLeast(account?.role, 'moderator');
+  const member = isModeratorGroupMember(account?.role);
   const rateDay = useSpotRate();
   const [group, setGroup] = useState<Conversation | null>(null);
   const [error, setError] = useState(false);
@@ -103,7 +104,7 @@ export function ModeratorGroupScreen(): ReactElement | null {
   }, []);
 
   useEffect(() => {
-    if (session === null || !staff || sunday) {
+    if (session === null || !member || sunday) {
       return;
     }
     let cancelled = false;
@@ -142,10 +143,10 @@ export function ModeratorGroupScreen(): ReactElement | null {
       paginationGeneration.current += 1;
       loadingMoreRef.current = false;
     };
-  }, [session, staff, attempt, sunday]);
+  }, [session, member, attempt, sunday]);
 
   useEffect(() => {
-    if (session === null || !staff) {
+    if (session === null || !member) {
       pickGeneration.current += 1;
       setPreparing(false);
       setPhotoDrafts([]);
@@ -158,10 +159,10 @@ export function ModeratorGroupScreen(): ReactElement | null {
         setPhotoUrls({});
       }
     }
-  }, [session, staff]);
+  }, [session, member]);
 
   useEffect(() => {
-    if (session === null || !staff || messages === null || group === null) {
+    if (session === null || !member || messages === null || group === null) {
       return;
     }
     const conversationId = group.id;
@@ -240,7 +241,7 @@ export function ModeratorGroupScreen(): ReactElement | null {
     return () => {
       cancelled = true;
     };
-  }, [session, staff, messages, group?.id]);
+  }, [session, member, messages, group?.id]);
 
   useEffect(() => {
     return () => {
@@ -314,7 +315,7 @@ export function ModeratorGroupScreen(): ReactElement | null {
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   useEffect(() => {
-    if (sunday || session === null || !staff || groupId === null || !threadLoaded) {
+    if (sunday || session === null || !member || groupId === null || !threadLoaded) {
       return;
     }
     let cancelled = false;
@@ -363,7 +364,7 @@ export function ModeratorGroupScreen(): ReactElement | null {
       clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [session, staff, groupId, threadLoaded, sunday]);
+  }, [session, member, groupId, threadLoaded, sunday]);
 
   if (session === null) {
     return null;
@@ -388,7 +389,7 @@ export function ModeratorGroupScreen(): ReactElement | null {
     </h1>
   );
 
-  if (!staff) {
+  if (!member) {
     return (
       <Card maxWidth="xl" surface={false}>
         {heading}

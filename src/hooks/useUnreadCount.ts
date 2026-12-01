@@ -8,7 +8,7 @@ import {
   fetchTrustProposals,
 } from '@/lib/api';
 import { setUnreadAppBadge, unreadAppBadgeEpoch } from '@/lib/app-badge';
-import { roleAtLeast } from '@/lib/roles';
+import { isModeratorGroupMember, roleAtLeast } from '@/lib/roles';
 import { loadSession } from '@/lib/session-storage';
 import { useAuthStore } from '@/stores/auth-store';
 
@@ -17,16 +17,19 @@ import { useAuthStore } from '@/stores/auth-store';
  * counts for the signed-in session.
  *
  * Calls `GET /forum/notifications` and `GET /conversations` in parallel when a
- * session exists, plus `GET /conversations/moderator-group` and
+ * session exists, plus `GET /conversations/moderator-group` when
+ * `isModeratorGroupMember(account?.role)` (at least director) and
  * `GET /trust/proposals` when `roleAtLeast(account?.role, 'moderator')`.
  * `refreshKey` retriggers the fetches (Menu open). No session → all counts
  * `0`. A failure on one side resolves that count to `0` without failing the
- * others. A role below moderator skips the staff-room and proposals fetches
- * and contributes `0`. Does not mark notifications or conversations read.
+ * others. A role below director skips the staff-room fetch, and a role below
+ * moderator (including the director) skips the proposals fetch; a skipped
+ * fetch contributes `0`. Does not mark notifications or conversations read.
  *
  * `moderationUnreadCount` is staff-room unread (`0` or `1`) plus
  * `proposalCount`, for the Menu Moderation row. Hub Open proposals uses
- * `proposalCount` alone.
+ * `proposalCount` alone; the hub's and the director Menu row's group count
+ * is `moderationUnreadCount - proposalCount`.
  *
  * The home-screen app badge is the **sum** of notification unread, inbox
  * unread, and staff-room unread (`0` or `1`), written once all started
@@ -59,6 +62,7 @@ export function useUnreadCount(
 } {
   const session = useAuthStore((state) => state.session);
   const account = useAuthStore((state) => state.account);
+  const groupMember = isModeratorGroupMember(account?.role);
   const staff = roleAtLeast(account?.role, 'moderator');
   const writeBadge = options?.writeBadge !== false;
   const [unreadCount, setUnreadCount] = useState(0);
@@ -111,7 +115,7 @@ export function useUnreadCount(
           return { ok: false as const, unreadCount: 0 };
         },
       );
-      const moderationPromise = staff
+      const moderationPromise = groupMember
         ? fetchModeratorGroup(session).then(
             (conversation) => {
               const count = conversation.unread ? 1 : 0;
@@ -175,7 +179,7 @@ export function useUnreadCount(
     return () => {
       cancelled = true;
     };
-  }, [session, refreshKey, staff, writeBadge]);
+  }, [session, refreshKey, groupMember, staff, writeBadge]);
 
   return {
     unreadCount,

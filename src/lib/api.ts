@@ -3840,7 +3840,8 @@ export async function fetchConversations(sessionToken: string): Promise<Conversa
 }
 
 /**
- * Fetches the closed moderator-group thread for a moderator.
+ * Fetches the closed moderator-group thread for a Moderators group member
+ * (at least director; see `isModeratorGroupMember` in `@/lib/roles`).
  *
  * @param sessionToken - A bearer token from a completed challenge.
  * @returns The singleton {@link Conversation} row.

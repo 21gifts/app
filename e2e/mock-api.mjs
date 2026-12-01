@@ -134,6 +134,7 @@ function heldShareBoxIdFromPath(pathName) {
 const ROLE_ORDER = [
   'basis',
   'verified',
+  'director',
   'moderator',
   'fond',
   'software_developer',
