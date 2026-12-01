@@ -87,7 +87,9 @@ app/
 │   │   │   ├── recovery-share/route.ts  # PUT /me/recovery-share (the Social Recovery share 21.gifts keeps)
 │   │   │   ├── held-shares/
 │   │   │   │   ├── route.ts     # GET /me/held-shares (the boxes a holder keeps other members' shares in)
-│   │   │   │   └── [id]/route.ts  # PUT/DELETE /me/held-shares/:id
+│   │   │   │   └── [id]/
+│   │   │   │       ├── route.ts  # PUT/DELETE /me/held-shares/:id
+│   │   │   │       └── owner/route.ts  # PUT /me/held-shares/:id/owner (the owner label of one box)
 │   │   │   ├── previous-wallets/
 │   │   │   │   ├── route.ts     # GET /me/previous-wallets (wallets a social recovery replaced)
 │   │   │   │   └── [sparkPubkey]/route.ts  # DELETE /me/previous-wallets/:sparkPubkey
@@ -413,7 +415,7 @@ app/
 │   │   ├── slip39-wordlist.ts   # SLIP-39 word list (1024 words, pinned SHA-256)
 │   │   ├── recovery-share-code.ts # Share QR payload `21gifts-share:v1:…`, split of the 12 words and rebuild from two codes
 │   │   ├── held-share-box.ts    # Box key from the holder's 12 words (HKDF, AES-GCM), seal and open one share box (WebCrypto)
-│   │   ├── held-shares.ts       # Shares kept for others as api boxes: load, keep, re-lock after the holder's own recovery
+│   │   ├── held-shares.ts       # Shares kept for others as api boxes: load, keep with the owner label, label older boxes in the background, re-lock after the holder's own recovery
 │   │   ├── recovery-lookup.ts   # Signed address lookup and recovery message of a social recovery
 │   │   ├── recovery-flow.ts     # Signed-out recovery: open the old wallet, begin, new passkey, Transfer (words in memory only)
 │   │   ├── remaining-balance.ts # Open a previous wallet from its words and move its rest to the member's wallet

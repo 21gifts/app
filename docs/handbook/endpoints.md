@@ -404,16 +404,23 @@
 
 ## Endpoint: GET /me/held-shares
 
-- **Purpose:** Same-origin proxy of api `GET /me/held-shares`. Lists the caller's own share boxes, oldest first: `{ boxes: [{ id, ciphertext, updatedAt }] }`. The ciphertext is opaque to the api; the owner's id and name exist only inside it.
+- **Purpose:** Same-origin proxy of api `GET /me/held-shares`. Lists the caller's own share boxes, oldest first: `{ boxes: [{ id, ciphertext, ownerAccountId, updatedAt }] }`. The ciphertext is opaque to the api. `ownerAccountId` is the owner's account id the holder's app reported (`PUT /me/held-shares/[id]` or `PUT /me/held-shares/[id]/owner`), or `null` for a box without a label; the owner's username and the share exist only inside the ciphertext.
 - **Errors:** Upstream 401, 429, or 502 if the api is unreachable.
 - **Used by:** `fetchHeldShareBoxes`.
 - **Auth:** Bearer.
 
 ## Endpoint: PUT /me/held-shares/[id]
 
-- **Purpose:** Same-origin proxy of api `PUT /me/held-shares/:id`. Creates (201) or replaces (200) one box of the caller. JSON `{ ciphertext }`: base64url without padding of 29 to 1024 bytes whose first byte is `0x01`. `id` is 32 lower-case hex digits drawn by the app.
-- **Errors:** Upstream 400 for a bad id or body, 401, 409 `Box id in use` (the id belongs to another account) or `Too many held shares` (more than 50 on create), 429, or 502 if the api is unreachable.
+- **Purpose:** Same-origin proxy of api `PUT /me/held-shares/:id`. Creates (201) or replaces (200) one box of the caller. JSON `{ ciphertext, ownerAccountId? }`: `ciphertext` is base64url without padding of 29 to 1024 bytes whose first byte is `0x01`; `ownerAccountId` is the account whose share the box holds, stored beside the box (a replace without it keeps the stored label). `id` is 32 lower-case hex digits drawn by the app.
+- **Errors:** Upstream 400 for a bad id or body (also the caller's own account as owner), 401, 404 `No account with that id` for an unknown owner, 409 `Box id in use` (the id belongs to another account) or `Too many held shares` (more than 50 on create), 429, or 502 if the api is unreachable.
 - **Used by:** `putHeldShareBox`.
+- **Auth:** Bearer.
+
+## Endpoint: PUT /me/held-shares/[id]/owner
+
+- **Purpose:** Same-origin proxy of api `PUT /me/held-shares/:id/owner`. Labels one box the caller keeps with the account whose share it holds. JSON `{ ownerAccountId }`. The api writes only the label, never the ciphertext, the creation time, or `updatedAt`, and answers 200 `{ id, ownerAccountId }`; the same owner again is accepted.
+- **Errors:** Upstream 400 for a bad id or body or the caller's own account as owner, 401, 404 `Not found` (no such box of the caller) or `No account with that id` (unknown owner), 409 `Box has another owner`, 429, or 502 if the api is unreachable.
+- **Used by:** `labelHeldShareBox`.
 - **Auth:** Bearer.
 
 ## Endpoint: DELETE /me/held-shares/[id]

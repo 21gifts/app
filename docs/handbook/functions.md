@@ -4073,10 +4073,10 @@ The `/me/wallet/counterparties` route re-exports `proxyMeWalletCounterpartiesPos
 
 ## Function: PUT
 
-- **Purpose:** Shared App Router PUT export name. `/me/about` re-exports `proxyMeAboutPut`; `/me/wallet` re-exports `proxyMeWalletPut`; `/me/recovery-share` re-exports `proxyMeRecoverySharePut`; `/me/held-shares/[id]` calls `proxyMeHeldSharePut` with the async `id`; `/fond/deposit-address` re-exports `proxyFondDepositAddressPut`.
-- **Inputs:** Incoming `Request` with Bearer session and JSON `{ text }` (`/me/about`), `{ sparkPubkey }` (`/me/wallet`), `{ sparkPubkey, share }` (`/me/recovery-share`), `{ ciphertext }` with the async box `id` (`/me/held-shares/[id]`), or `{ address }` (`/fond/deposit-address`, Bearer session of the Fond account).
+- **Purpose:** Shared App Router PUT export name. `/me/about` re-exports `proxyMeAboutPut`; `/me/wallet` re-exports `proxyMeWalletPut`; `/me/recovery-share` re-exports `proxyMeRecoverySharePut`; `/me/held-shares/[id]` calls `proxyMeHeldSharePut` with the async `id`; `/me/held-shares/[id]/owner` calls `proxyMeHeldShareOwnerPut` with the async `id`; `/fond/deposit-address` re-exports `proxyFondDepositAddressPut`.
+- **Inputs:** Incoming `Request` with Bearer session and JSON `{ text }` (`/me/about`), `{ sparkPubkey }` (`/me/wallet`), `{ sparkPubkey, share }` (`/me/recovery-share`), `{ ciphertext, ownerAccountId? }` with the async box `id` (`/me/held-shares/[id]`), `{ ownerAccountId }` with the async box `id` (`/me/held-shares/[id]/owner`), or `{ address }` (`/fond/deposit-address`, Bearer session of the Fond account).
 - **Returns / side effects:** Upstream api `Response`.
-- **Used by:** Same-origin About me save (`PUT /me/about` / `putAboutMe`), the wallet key claim (`PUT /me/wallet` / `putWallet`), the social recovery share upload (`PUT /me/recovery-share` / `putRecoveryShare`), a held-share box (`PUT /me/held-shares/[id]` / `putHeldShareBox`), and the Fond wallet's deposit address (`PUT /fond/deposit-address` / `putFondDepositAddress` through `FondDepositSync`).
+- **Used by:** Same-origin About me save (`PUT /me/about` / `putAboutMe`), the wallet key claim (`PUT /me/wallet` / `putWallet`), the social recovery share upload (`PUT /me/recovery-share` / `putRecoveryShare`), a held-share box (`PUT /me/held-shares/[id]` / `putHeldShareBox`), a held-share box's owner label (`PUT /me/held-shares/[id]/owner` / `labelHeldShareBox`), and the Fond wallet's deposit address (`PUT /fond/deposit-address` / `putFondDepositAddress` through `FondDepositSync`).
 
 ## Function: proxyApiRequest
 
@@ -5102,9 +5102,9 @@ The `/me/wallet/counterparties` route re-exports `proxyMeWalletCounterpartiesPos
 
 ## Function: keepHeldShare
 
-- **Purpose:** Keeps a scanned share for another member. It refuses text that is not a share and a share of the member's own account, then reads the member's boxes again (`loadHeldShares`): a box that already holds this share code is the kept share, so a scan repeated after a lost answer never makes a second box; another share whose owner account id and SLIP-39 identifier are among the opened boxes is refused, so one member never keeps two shares of one set. Otherwise it seals the code (`sealHeldShare`) under a new random id (`newHeldShareBoxId`) and stores it (`putHeldShareBox`).
+- **Purpose:** Keeps a scanned share for another member. It refuses text that is not a share and a share of the member's own account, then reads the member's boxes again (`loadHeldShares`): a box that already holds this share code is the kept share, so a scan repeated after a lost answer never makes a second box; another share whose owner account id and SLIP-39 identifier are among the opened boxes is refused, so one member never keeps two shares of one set. Otherwise it seals the code (`sealHeldShare`) under a new random id (`newHeldShareBoxId`) and stores it with the owner's account id (`putHeldShareBox`); the api keeps that id beside the box and still cannot open it.
 - **Inputs:** Session token, the signed-in member's account id, the box key of the member's current words, and the scanned text.
-- **Returns / side effects:** `{ ok: true, share }` with the box that already held the code or the new box once the api stored it, or `{ ok: false, reason }` with `invalid`, `own`, `duplicate`, or `save` (the boxes could not be read, the new box could not be sealed, or the api did not store it). The code reaches the api only encrypted. Two devices that keep the same share at the same moment can each store a box: both read the boxes before either stores, and the api cannot refuse the second because it never learns whose share a box holds.
+- **Returns / side effects:** `{ ok: true, share }` with the box that already held the code or the new box once the api stored it, or `{ ok: false, reason }` with `invalid`, `own`, `duplicate`, or `save` (the boxes could not be read, the new box could not be sealed, or the api did not store it). The code reaches the api only encrypted. Two devices that keep the same share at the same moment can each store a box: both read the boxes before either stores, and the api cannot refuse the second because it cannot open a box to see which share it holds.
 - **Used by:** `useHeldShares` (**Keep a share** on `/settings/held-shares`).
 
 ## Function: relockHeldShares
@@ -5113,6 +5113,13 @@ The `/me/wallet/counterparties` route re-exports `proxyMeWalletCounterpartiesPos
 - **Inputs:** Session token, the member's account id, the previous 12 words, and the current 12 words, or `null` while the tab holds none.
 - **Returns / side effects:** How many boxes moved. It reads the boxes first (`fetchHeldShareBoxes`), so a member who keeps none derives no key. Never throws: no boxes, no current words, same words, words that are not a phrase, or boxes that cannot be read move nothing, and a box whose write fails is not counted and moves on the next call whenever the api did not store it (moved boxes no longer open with the previous words, so a repeat is safe).
 - **Used by:** The sign-in with the new passkey in `recovery-flow.ts` (with the old words still in memory) and `useRemainingBalance` (old words entered on `/settings/previous-wallets/[sparkPubkey]`, with the signed-in wallet's words from tab memory once the running phrase derivations have settled, or `null` when the tab holds none). Neither waits for it, so it never holds up the recovery or the balance move.
+
+## Function: listenForHeldShareLabels
+
+- **Purpose:** Labels, in the background, the boxes the signed-in member keeps for others that the api lists without an owner (`ownerAccountId` `null`), so the api learns whose share each box holds without being able to open it. It runs only while the member's 12 words are already in tab memory (`peekSessionPhrase`): it never asks for a passkey and shows nothing.
+- **Inputs:** None. Reads `session` and `account.id` from `useAuthStore` and the words from tab memory; listens for `SESSION_PHRASE_EVENT` and for auth-store changes, and checks once when it subscribes.
+- **Returns / side effects:** An unsubscribe function. At most one run per account, session, and tab-phrase generation (a login or unlock that remembers the words again starts a new one). A run reads the boxes (`fetchHeldShareBoxes`); boxes that already have a label, and every box of an api that lists no label, are left alone, and without an unlabelled box no key is derived. Each unlabelled box is opened with the key of the words (`heldShareBoxKey`, `openHeldShare`); a box that does not open, holds no `21gifts-share:v1` code (`parseShareCode`), or names the member's own account is skipped; otherwise the owner's account id from the code goes to `labelHeldShareBox`. It never writes, re-seals, moves, or deletes a box. Every failure (boxes not read, words that give no key, a 404 or 409, an api without the label route, a lost answer) is dropped without a log, and the next run tries again; a run stops once the session changes. The words, the code, and the share never leave the tab.
+- **Used by:** `WalletSync`.
 
 ## Function: derSignatureHex
 
@@ -5363,17 +5370,24 @@ The `/me/wallet/counterparties` route re-exports `proxyMeWalletCounterpartiesPos
 
 ## Function: fetchHeldShareBoxes
 
-- **Purpose:** GET `/me/held-shares` with Bearer: the boxes the signed-in member keeps other members' shares in, oldest first. The api returns only the caller's own boxes and cannot read them.
+- **Purpose:** GET `/me/held-shares` with Bearer: the boxes the signed-in member keeps other members' shares in, oldest first, each with its owner label. The api returns only the caller's own boxes and cannot read them.
 - **Inputs:** Session token.
-- **Returns / side effects:** `HeldShareBox[]` (`id`, `ciphertext`, `updatedAt`). Throws `Unauthorized` on 401 and `Held shares are unavailable` on any other non-2xx. A body that fails `heldShareBoxesSchema` throws.
-- **Used by:** `loadHeldShares` and `relockHeldShares`.
+- **Returns / side effects:** `HeldShareBox[]` (`id`, `ciphertext`, `ownerAccountId`: the owner label or `null`, absent from an api without labels, `updatedAt`). Throws `Unauthorized` on 401 and `Held shares are unavailable` on any other non-2xx. A body that fails `heldShareBoxesSchema` throws.
+- **Used by:** `loadHeldShares`, `relockHeldShares`, and `listenForHeldShareLabels`.
 
 ## Function: putHeldShareBox
 
-- **Purpose:** PUT `/me/held-shares/:id` with Bearer and JSON `{ ciphertext }`: creates (201) or replaces (200) one box of the signed-in member.
-- **Inputs:** Session token, the box id (URL-encoded into the path), and the sealed box (base64url).
+- **Purpose:** PUT `/me/held-shares/:id` with Bearer and JSON `{ ciphertext }`, plus `ownerAccountId` when given: creates (201) or replaces (200) one box of the signed-in member; the api stores the owner beside the box, and a replace without one keeps the stored owner.
+- **Inputs:** Session token, the box id (URL-encoded into the path), the sealed box (base64url), and optionally the account id of the share's owner (`keepHeldShare` sends it; `relockHeldShares` does not).
 - **Returns / side effects:** `created` on 201 (the account had no box with this id), otherwise `replaced`. Any non-2xx (400 for a bad id or box, 409 `Box id in use` or `Too many held shares`, 401, 429, 5xx) throws `Could not keep the share`.
 - **Used by:** `keepHeldShare` and `relockHeldShares`.
+
+## Function: labelHeldShareBox
+
+- **Purpose:** PUT `/me/held-shares/:id/owner` with Bearer and JSON `{ ownerAccountId }`: labels one box of the signed-in member with the account whose share it holds. The api writes only the label, never the box, its creation time, or `updatedAt`.
+- **Inputs:** Session token, the box id (URL-encoded into the path), and the owner's account id.
+- **Returns / side effects:** Resolves on 2xx (the same owner again is accepted). Any non-2xx (400 for a bad id or owner, 404 for a box that is gone or belongs to another account, an unknown owner, or an api without the route, 409 `Box has another owner`, 401, 429, 5xx) throws `Could not label the share`.
+- **Used by:** `listenForHeldShareLabels`.
 
 ## Function: deleteHeldShareBox
 
@@ -5392,9 +5406,16 @@ The `/me/wallet/counterparties` route re-exports `proxyMeWalletCounterpartiesPos
 ## Function: proxyMeHeldSharePut
 
 - **Purpose:** Proxies PUT `/me/held-shares/:id` to the api.
-- **Inputs:** Incoming `Request` with Bearer and JSON `{ ciphertext }`, path `id` (URL-encoded upstream).
+- **Inputs:** Incoming `Request` with Bearer and JSON `{ ciphertext, ownerAccountId? }`, path `id` (URL-encoded upstream).
 - **Returns / side effects:** Upstream `Response`. Does not read or log the body.
 - **Used by:** Route PUT `/me/held-shares/[id]`.
+
+## Function: proxyMeHeldShareOwnerPut
+
+- **Purpose:** Proxies PUT `/me/held-shares/:id/owner` to the api.
+- **Inputs:** Incoming `Request` with Bearer and JSON `{ ownerAccountId }`, path `id` (URL-encoded upstream).
+- **Returns / side effects:** Upstream `Response`. Does not read or log the body.
+- **Used by:** Route PUT `/me/held-shares/[id]/owner`.
 
 ## Function: proxyMeHeldShareDelete
 
@@ -5932,9 +5953,9 @@ The api names the other side only from the transfer its own read of the wallet o
 
 ## Function: WalletSync
 
-- **Purpose:** Root-mounted effect that keeps the wallet connection synchronized with the tab-memory phrase, runs due wallet setup in the background, and sends the wallet data report while signed in. It registers the phrase listener first so setup can reuse that connection.
+- **Purpose:** Root-mounted effect that keeps the wallet connection synchronized with the tab-memory phrase, runs due wallet setup in the background, labels the member's held-share boxes that have no owner on the api yet, and sends the wallet data report while signed in. It registers the phrase listener first so setup can reuse that connection.
 - **Inputs:** None. Reads `useWalletStore`.
-- **Returns / side effects:** `null`. Subscribes through `listenForWalletPhrase` and `listenForWalletSetup` while mounted, then unsubscribes both on cleanup. After every successful wallet read (`syncCount` changes while `ready`: the login, each SDK sync, and the read after a payment) it calls `reportWallet`. Every `WALLET_REPORT_INTERVAL_MS` (five minutes) while the wallet is `ready` it reads the synchronized balance with `refreshWallet({ ensureSynced: true, ignoreFailure: true })`, which reports again. Unmounting stops the timer and the subscription.
+- **Returns / side effects:** `null`. Subscribes through `listenForWalletPhrase`, `listenForWalletSetup`, and `listenForHeldShareLabels` while mounted, then unsubscribes all three on cleanup. After every successful wallet read (`syncCount` changes while `ready`: the login, each SDK sync, and the read after a payment) it calls `reportWallet`. Every `WALLET_REPORT_INTERVAL_MS` (five minutes) while the wallet is `ready` it reads the synchronized balance with `refreshWallet({ ensureSynced: true, ignoreFailure: true })`, which reports again. Unmounting stops the timer and the subscription.
 - **Used by:** `RootLayout`.
 
 ## Function: reportWallet
