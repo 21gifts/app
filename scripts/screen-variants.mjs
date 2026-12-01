@@ -5432,6 +5432,20 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/welcome',
+    id: 'menu-director',
+    image: 'welcome-menu-director.png',
+    visual: 'state-welcome-menu-director',
+    needle: "shotScreen(page, 'state-welcome-menu-director')",
+  },
+  {
+    route: '/welcome',
+    id: 'menu-director-unread',
+    image: 'welcome-menu-director-unread.png',
+    visual: 'state-welcome-menu-director-unread',
+    needle: "getByRole('link', { name: 'Moderators chat group, 1 unread' })",
+  },
+  {
+    route: '/welcome',
     id: 'pay-amount',
     image: 'welcome-pay-amount.png',
     visual: 'state-welcome-pay-amount',

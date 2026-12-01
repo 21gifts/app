@@ -6075,9 +6075,9 @@
     "fil": "Ang tanging estado: pamagat, petsa ng huling update, ang pamagat na Wallet at data, at ang limang may-bilang na sugnay, palamuti ng promosyon."
   },
   "/trust-chain:default": {
-    "de": "Nur Gründer-Saat Cyrill. Der Vorspann sagt dem Besucher, eine Person anzuklicken, um alle mit ihr Verknüpften zu laden. Unter dem Diagramm stehen sechs kurze Erklärungen: Verifiziert, Moderator, Fond, Software-Entwickler, Initiator und Gründer.",
-    "es": "Solo la semilla fundadora Cyrill. El texto principal dice al visitante que pulse a una persona para cargar a todos los vinculados a ella. Bajo el diagrama hay seis explicaciones breves: Verificado, Moderador, Fondo, Desarrollador de software, Iniciador y Fundador.",
-    "fil": "Binhi ng tagapagtatag na si Cyrill lamang. Sinasabi ng pambungad sa bisita na pindutin ang isang tao upang ikarga ang lahat ng nakaugnay sa kaniya. Sa ilalim ng dayagram ay may anim na maikling paliwanag: Verified, Moderator, Fond, Developer ng software, Initiator, at Tagapagtatag."
+    "de": "Nur Gründer-Saat Cyrill. Der Vorspann sagt dem Besucher, eine Person anzuklicken, um alle mit ihr Verknüpften zu laden. Unter dem Diagramm stehen sieben kurze Erklärungen: Verifiziert, Regisseur, Moderator, Fond, Software-Entwickler, Initiator und Gründer.",
+    "es": "Solo la semilla fundadora Cyrill. El texto principal dice al visitante que pulse a una persona para cargar a todos los vinculados a ella. Bajo el diagrama hay siete explicaciones breves: Verificado, Director, Moderador, Fondo, Desarrollador de software, Iniciador y Fundador.",
+    "fil": "Binhi ng tagapagtatag na si Cyrill lamang. Sinasabi ng pambungad sa bisita na pindutin ang isang tao upang ikarga ang lahat ng nakaugnay sa kaniya. Sa ilalim ng dayagram ay may pitong maikling paliwanag: Verified, Direktor, Moderator, Fond, Developer ng software, Initiator, at Tagapagtatag."
   },
   "/trust-chain:empty": {
     "de": "Null Knoten. Noch niemand ist auf der Trust-Kette.",
@@ -6090,9 +6090,9 @@
     "fil": "Nabigo ang pagkuha. Hindi ma-load ang Trust Chain. Subukan ulit. at Subukan ulit."
   },
   "/trust-chain:expanded": {
-    "de": "Cyrill antippen, dann Severin. Die Kette wächst von links nach rechts: Cyrill hat Severin ernannt, der Ada und Bob verifiziert hat. Die sechs Erklärungen bleiben unter dem Diagramm: Verifiziert, Moderator, Fond, Software-Entwickler, Initiator und Gründer.",
-    "es": "Pulsar Cyrill, luego Severin. La cadena crece de izquierda a derecha: Cyrill nombró a Severin, quien verificó a Ada y Bob. Las seis explicaciones siguen bajo el diagrama: Verificado, Moderador, Fondo, Desarrollador de software, Iniciador y Fundador.",
-    "fil": "I-click si Cyrill, pagkatapos si Severin. Lumalaki ang kadena mula kaliwa pakanan: Inatasan ni Cyrill si Severin, na nagpatunay kina Ada at Bob. Nanatili sa ilalim ng dayagram ang anim na paliwanag: Verified, Moderator, Fond, Developer ng software, Initiator, at Tagapagtatag."
+    "de": "Cyrill antippen, dann Severin. Die Kette wächst von links nach rechts: Cyrill hat Severin ernannt, der Ada und Bob verifiziert hat. Die sieben Erklärungen bleiben unter dem Diagramm: Verifiziert, Regisseur, Moderator, Fond, Software-Entwickler, Initiator und Gründer.",
+    "es": "Pulsar Cyrill, luego Severin. La cadena crece de izquierda a derecha: Cyrill nombró a Severin, quien verificó a Ada y Bob. Las siete explicaciones siguen bajo el diagrama: Verificado, Director, Moderador, Fondo, Desarrollador de software, Iniciador y Fundador.",
+    "fil": "I-click si Cyrill, pagkatapos si Severin. Lumalaki ang kadena mula kaliwa pakanan: Inatasan ni Cyrill si Severin, na nagpatunay kina Ada at Bob. Nanatili sa ilalim ng dayagram ang pitong paliwanag: Verified, Direktor, Moderator, Fond, Developer ng software, Initiator, at Tagapagtatag."
   },
   "/trust-chain:hop-error": {
     "de": "Der Gründer-Seed ist auf dem Bildschirm. Ein Klick auf diese Person lässt das Abrufen des Hops scheitern. Das Diagramm bleibt; derselbe Fehlertext und Erneut versuchen sitzen darüber. Erneut versuchen holt diesen Hop erneut, ohne die Gründer-Seeds erneut abzurufen; das Banner bleibt nur weg, wenn der Hop gelingt.",
@@ -8043,6 +8043,16 @@
     "de": "Eine Notiz ist aufgeklappt, ihr Reaktionsfeld enthält @, und die Liste Personen ist geöffnet.",
     "es": "Una nota está expandida, su campo de reacción contiene @, y la lista Personas está abierta.",
     "fil": "Isang tala ang pinalawak, ang patlang ng reaksyon nito ay naglalaman ng @, at bukas ang listahan ng Mga Tao."
+  },
+  "/welcome:menu-director": {
+    "de": "Ein Regisseur (Rolle director: Mitglied der geschlossenen Moderatoren-Gruppe ohne Moderationsrechte) in einer eigenständigen Anzeige, daher fehlt App installieren. Menü öffnen. Zeilen: Start, Guthaben, Shops, Kasse, Profil, Förderprogramm, Kontosicherheit, Einstellungen, Wohnzimmerregeln, Habit-Tracker, Trust-Kette, Statistiken, Moderatoren Chatgruppe (/moderate/group) ohne ungelesene Anzahl, Benachrichtigungen, Posteingang, Kontakt, Abmelden, dann Version dev. Die Gruppenzeile steht dort, wo das Personal Moderation sieht; ein Regisseur hat keine Zeile Moderation, weil /moderate der Personal-Hub ist und für ihn gesperrt bleibt. Das Personal behält menu-staff und bekommt diese Zeile nie.",
+    "es": "Un director (rol director: miembro del grupo cerrado de moderadores sin permisos de moderación) en una pantalla independiente, por eso falta Instalar app. Abrir Menú. Filas: Inicio, Saldo, Tiendas, Caja, Perfil, Beca, Seguridad de la cuenta, Ajustes, Reglas del salón, Habit-Tracker, Cadena de confianza, Estadísticas, Chat de moderadores (/moderate/group) sin recuento de no leídos, Notificaciones, Bandeja, Contacto, Cerrar sesión, luego Versión dev. La fila del grupo está donde el personal ve Moderación; un director no tiene la fila Moderación, porque /moderate es el centro del personal y sigue prohibido para él. El personal conserva menu-staff y nunca recibe esta fila.",
+    "fil": "Isang Direktor (role na director: kasapi ng saradong grupo ng mga moderator na walang pahintulot ng moderator) sa isang standalone na display, kaya wala ang I-install ang app. Buksan ang Menu. Mga hilera: Home, Balanse, Mga Tindahan, Point of sale, Profile, Grant, Seguridad ng account, Mga setting, Mga patakaran sa living room, Habit-Tracker, Trust Chain, Mga istatistika, Chat group ng mga moderator (/moderate/group) na walang bilang ng hindi pa nabasa, Mga abiso, Mga mensahe, Contact, Mag-log out, tapos Bersyon dev. Nasa lugar ng Moderasyon ng staff ang hilera ng grupo; walang hilera na Moderasyon ang Direktor, dahil ang /moderate ay hub ng staff at nananatiling bawal sa kaniya. Nananatili sa staff ang menu-staff at hindi nila nakukuha ang hilerang ito."
+  },
+  "/welcome:menu-director-unread": {
+    "de": "Das geöffnete Menü des Regisseurs, GET /conversations/moderator-group liefert ungelesen → Moderatoren Chatgruppe zeigt rechts 1 (zugänglicher Name Moderatoren Chatgruppe, 1 ungelesen). Die Zahl ist nur die Ungelesen-Anzahl der Gruppe; ein Regisseur ruft nie offene Vorschläge ab. Die übrigen Zeilen entsprechen menu-director.",
+    "es": "El Menú abierto del director con GET /conversations/moderator-group marcado como no leído → Chat de moderadores muestra 1 a la derecha (nombre accesible Chat de moderadores, 1 sin leer). El número es solo lo no leído del grupo; un director nunca obtiene las propuestas abiertas. Las demás filas coinciden con menu-director.",
+    "fil": "Ang bukas na Menu ng Direktor na may GET /conversations/moderator-group na hindi pa nabasa → nagpapakita ang Chat group ng mga moderator ng 1 sa kanan (accessible na pangalan Chat group ng mga moderator, 1 hindi pa nababasa). Ang bilang ay ang hindi pa nabasa ng grupo lamang; hindi kailanman kumukuha ang Direktor ng mga bukas na mungkahi. Ang iba pang hilera ay katulad ng menu-director."
   },
   "/welcome:menu-header-balance": {
     "de": "Das geöffnete Menü mit offener Wallet (Pin ?visual=balance-ready): Die Kontokopfzeile zeigt das Guthaben ₿21'000 mit seinem Fiat-Wert klein in der Ecke oben rechts, ein Link zu /wallet.",
