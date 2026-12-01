@@ -182,7 +182,11 @@ export async function keepHeldShare(
  * effort: it never throws, a box whose write fails is not counted, and the
  * next call moves it whenever the api did not store it (the boxes already
  * moved no longer open with the previous words). Same words, or no current
- * words in this tab, move nothing.
+ * words in this tab, move nothing. A box is written back without an owner, so
+ * the api keeps its label; once a box moved and the current words are the
+ * ones in tab memory, the boxes without a label are labelled as
+ * {@link listenForHeldShareLabels} does (a pass of the listener may have read
+ * them while they were still under the previous words).
  *
  * @param sessionToken - Bearer session of the recovered member.
  * @param holderAccountId - The member's account.
@@ -226,6 +230,12 @@ export async function relockHeldShares(
         continue;
       }
       moved += 1;
+    }
+    const tabWords = peekSessionPhrase();
+    if (moved > 0 && tabWords !== null && sameWords(tabWords, newWords)) {
+      // A label pass of this tab phrase may have read these boxes while they
+      // were still under the previous words; label the moved ones now.
+      await labelHeldShares(sessionToken, holderAccountId, newWords);
     }
     return moved;
   } catch {
