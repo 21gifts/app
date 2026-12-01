@@ -257,7 +257,8 @@ function sameWords(a: string, b: string): boolean {
 
 /**
  * The last run of {@link listenForHeldShareLabels}: account, session, and
- * tab-phrase generation. The same words in the same session never run twice.
+ * tab-phrase generation. The same account, session, and tab-phrase generation
+ * never run twice; words remembered again start a new generation.
  */
 let labelledRun: string | null = null;
 
