@@ -1056,12 +1056,15 @@ export const previousWalletsSchema = z.object({
 
 /**
  * Runtime schema for one box a holder keeps another member's share in: the
- * box id, the encrypted share (base64url, opaque to the api), and when it was
+ * box id, the encrypted share (base64url, opaque to the api), the account the
+ * holder's app reported as the share's owner (`null` while the box has no
+ * label; absent from an api that does not store labels yet), and when it was
  * last written (ISO 8601).
  */
 export const heldShareBoxSchema = z.object({
   id: z.string(),
   ciphertext: z.string(),
+  ownerAccountId: z.string().nullable().optional(),
   updatedAt: z.string(),
 });
 

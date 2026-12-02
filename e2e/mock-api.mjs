@@ -35,7 +35,7 @@ const messageTranslations = new Map();
 const walletReports = new Map();
 /** accountId → interaction events received (`POST /me/events`). */
 const interactionEvents = new Map();
-/** Share boxes: box id → `{ accountId, ciphertext, createdAt, updatedAt }` (`/me/held-shares`). */
+/** Share boxes: box id → `{ accountId, ciphertext, ownerAccountId, createdAt, updatedAt }` (`/me/held-shares`). */
 const heldShareBoxes = new Map();
 
 /**
@@ -128,6 +128,27 @@ function heldShareBoxIdFromPath(pathName) {
   } catch {
     return '';
   }
+}
+
+/**
+ * Checks an owner account id a holder's app reports for one of its boxes, as
+ * the api does: a string naming another existing account.
+ *
+ * @param {unknown} ownerAccountId
+ * @param {string} holderAccountId
+ * @returns {{ status: 400 | 404, error: string } | null} The refusal, or `null` when accepted.
+ */
+function heldShareOwnerRefusal(ownerAccountId, holderAccountId) {
+  if (typeof ownerAccountId !== 'string' || ownerAccountId === '') {
+    return { status: 400, error: 'Expected an owner account id' };
+  }
+  if (ownerAccountId === holderAccountId) {
+    return { status: 400, error: 'The owner must be another account' };
+  }
+  if (![...byToken.values()].some((row) => row.id === ownerAccountId)) {
+    return { status: 404, error: 'No account with that id' };
+  }
+  return null;
 }
 
 /** Same order as `ROLE_ORDER` in `src/lib/roles.ts`: a named role means that role or higher. */
@@ -3912,6 +3933,7 @@ const server = http.createServer(async (req, res) => {
       .map(([id, box]) => ({
         id,
         ciphertext: box.ciphertext,
+        ownerAccountId: box.ownerAccountId,
         updatedAt: new Date(box.updatedAt).toISOString(),
       }));
     json(res, 200, { boxes });
@@ -3919,7 +3941,8 @@ const server = http.createServer(async (req, res) => {
   }
 
   // As the api: a 32-hex id and a base64url box of 29 to 1024 bytes that
-  // starts with 0x01; an id of another account is 409, as is a 51st box.
+  // starts with 0x01; an id of another account is 409, as is a 51st box. An
+  // optional `ownerAccountId` labels the box; a replace without one keeps it.
   if (method === 'PUT' && /^\/me\/held-shares\/[^/]+$/.test(pathName)) {
     const token = bearer(req);
     const account = token === null ? undefined : byToken.get(token);
@@ -3929,8 +3952,8 @@ const server = http.createServer(async (req, res) => {
     }
     const id = heldShareBoxIdFromPath(pathName);
     const parsed = jsonObject(rawBody);
-    const ciphertext =
-      parsed !== null && isStrictObject(parsed, ['ciphertext']) ? parsed.ciphertext : null;
+    const strict = parsed !== null && isStrictObject(parsed, ['ciphertext', 'ownerAccountId']);
+    const ciphertext = strict ? parsed.ciphertext : null;
     const bytes =
       typeof ciphertext === 'string' && /^[A-Za-z0-9_-]+$/.test(ciphertext)
         ? Buffer.from(ciphertext, 'base64url')
@@ -3943,6 +3966,13 @@ const server = http.createServer(async (req, res) => {
       bytes[0] !== 1
     ) {
       json(res, 400, { error: 'Expected a box id and a held share ciphertext' });
+      return;
+    }
+    const reportedOwner = parsed.ownerAccountId;
+    const ownerRefusal =
+      reportedOwner === undefined ? null : heldShareOwnerRefusal(reportedOwner, account.id);
+    if (ownerRefusal !== null) {
+      json(res, ownerRefusal.status, { error: ownerRefusal.error });
       return;
     }
     const existing = heldShareBoxes.get(id);
@@ -3959,13 +3989,61 @@ const server = http.createServer(async (req, res) => {
         json(res, 409, { error: 'Too many held shares' });
         return;
       }
-      heldShareBoxes.set(id, { accountId: account.id, ciphertext, createdAt: now, updatedAt: now });
+      heldShareBoxes.set(id, {
+        accountId: account.id,
+        ciphertext,
+        ownerAccountId: reportedOwner ?? null,
+        createdAt: now,
+        updatedAt: now,
+      });
       json(res, 201, {});
       return;
     }
     existing.ciphertext = ciphertext;
+    if (reportedOwner !== undefined) {
+      existing.ownerAccountId = reportedOwner;
+    }
     existing.updatedAt = now;
     json(res, 200, {});
+    return;
+  }
+
+  // As the api: labels a box the caller keeps with its owner and writes
+  // nothing else; the same owner again is accepted, another owner is 409, and
+  // a box of another account (or none) is 404.
+  if (method === 'PUT' && /^\/me\/held-shares\/[^/]+\/owner$/.test(pathName)) {
+    const token = bearer(req);
+    const account = token === null ? undefined : byToken.get(token);
+    if (!account) {
+      json(res, 401, { error: 'Unauthorized' });
+      return;
+    }
+    const id = heldShareBoxIdFromPath(pathName.slice(0, -'/owner'.length));
+    const parsed = jsonObject(rawBody);
+    if (
+      !/^[0-9a-f]{32}$/.test(id) ||
+      parsed === null ||
+      !isStrictObject(parsed, ['ownerAccountId'])
+    ) {
+      json(res, 400, { error: 'Expected an owner account id' });
+      return;
+    }
+    const ownerRefusal = heldShareOwnerRefusal(parsed.ownerAccountId, account.id);
+    if (ownerRefusal !== null) {
+      json(res, ownerRefusal.status, { error: ownerRefusal.error });
+      return;
+    }
+    const existing = heldShareBoxes.get(id);
+    if (existing === undefined || existing.accountId !== account.id) {
+      json(res, 404, { error: 'Not found' });
+      return;
+    }
+    if (existing.ownerAccountId !== null && existing.ownerAccountId !== parsed.ownerAccountId) {
+      json(res, 409, { error: 'Box has another owner' });
+      return;
+    }
+    existing.ownerAccountId = parsed.ownerAccountId;
+    json(res, 200, { id, ownerAccountId: parsed.ownerAccountId });
     return;
   }
 

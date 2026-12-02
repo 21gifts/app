@@ -1,6 +1,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WALLET_REPORT_INTERVAL_MS, WalletSync } from '@/components/WalletSync';
+import { listenForHeldShareLabels } from '@/lib/held-shares';
 import { reportWallet } from '@/lib/wallet/wallet-report';
 import { listenForWalletPhrase, refreshWallet } from '@/lib/wallet/wallet-service';
 import { listenForWalletSetup } from '@/lib/wallet/wallet-setup';
@@ -15,6 +16,10 @@ vi.mock('@/lib/wallet/wallet-setup', () => ({
   listenForWalletSetup: vi.fn(),
 }));
 
+vi.mock('@/lib/held-shares', () => ({
+  listenForHeldShareLabels: vi.fn(),
+}));
+
 vi.mock('@/lib/wallet/wallet-report', () => ({
   reportWallet: vi.fn(() => Promise.resolve()),
 }));
@@ -22,6 +27,7 @@ vi.mock('@/lib/wallet/wallet-report', () => ({
 beforeEach(() => {
   vi.mocked(listenForWalletPhrase).mockReturnValue(() => undefined);
   vi.mocked(listenForWalletSetup).mockReturnValue(() => undefined);
+  vi.mocked(listenForHeldShareLabels).mockReturnValue(() => undefined);
   useWalletStore.setState({ status: 'locked', balanceSats: null, identityPubkey: null });
 });
 
@@ -35,16 +41,20 @@ describe('WalletSync', () => {
   it('subscribes once, renders nothing, and unsubscribes on unmount', () => {
     const stopPhrase = vi.fn();
     const stopSetup = vi.fn();
+    const stopLabels = vi.fn();
     vi.mocked(listenForWalletPhrase).mockReturnValue(stopPhrase);
     vi.mocked(listenForWalletSetup).mockReturnValue(stopSetup);
+    vi.mocked(listenForHeldShareLabels).mockReturnValue(stopLabels);
     const { container, unmount } = render(<WalletSync />);
     expect(listenForWalletPhrase).toHaveBeenCalledTimes(1);
     expect(listenForWalletSetup).toHaveBeenCalledTimes(1);
+    expect(listenForHeldShareLabels).toHaveBeenCalledTimes(1);
     expect(vi.mocked(listenForWalletPhrase).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(listenForWalletSetup).mock.invocationCallOrder[0] ?? 0,
     );
     expect(container.firstChild).toBeNull();
     unmount();
+    expect(stopLabels).toHaveBeenCalledTimes(1);
     expect(stopSetup).toHaveBeenCalledTimes(1);
     expect(stopPhrase).toHaveBeenCalledTimes(1);
     expect(stopSetup.mock.invocationCallOrder[0]).toBeLessThan(

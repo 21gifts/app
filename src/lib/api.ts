@@ -4783,7 +4783,8 @@ export async function deletePreviousWallet(
 
 /**
  * Lists the boxes the signed-in member keeps other members' shares in. The
- * api returns only the caller's own boxes, oldest first; it cannot read them.
+ * api returns only the caller's own boxes, oldest first, each with its owner
+ * label (or `null`); it cannot read them.
  *
  * @param sessionToken - Bearer session.
  * @returns The boxes.
@@ -4805,11 +4806,14 @@ export async function fetchHeldShareBoxes(sessionToken: string): Promise<HeldSha
 }
 
 /**
- * Creates or replaces one box of the signed-in member (201 or 200).
+ * Creates or replaces one box of the signed-in member (201 or 200). With
+ * `ownerAccountId`, the api also stores the account whose share the box holds;
+ * without it, a replace keeps the stored owner.
  *
  * @param sessionToken - Bearer session.
  * @param id - The box id (32 lower-case hex digits).
  * @param ciphertext - The encrypted share, base64url.
+ * @param ownerAccountId - Account the share belongs to, or `undefined` to send none.
  * @returns `created` on 201 (the account had no box with this id), otherwise
  *   `replaced`.
  * @throws Error `Could not keep the share` on any non-2xx.
@@ -4818,6 +4822,7 @@ export async function putHeldShareBox(
   sessionToken: string,
   id: string,
   ciphertext: string,
+  ownerAccountId?: string,
 ): Promise<'created' | 'replaced'> {
   const response = await fetch(`/me/held-shares/${encodeURIComponent(id)}`, {
     method: 'PUT',
@@ -4825,12 +4830,45 @@ export async function putHeldShareBox(
       Authorization: `Bearer ${sessionToken}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ ciphertext }),
+    body: JSON.stringify(
+      ownerAccountId === undefined ? { ciphertext } : { ciphertext, ownerAccountId },
+    ),
   });
   if (!response.ok) {
     throw new Error('Could not keep the share');
   }
   return response.status === 201 ? 'created' : 'replaced';
+}
+
+/**
+ * Labels one box of the signed-in member with the account whose share it
+ * holds. The api writes only the label, never the box itself; the same owner
+ * again is accepted.
+ *
+ * @param sessionToken - Bearer session.
+ * @param id - The box id.
+ * @param ownerAccountId - Account the share belongs to.
+ * @returns Resolves on 2xx.
+ * @throws Error `Could not label the share` on any non-2xx (404 for a box that
+ *   is gone or an unknown owner, 409 for a box labelled with another owner, or
+ *   an api without the label route).
+ */
+export async function labelHeldShareBox(
+  sessionToken: string,
+  id: string,
+  ownerAccountId: string,
+): Promise<void> {
+  const response = await fetch(`/me/held-shares/${encodeURIComponent(id)}/owner`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${sessionToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ ownerAccountId }),
+  });
+  if (!response.ok) {
+    throw new Error('Could not label the share');
+  }
 }
 
 /**

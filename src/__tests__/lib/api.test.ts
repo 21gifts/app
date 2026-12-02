@@ -78,6 +78,7 @@ import {
   deletePreviousWallet,
   fetchHeldShareBoxes,
   putHeldShareBox,
+  labelHeldShareBox,
   deleteHeldShareBox,
   finishPasskeyAuthentication,
   finishPasskeyRecovery,
@@ -6617,8 +6618,20 @@ describe('fetchHeldShareBoxes', () => {
     await expect(fetchHeldShareBoxes('sess')).rejects.toThrow('Held shares are unavailable');
   });
 
+  it('keeps the owner label of each box, null for a box without one', async () => {
+    const labelled = { ...box, ownerAccountId: 'acc_bob' };
+    const unlabelled = { ...box, id: 'b'.repeat(32), ownerAccountId: null };
+    stubFetch({ ok: true, status: 200, body: { boxes: [labelled, unlabelled] } });
+    await expect(fetchHeldShareBoxes('sess')).resolves.toEqual([labelled, unlabelled]);
+  });
+
   it('throws on a body that fails validation', async () => {
     stubFetch({ ok: true, status: 200, body: { boxes: [{ ...box, ciphertext: 1 }] } });
+    await expect(fetchHeldShareBoxes('sess')).rejects.toThrow();
+  });
+
+  it('throws on an owner label that is not a string or null', async () => {
+    stubFetch({ ok: true, status: 200, body: { boxes: [{ ...box, ownerAccountId: 7 }] } });
     await expect(fetchHeldShareBoxes('sess')).rejects.toThrow();
   });
 });
@@ -6642,9 +6655,38 @@ describe('putHeldShareBox', () => {
     });
   });
 
+  it('sends the owner account id with the ciphertext when given', async () => {
+    const fetchMock = stubFetch({ ok: true, status: 201, body: {} });
+    await expect(putHeldShareBox('sess', 'id', 'AQID', 'acc_bob')).resolves.toBe('created');
+    expect(fetchMock).toHaveBeenCalledWith('/me/held-shares/id', {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer sess', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ciphertext: 'AQID', ownerAccountId: 'acc_bob' }),
+    });
+  });
+
   it.each([400, 401, 409, 503])('throws on status %i', async (status) => {
     stubFetch({ ok: false, status, body: {} });
     await expect(putHeldShareBox('sess', 'id', 'AQID')).rejects.toThrow('Could not keep the share');
+  });
+});
+
+describe('labelHeldShareBox', () => {
+  it('puts only the owner account id on the encoded box id with the Bearer', async () => {
+    const fetchMock = stubFetch({ ok: true, status: 200, body: {} });
+    await expect(labelHeldShareBox('sess', 'a/b', 'acc_bob')).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledWith('/me/held-shares/a%2Fb/owner', {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer sess', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ownerAccountId: 'acc_bob' }),
+    });
+  });
+
+  it.each([400, 401, 404, 409, 503])('throws on status %i', async (status) => {
+    stubFetch({ ok: false, status, body: {} });
+    await expect(labelHeldShareBox('sess', 'id', 'acc_bob')).rejects.toThrow(
+      'Could not label the share',
+    );
   });
 });
 
