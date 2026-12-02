@@ -3190,9 +3190,9 @@
     "fil": "Tagapamagitan. Walang laman na thread. Maglakip ng GIF → Gumamit ng JPEG, PNG, o WebP na litrato. Walang Napiling litrato."
   },
   "/moderate/group:forbidden": {
-    "de": "Angemeldeter Besucher ohne Personalstatus (verifiziert oder Basis). Überschrift Moderatoren Chatgruppe. Text Dieser Raum ist für Moderatorinnen oder Moderatoren. Kein Abruf des Gesprächsfadens.",
-    "es": "Visitante no integrante del personal con sesión iniciada (verificado o base). Encabezado Chat de moderadores. Texto Esta sala es para personas moderadoras. Sin obtención del hilo.",
-    "fil": "Naka-sign-in na bisitang hindi tauhan (napatunayan o batayan). Pamagat Chat group ng mga moderator. Teksto Ang silid na ito ay para sa mga moderator. Walang pagkuha ng usapan."
+    "de": "Angemeldeter Besucher unterhalb von Regisseur (verifiziert oder Basis). Überschrift Moderatoren Chatgruppe. Text Dieser Raum ist für Moderatorinnen oder Moderatoren. Kein Abruf des Gesprächsfadens.",
+    "es": "Visitante con sesión iniciada por debajo de director (verificado o base). Encabezado Chat de moderadores. Texto Esta sala es para personas moderadoras. Sin obtención del hilo.",
+    "fil": "Naka-sign-in na bisitang mas mababa sa Direktor (napatunayan o batayan). Pamagat Chat group ng mga moderator. Teksto Ang silid na ito ay para sa mga moderator. Walang pagkuha ng usapan."
   },
   "/moderate/group:loading": {
     "de": "Moderatorin oder Moderator wartet auf GET /conversations/moderator-group. Text Wird geladen…",

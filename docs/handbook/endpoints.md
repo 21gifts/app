@@ -903,8 +903,8 @@
 
 - **Purpose:** Same-origin Bearer proxy of api GET `/conversations/moderator-group` (singleton closed staff room as `{ conversation }`, same item fields as GET `/conversations` including `unread` and `unreadMessageCount`).
 - **Errors:** Upstream 401/403/404, or 502 if the api is unreachable.
-- **Used by:** `fetchModeratorGroup` via `ModeratorGroupScreen` on `/moderate/group` and via `InboxLoader` on `/messages` (unlisted `?c=` guard for a moderator).
-- **Auth:** Bearer; moderator on the api.
+- **Used by:** `fetchModeratorGroup` via `ModeratorGroupScreen` on `/moderate/group`, via `InboxLoader` on `/messages` (unlisted `?c=` guard for a Moderators group member), and for the group's unread count via `useUnreadCount`, `refreshUnreadAppBadge`, and `NotificationsLoader`.
+- **Auth:** Bearer; Moderators group member on the api (at least director, platform account excluded).
 
 ## Endpoint: POST /conversations
 

@@ -10560,7 +10560,7 @@ the ₿ amount plus preferred-fiat suffix, and the payment time. Composer visibl
 
 ### Variant: forbidden
 
-Signed-in non-staff visitor (verified or basis). Heading **Moderators chat group**. Copy **This room is for moderators.** No thread fetch.
+Signed-in visitor below director (verified or basis). Heading **Moderators chat group**. Copy **This room is for moderators.** No thread fetch.
 
 ![21.gifts moderator group forbidden](images/moderate-group-forbidden.png)
 
