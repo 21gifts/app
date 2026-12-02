@@ -61,36 +61,39 @@ describe('screenVariantDescription', () => {
     expect(screenVariantDescription('en', '/welcome:repay-today', english, 'label')).toBe(english);
   });
 
-  it('lists all six role pills in the welcome descriptions', () => {
+  it('lists all seven role pills in the welcome descriptions', () => {
     const descriptions = {
       de: screenVariantDescription(
         'de',
         '/welcome:default',
-        'Founder / Moderator / Fond / Software Developer / Initiator / Verified pills',
+        'Founder / Moderator / Fond / Software Developer / Initiator / Director / Verified pills',
         'label',
       ),
       es: screenVariantDescription(
         'es',
         '/welcome:default',
-        'Founder / Moderator / Fond / Software Developer / Initiator / Verified pills',
+        'Founder / Moderator / Fond / Software Developer / Initiator / Director / Verified pills',
         'label',
       ),
       fil: screenVariantDescription(
         'fil',
         '/welcome:default',
-        'Founder / Moderator / Fond / Software Developer / Initiator / Verified pills',
+        'Founder / Moderator / Fond / Software Developer / Initiator / Director / Verified pills',
         'label',
       ),
     };
     expect(descriptions.de).toContain('Fond');
     expect(descriptions.de).toContain('Software-Entwickler');
-    expect(descriptions.de).toContain('dieser sechs');
+    expect(descriptions.de).toContain('Regisseur');
+    expect(descriptions.de).toContain('dieser sieben');
     expect(descriptions.es).toContain('Fondo');
     expect(descriptions.es).toContain('Desarrollador de software');
-    expect(descriptions.es).toContain('esos seis');
+    expect(descriptions.es).toContain('Iniciador / Director / Verificado');
+    expect(descriptions.es).toContain('esos siete');
     expect(descriptions.fil).toContain('Fond');
     expect(descriptions.fil).toContain('Developer ng software');
-    expect(descriptions.fil).toContain('anim na iyon');
+    expect(descriptions.fil).toContain('Direktor');
+    expect(descriptions.fil).toContain('pitong iyon');
   });
 
   it('returns the catalog label when English is missing or blank', () => {
