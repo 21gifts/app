@@ -578,7 +578,7 @@ interface ErrorViewProps {
   versionBlock: VersionBlock | null;
   /** Version-error message key when the alert should be that sentence. */
   versionErrorKey: 'login.iosVersion' | 'login.androidVersion' | null;
-  /** When true, the new passkey cannot hold a wallet on this phone or browser. */
+  /** When true, the new passkey gave no PRF output, so it cannot open a wallet. */
   prfUnsupported: boolean;
   /**
    * When true, the passkey belongs to a social recovery that is not finished
@@ -590,7 +590,7 @@ interface ErrorViewProps {
 /**
  * The error state: a request failed, a response was malformed, the visitor
  * signed in with an account whose session is refused, the new passkey
- * cannot hold a wallet on this phone or browser (no PRF output), or the
+ * cannot open a wallet (no PRF output), or the
  * passkey belongs to a social recovery that is not finished yet. That last
  * alert names **Recover account via Social Recovery**, so the link always
  * follows **Try again**: Try again asks the same passkey, which the api

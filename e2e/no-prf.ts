@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 /** The one message wherever a passkey cannot hold a 21.gifts wallet (no PRF output). */
 export const PRF_UNSUPPORTED_MESSAGE =
-  'This passkey cannot open a 21.gifts wallet. Use a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update and a current browser). Dashlane and NordPass do not work, Bitwarden only on some devices.';
+  'This browser or passkey cannot open a 21.gifts wallet. Use a current browser and a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update). Dashlane and NordPass do not work, Bitwarden only on some devices.';
 
 /** Register begin options for a new passkey whose authenticator has no PRF. */
 export const NO_PRF_REGISTER_BEGIN = {

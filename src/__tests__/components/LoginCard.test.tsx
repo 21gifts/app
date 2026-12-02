@@ -232,7 +232,7 @@ describe('LoginCard', () => {
     it('shows a passkey without PRF as the one no-wallet sentence', () => {
       renderWithLocale(<LoginCard heldProblem="noPrf" />);
       expect(screen.getByRole('alert').textContent).toBe(
-        'This passkey cannot open a 21.gifts wallet. Use a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update and a current browser). Dashlane and NordPass do not work, Bitwarden only on some devices.',
+        'This browser or passkey cannot open a 21.gifts wallet. Use a current browser and a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update). Dashlane and NordPass do not work, Bitwarden only on some devices.',
       );
     });
 
@@ -297,7 +297,7 @@ describe('LoginCard', () => {
     renderWithLocale(<LoginCard />);
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
-      'This passkey cannot open a 21.gifts wallet. Use a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update and a current browser). Dashlane and NordPass do not work, Bitwarden only on some devices.',
+      'This browser or passkey cannot open a 21.gifts wallet. Use a current browser and a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update). Dashlane and NordPass do not work, Bitwarden only on some devices.',
     );
     expect(screen.queryByText('Something went wrong. Please try again.')).toBeNull();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
@@ -968,7 +968,7 @@ describe('LoginCard', () => {
 
   describe('browser that says up front it does not pass PRF on', () => {
     const NO_WALLET =
-      'This passkey cannot open a 21.gifts wallet. Use a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update and a current browser). Dashlane and NordPass do not work, Bitwarden only on some devices.';
+      'This browser or passkey cannot open a 21.gifts wallet. Use a current browser and a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update). Dashlane and NordPass do not work, Bitwarden only on some devices.';
 
     function stubCapabilities(getClientCapabilities: unknown): void {
       vi.stubGlobal('PublicKeyCredential', { getClientCapabilities });
