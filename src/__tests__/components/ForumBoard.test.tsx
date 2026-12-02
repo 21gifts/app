@@ -4223,6 +4223,13 @@ describe('ForumBoard', () => {
     expect(screen.getByRole('link', { name: 'Pay early or end collecting' })).toBeTruthy();
     rerender(board({ ...funded, sats: 20999, goalClosedAt: '2026-10-03T10:00:00.000Z' }));
     expect(screen.getByRole('link', { name: 'Repay your loan' })).toBeTruthy();
+    // A fiat loan follows its own currency, not the sats.
+    rerender(
+      board({ ...funded, sats: 100, goalCurrency: 'CHF', goalAmount: '20', amountChf: '20.00' }),
+    );
+    expect(screen.getByRole('link', { name: 'Repay your loan' })).toBeTruthy();
+    rerender(board({ ...funded, goalCurrency: 'CHF', goalAmount: '20', amountChf: '19.99' }));
+    expect(screen.getByRole('link', { name: 'Pay early or end collecting' })).toBeTruthy();
     rerender(board({ ...funded, deletedAt: '2026-08-29T15:00:00.000Z' }));
     expect(screen.queryByRole('link', { name: 'Repay your loan' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Pay early or end collecting' })).toBeNull();
@@ -10952,12 +10959,33 @@ describe('ForumBoard loan block', () => {
     expect(screen.queryByLabelText('Amount to lend')).toBeNull();
   });
 
-  it('lets the sats, not the fiat percent, decide between lending and a gift', () => {
+  it('lets the loan currency, not the sats, decide between lending and a gift on a fiat loan', () => {
     const fiatLoan = {
       ...LOAN,
       goalCurrency: 'USD' as const,
       goalAmount: '20',
     };
+    const state = (): string | null =>
+      screen.getByRole('region', { name: 'Loan request' }).getAttribute('data-loan-block');
+    const notice = (): string | null | undefined =>
+      document.querySelector('[data-loan-notice]')?.getAttribute('data-loan-notice');
+    const expectLending = (): void => {
+      expect(state()).toBe('collecting');
+      expect(screen.getByRole('button', { name: 'Lend' })).toBeTruthy();
+      expect(screen.getByLabelText('Amount to lend')).toBe(
+        document.getElementById('forum-reply-amount'),
+      );
+      expect(screen.queryByLabelText('Amount')).toBeNull();
+      expect(notice()).toBe('lend');
+    };
+    const expectGift = (): void => {
+      expect(state()).toBe('funded');
+      expect(screen.queryByRole('button', { name: 'Lend' })).toBeNull();
+      expect(screen.getByLabelText('Amount')).toBe(document.getElementById('forum-reply-amount'));
+      expect(screen.queryByLabelText('Amount to lend')).toBeNull();
+      expect(notice()).toBe('full');
+    };
+    // Many sats (past goalSats) but the dollars are still short: it still collects.
     const view = renderWithLocale(
       board({
         messages: [{ ...fiatLoan, sats: 21_000, amountUsd: '10.00' }],
@@ -10965,8 +10993,26 @@ describe('ForumBoard loan block', () => {
         replies: [],
       }),
     );
-    expect(screen.getByLabelText('Amount')).toBe(document.getElementById('forum-reply-amount'));
-    expect(screen.queryByRole('button', { name: 'Lend' })).toBeNull();
+    expectLending();
+    // One cent below the goal still collects.
+    view.rerender(
+      board({
+        messages: [{ ...fiatLoan, sats: 30_000, amountUsd: '19.99' }],
+        expandedId: 'loan1',
+        replies: [],
+      }),
+    );
+    expectLending();
+    // Exactly at the goal in dollars, with few sats: full.
+    view.rerender(
+      board({
+        messages: [{ ...fiatLoan, sats: 5_000, amountUsd: '20.00' }],
+        expandedId: 'loan1',
+        replies: [],
+      }),
+    );
+    expectGift();
+    // Past the goal in dollars, with few sats: full.
     view.rerender(
       board({
         messages: [{ ...fiatLoan, sats: 5_000, amountUsd: '25.00' }],
@@ -10974,10 +11020,7 @@ describe('ForumBoard loan block', () => {
         replies: [],
       }),
     );
-    expect(screen.getByLabelText('Amount to lend')).toBe(
-      document.getElementById('forum-reply-amount'),
-    );
-    expect(screen.getByRole('button', { name: 'Lend' })).toBeTruthy();
+    expectGift();
   });
 
   it('words the reaction pay page of a loan as lending', () => {

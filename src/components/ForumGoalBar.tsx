@@ -10,7 +10,7 @@ import { preferredFiatSuffix } from '@/components/PreferredFiatSuffix';
 import type { RepaymentLedger } from '@/lib/api';
 import { FORUM_GOAL_AMOUNT_RE, type ForumGoalCurrency } from '@/lib/api-types';
 import { creditSmallestUnits, splitCreditPlan } from '@/lib/credit-plan';
-import { forumAskPercent, formatDefinedGoalAmount } from '@/lib/forum-goal';
+import { forumAskFunded, forumAskPercent, formatDefinedGoalAmount } from '@/lib/forum-goal';
 import {
   formatBitcoin,
   formatFiatDisplay,
@@ -106,7 +106,9 @@ function fiatSuffixMarkup(text: string): ReactElement {
  * A posted loan (`goalRepayable` with `messageId`, not the wizard preview)
  * renders {@link LoanBlock} instead of these lines. The open note passes the
  * ledger that {@link CreditLedger} loads into that block; a feed card loads
- * no ledger.
+ * no ledger. Whether that block shows the loan as funded is
+ * {@link forumAskFunded}: a fiat loan is funded once the collected amount in
+ * its own currency reaches the goal, not when its sats do.
  *
  * @param sats - Collected sats on the note.
  * @param goalSats - Whole-sat goal; `<= 0` → `null`.
@@ -303,7 +305,13 @@ export function ForumGoalBar({
           collected={collected}
           goal={goalText}
           percent={percent}
-          funded={Number.isFinite(sats) && sats >= goalSats}
+          funded={forumAskFunded({
+            sats,
+            goalSats,
+            goalCurrency,
+            goalAmount,
+            ...collectedByCode,
+          })}
           ledger={loaded !== null && loaded.messageId === messageId ? loaded.ledger : null}
           goalClosedAt={goalClosedAt}
           ledgerLink={ledgerCollapsed}

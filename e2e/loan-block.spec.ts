@@ -124,7 +124,7 @@ test('a closed below-goal loan hides every contribution action on its initial ca
   expect(ledgerReads).toEqual([]);
 });
 
-test('Function: forumAskPercent — a fiat loan shows its own percent while its sats decide lending', async ({
+test('Function: forumAskPercent — a fiat loan shows its own percent, not the percent of its sats', async ({
   page,
 }) => {
   await signIn(page);
@@ -139,11 +139,33 @@ test('Function: forumAskPercent — a fiat loan shows its own percent while its 
   await expect(blocks).toHaveCount(2);
   await expect(blocks.first()).toHaveAttribute('data-loan-block', 'collecting');
   await expect(blocks.first().getByText('50%')).toBeVisible();
-  await expect(blocks.nth(1)).toHaveAttribute('data-loan-block', 'funded');
-  await expect(blocks.nth(1).getByText('Fully funded', { exact: true })).toBeVisible();
-  await expect(blocks.nth(1).getByRole('button', { name: 'Lend' })).toHaveCount(0);
+  // Full sats, half the dollars: still collecting at the percent of its currency.
+  await expect(blocks.nth(1)).toHaveAttribute('data-loan-block', 'collecting');
+  await expect(blocks.nth(1).getByText('50%')).toBeVisible();
   await blocks.first().getByRole('button', { name: 'Lend' }).click();
   await expect(page.getByLabel('Amount to lend')).toBeFocused();
+});
+
+test('Function: forumAskFunded — a fiat loan is funded once its own currency reaches the goal', async ({
+  page,
+}) => {
+  await signIn(page);
+  await fulfillSpot(page);
+  const fiatLoan = { ...COLLECTING, goalCurrency: 'USD', goalAmount: '20' };
+  await feedOf(page, [
+    { ...fiatLoan, sats: 15_000, amountUsd: '20.00' },
+    { ...fiatLoan, id: '8e4b0f5d-6c7a-4b1d-8f9e-5a0c1d4b7f63', sats: 21_000, amountUsd: '19.99' },
+  ]);
+  await openAll(page);
+  const blocks = page.getByRole('region', { name: 'Loan request' });
+  await expect(blocks).toHaveCount(2);
+  await expect(blocks.first()).toHaveAttribute('data-loan-block', 'funded');
+  await expect(blocks.first().getByText('Fully funded', { exact: true })).toBeVisible();
+  await expect(blocks.first().getByText('100%')).toBeVisible();
+  await expect(blocks.first().getByRole('button', { name: 'Lend' })).toHaveCount(0);
+  await expect(blocks.nth(1)).toHaveAttribute('data-loan-block', 'collecting');
+  await expect(blocks.nth(1).getByText('99%')).toBeVisible();
+  await expect(blocks.nth(1).getByRole('button', { name: 'Lend' })).toBeVisible();
 });
 
 test('Lend opens the money reaction and puts the focus in its amount field', async ({ page }) => {

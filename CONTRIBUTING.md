@@ -462,7 +462,7 @@ app/
 │   │   ├── account-activity.ts  # Align given/received series for the profile chart
 │   │   ├── forum-time.ts        # local display timestamps for forum rows
 │   │   ├── forum-feed.ts        # Client-side Active/All/Most popular forum filter and unpaid new-count
-│   │   ├── forum-goal.ts        # parseForumAskAmount and forumGoalPercent for top-level Asks
+│   │   ├── forum-goal.ts        # parseForumAskAmount, forumAskPercent, and forumAskFunded (funded in the ask's own unit) for top-level Asks
 │   │   ├── forum-shop.ts        # API-matching shop validation rules, error mapping, and #21GiftsShop token helpers (isShopNote, stripShopHashtag, ensureShopHashtag)
 │   │   ├── shop-country.ts      # /shops ?country= read and the country list with shop counts
 │   │   ├── forum-unpaid-seen.ts # Last No gifts yet visit stamp in localStorage

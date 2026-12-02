@@ -166,7 +166,7 @@ export function isCollecting(
 export interface LoansSummary {
   /** Number of loans in the body. */
   count: number;
-  /** Loans with `fundedAt !== null`. */
+  /** Loans that the `funded` rule of {@link summarizeLoans} counts (default: `fundedAt`). */
   fundedCount: number;
   /** Mirrors `sundayRest`. */
   sundayRest: boolean;

@@ -99,6 +99,7 @@ import {
   type ShopApiProblem,
 } from '@/lib/forum-shop';
 import { forumVideoSrc, type ForumVideoPayload } from '@/lib/forum-video';
+import { forumAskFunded } from '@/lib/forum-goal';
 import { shortResourceUrl } from '@/lib/short-link';
 import { formatForumTime } from '@/lib/forum-time';
 import type { HeartTipView } from '@/lib/heart-tip';
@@ -1577,8 +1578,9 @@ export function ForumBoard({
               ? {
                   name: message.name,
                   days: message.goalTermDays,
-                  // Funded as the api counts it: collected sats reached the asked sats.
-                  full: message.sats >= message.goalSats,
+                  // Funded as the api counts it (forumAskFunded), the same rule as the
+                  // loan block's status and Lend: a fiat loan in its own currency.
+                  full: forumAskFunded({ ...message, goalSats: message.goalSats }),
                 }
               : null;
           const loanClosed = message.goalRepayable === true && message.goalClosedAt !== undefined;
@@ -1954,7 +1956,9 @@ export function ForumBoard({
                     >
                       {t(
                         isCollecting({
-                          fundedAt: message.sats >= message.goalSats ? 'funded' : null,
+                          fundedAt: forumAskFunded({ ...message, goalSats: message.goalSats })
+                            ? 'funded'
+                            : null,
                           ...(message.goalClosedAt === undefined
                             ? {}
                             : { closedAt: message.goalClosedAt }),
