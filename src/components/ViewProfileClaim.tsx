@@ -34,8 +34,8 @@ function isAlreadyClaimedError(message: string | null): boolean {
  * Unclaimed profiles (`hasPasskey` false) show the yellow Activate banner in a
  * real browser even when another session is signed in. In Telegram or another
  * in-app browser, shows the shared escape card on mount instead. When the new
- * passkey returns no PRF output, the alert says that this phone or browser
- * cannot hold a 21.gifts wallet instead of the generic claim error. When the
+ * passkey returns no PRF output, the alert is the one no-wallet sentence
+ * (`wallet.prfUnsupported`) instead of the generic claim error. When the
  * api refuses the claim or **Log in instead** because logins are closed or
  * this tab runs an older build, {@link LoginBlockedNotice} replaces the banner.
  *

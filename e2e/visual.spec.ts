@@ -10,6 +10,7 @@ import {
   NO_PRF_REGISTER_BEGIN,
   PRF_UNSUPPORTED_MESSAGE,
   stubCurrentIphone,
+  stubNoPrfCapability,
 } from './no-prf';
 import { pageFrameProblems } from '../src/lib/page-frame';
 import { fulfillSpot, spotRatesFromStats, type SpotRates } from './fx-spot';
@@ -5538,7 +5539,9 @@ test.describe('screen baselines', () => {
     await page.goto(
       '/wallet/payment?id=f43f0362-edf9-4387-8edb-e18af9bb4dbc&visual=balance-locked-prf-unsupported',
     );
-    await expect(page.getByRole('alert').filter({ hasText: /phone or browser/ })).toBeVisible();
+    await expect(
+      page.getByRole('alert').filter({ hasText: /cannot open a 21\.gifts wallet/ }),
+    ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
     await shotScreen(page, 'state-wallet-payment-prf-unsupported');
   });
@@ -8570,6 +8573,23 @@ test.describe('login variant baselines', () => {
     await expect(page.getByText('Something went wrong. Please try again.')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     await shotScreen(page, 'state-login-prf-unsupported');
+  });
+
+  test('login name-no-prf', async ({ page }, testInfo) => {
+    if (isMobileProject(testInfo)) {
+      await stubCurrentIphone(page);
+    }
+    await installNoPrfWebAuthn(page);
+    await stubNoPrfCapability(page);
+    await page.goto('/login');
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await page.getByRole('button', { name: 'Open a new account' }).click();
+    await expect(page.getByRole('heading', { name: 'Choose your name' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: PRF_UNSUPPORTED_MESSAGE })).toHaveText(
+      PRF_UNSUPPORTED_MESSAGE,
+    );
+    await expect(page.getByRole('button', { name: 'Continue' })).toBeEnabled();
+    await shotScreen(page, 'state-login-name-no-prf');
   });
 
   test('login wrong-account', async ({ page }) => {
@@ -48074,7 +48094,7 @@ test.describe('recover states', () => {
     [
       'recover-prf',
       'state-recover-prf-unsupported',
-      'This phone or browser cannot hold a 21.gifts wallet. Please use an up-to-date phone or browser that supports passkeys.',
+      'This browser or passkey cannot open a 21.gifts wallet. Use a current browser and a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update). Dashlane and NordPass do not work, Bitwarden only on some devices.',
     ],
     [
       'recover-new-wallet-error',

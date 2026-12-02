@@ -916,7 +916,7 @@ const en = {
   'wallet.showPhrase': 'Show recovery phrase',
   'wallet.setAmount': 'Set an amount',
   'wallet.prfUnsupported':
-    'This phone or browser cannot hold a 21.gifts wallet. Please use an up-to-date phone or browser that supports passkeys.',
+    'This browser or passkey cannot open a 21.gifts wallet. Use a current browser and a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update). Dashlane and NordPass do not work, Bitwarden only on some devices.',
   'wallet.timeout': 'The device prompt timed out before you finished. Try again.',
   'wallet.errorGeneric':
     'The recovery phrase could not be created or opened. Check this device and try again.',
@@ -2833,7 +2833,7 @@ const de = {
   'wallet.showPhrase': 'Wiederherstellungssatz anzeigen',
   'wallet.setAmount': 'Betrag festlegen',
   'wallet.prfUnsupported':
-    'Dieses Telefon oder dieser Browser kann keine 21.gifts-Wallet halten. Bitte verwenden Sie ein aktuelles Telefon oder einen aktuellen Browser, der Passkeys unterstützt.',
+    'Dieser Browser oder Passkey kann keine 21.gifts-Wallet öffnen. Verwenden Sie einen aktuellen Browser und einen Passkey im Google Passwortmanager (im Chrome-Dialog, nicht im Chrome-Profil), im iCloud-Schlüsselbund (ab macOS 15 bzw. iOS 18) oder in Windows Hello (Windows 11 mit dem Update vom Februar 2026). Dashlane und NordPass funktionieren nicht, Bitwarden nur auf manchen Geräten.',
   'wallet.timeout':
     'Die Geräteabfrage ist abgelaufen, bevor Sie fertig waren. Versuchen Sie es erneut.',
   'wallet.errorGeneric':
@@ -4782,7 +4782,7 @@ const es = {
   'wallet.showPhrase': 'Mostrar frase de recuperación',
   'wallet.setAmount': 'Fijar un importe',
   'wallet.prfUnsupported':
-    'Este teléfono o navegador no puede guardar una wallet de 21.gifts. Usa un teléfono o navegador actualizado que admita passkeys.',
+    'Este navegador o passkey no puede abrir una wallet de 21.gifts. Usa un navegador actual y una passkey en el Gestor de contraseñas de Google (en el diálogo de Chrome, no en el perfil de Chrome), en el Llavero de iCloud (macOS 15 o iOS 18 y posteriores) o en Windows Hello (Windows 11 con la actualización de febrero de 2026). Dashlane y NordPass no funcionan; Bitwarden solo en algunos dispositivos.',
   'wallet.timeout':
     'La solicitud del dispositivo caducó antes de que terminaras. Inténtalo de nuevo.',
   'wallet.errorGeneric':
@@ -6703,7 +6703,7 @@ const fil = {
   'wallet.showPhrase': 'Ipakita ang recovery phrase',
   'wallet.setAmount': 'Magtakda ng halaga',
   'wallet.prfUnsupported':
-    'Hindi kayang maglaman ng 21.gifts wallet ang phone o browser na ito. Gumamit ng updated na phone o browser na sumusuporta sa passkeys.',
+    'Hindi kayang buksan ng browser o passkey na ito ang 21.gifts wallet. Gumamit ng bagong browser at passkey sa Google Password Manager (sa dialog ng Chrome, hindi sa Chrome profile), sa iCloud Keychain (macOS 15 o iOS 18 pataas) o sa Windows Hello (Windows 11 na may update ng Pebrero 2026). Hindi gumagana ang Dashlane at NordPass, at ang Bitwarden ay sa ilang device lang.',
   'wallet.timeout': 'Nag-timeout ang device prompt bago ka matapos. Subukan ulit.',
   'wallet.errorGeneric':
     'Hindi magawa o mabuksan ang recovery phrase. Tingnan ang device na ito at subukan ulit.',
