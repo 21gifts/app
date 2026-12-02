@@ -30177,7 +30177,7 @@ test.describe('profile apply screens', () => {
 test.describe('welcome forum variants', () => {
   async function seedAda(
     page: Page,
-    role: 'basis' | 'verified' | 'moderator' = 'basis',
+    role: 'basis' | 'verified' | 'director' | 'moderator' = 'basis',
     lawsDismissed = true,
   ): Promise<void> {
     await page.addInitScript(() => {
@@ -34654,6 +34654,85 @@ test.describe('welcome forum variants', () => {
     await expect(page.getByRole('link', { name: 'Moderation', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Install app' })).toHaveCount(0);
     await shotScreen(page, 'state-welcome-menu-staff');
+  });
+
+  test('welcome menu-director', async ({ page }) => {
+    await page.addInitScript(() => {
+      const native = window.matchMedia.bind(window);
+      window.matchMedia = (query: string) => {
+        if (query.includes('display-mode: standalone')) {
+          return {
+            matches: true,
+            media: query,
+            onchange: null,
+            addListener() {},
+            removeListener() {},
+            addEventListener() {},
+            removeEventListener() {},
+            dispatchEvent() {
+              return false;
+            },
+          } as MediaQueryList;
+        }
+        return native(query);
+      };
+    });
+    await seedAda(page, 'director');
+    await emptyForum(page);
+    await page.route('**/conversations/moderator-group', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          conversation: {
+            id: 'conv-mod',
+            kind: 'moderator_group',
+            name: 'Moderators',
+            lastText: '',
+            lastAt: '2026-08-28T15:00:00.000Z',
+            lastFromMe: false,
+            lastSats: 0,
+            unread: false,
+          },
+        }),
+      });
+    });
+    await page.goto('/welcome');
+    await page.getByRole('button', { name: 'Menu' }).click();
+    const group = page.getByRole('link', { name: 'Moderators chat group', exact: true });
+    await expect(group).toBeVisible();
+    await expect(group).toHaveAttribute('href', '/moderate/group');
+    await expect(page.getByRole('link', { name: /^Moderation/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Install app' })).toHaveCount(0);
+    await shotScreen(page, 'state-welcome-menu-director');
+  });
+
+  test('welcome menu-director-unread', async ({ page }) => {
+    await seedAda(page, 'director');
+    await emptyForum(page);
+    await page.route('**/conversations/moderator-group', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          conversation: {
+            id: 'conv-mod',
+            kind: 'moderator_group',
+            name: 'Moderators',
+            lastText: 'Hello mods',
+            lastAt: '2026-08-28T15:00:00.000Z',
+            lastFromMe: false,
+            lastSats: 0,
+            unread: true,
+          },
+        }),
+      });
+    });
+    await page.goto('/welcome');
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await expect(page.getByRole('link', { name: 'Moderators chat group, 1 unread' })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Moderation/ })).toHaveCount(0);
+    await shotScreen(page, 'state-welcome-menu-director-unread');
   });
 
   test('welcome pay-amount', async ({ page }) => {

@@ -74,7 +74,7 @@ function edgeKey(edge: TrustChainEdge): string {
  * Roots sit in one row. A person with a single next person sits to their
  * right. Several people hanging off one person stack top to bottom by
  * descending role rank (founder, initiator, software developer, fond,
- * moderator, then verified); same-rank siblings keep edge order, not side by
+ * moderator, director, then verified); same-rank siblings keep edge order, not side by
  * side.
  *
  * @param chain - Nodes and directed edges from `GET /trust-chain`.

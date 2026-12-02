@@ -155,6 +155,7 @@ function heldShareOwnerRefusal(ownerAccountId, holderAccountId) {
 const ROLE_ORDER = [
   'basis',
   'verified',
+  'director',
   'moderator',
   'fond',
   'software_developer',

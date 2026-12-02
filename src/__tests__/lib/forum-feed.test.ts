@@ -227,6 +227,11 @@ describe('forum-feed', () => {
     expect(visibleForumMessages([ADA, UNPAID_VERIFIED, BOB], 'active')).toEqual([ADA]);
   });
 
+  it('active drops an unpaid director note: the director is not staff', () => {
+    const director = { ...UNPAID_VERIFIED, role: 'director' as const };
+    expect(visibleForumMessages([ADA, director, BOB], 'active')).toEqual([ADA]);
+  });
+
   it('active drops a zero-sat ask even with a positive goalSats', () => {
     const ask = { ...BOB, id: 'm-ask', goalSats: 1000 };
     expect(visibleForumMessages([ADA, ask, BOB], 'active')).toEqual([ADA]);
