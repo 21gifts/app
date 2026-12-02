@@ -113,7 +113,7 @@ test('Function: SettingsScreen — no longer holds the recovery phrase, Social R
   await expect(page.locator('#recovery, #social-recovery, #previous-wallets')).toHaveCount(0);
 });
 
-test('the signed-in Menu lists Home and Balance first, then Grants, Account security, and Settings', async ({
+test('the signed-in Menu lists Home and Balance first, then Grants, Open loans, Account security, and Settings', async ({
   page,
 }) => {
   await signIn(page, 'cred-seed');
@@ -125,8 +125,9 @@ test('the signed-in Menu lists Home and Balance first, then Grants, Account secu
   expect(names.slice(0, 2)).toEqual(['Home', 'Balance']);
   const grants = names.indexOf('Grants');
   expect(grants).toBeGreaterThanOrEqual(0);
-  expect(names[grants + 1]).toBe('Account security');
-  expect(names[grants + 2]).toBe('Settings');
+  expect(names[grants + 1]).toBe('Open loans');
+  expect(names[grants + 2]).toBe('Account security');
+  expect(names[grants + 3]).toBe('Settings');
   await page.getByRole('link', { name: 'Account security', exact: true }).click();
   await expect(page).toHaveURL(/\/security$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Account security' })).toBeVisible();

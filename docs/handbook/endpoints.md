@@ -1293,3 +1293,11 @@
 - **Returns:** Upstream 200 with `Cache-Control: no-store`, or the route's own 404 `{ error: "Not found" }`.
 - **Errors:** Upstream 404 when the api runs without the Fond, 503 `{ error }` on failure, 502 when the api is unreachable or its 200 body is invalid, or the route's 404 for another handle.
 - **Used by:** `fetchFondSummary` through `FondSummaryLoader` on `/fonds/[username]`.
+
+## Endpoint: GET /loans/open
+
+- **Purpose:** Same-origin public proxy of api `GET /loans/open` for the `/loans` page. Each row is `{ messageId, accountId, name, currency, outstanding, overdue }`: `outstanding` is whole sats (a number) for a `BTC` loan and the stored decimal string in the loan currency (`USD`, `CHF`, `EUR`, `PHP`) for a fiat loan; `overdue` is a boolean. The route passes status, headers, and body through unchanged; the client validates the body.
+- **Auth:** Public, no session.
+- **Returns:** Upstream 200 with the list. `fetchOpenLoans` also reads a `{ loans: [...] }` envelope as the same list.
+- **Errors:** Upstream 4xx/5xx passed through, or 502 when this proxy cannot reach the api.
+- **Used by:** `fetchOpenLoans` through `OpenLoansLoader` on `/loans`.
