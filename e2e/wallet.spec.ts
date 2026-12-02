@@ -748,7 +748,7 @@ test('balance-locked-prf-unsupported pin says this phone cannot hold a wallet', 
   await expect(
     page.getByRole('alert').filter({
       hasText:
-        'This phone or browser cannot hold a 21.gifts wallet. Please use an up-to-date phone or browser that supports passkeys.',
+        'This passkey cannot open a 21.gifts wallet. Use a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update and a current browser). Dashlane and NordPass do not work, Bitwarden only on some devices.',
     }),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();

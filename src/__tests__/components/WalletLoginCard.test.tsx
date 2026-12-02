@@ -26,7 +26,7 @@ vi.mock('@/components/LoginCard', async (importOriginal) => {
           {heldProblem === null ? null : (
             <p role="alert">
               {heldProblem === 'noPrf'
-                ? 'This phone or browser cannot hold a 21.gifts wallet.'
+                ? 'This passkey cannot open a 21.gifts wallet.'
                 : 'Something went wrong. Please try again.'}
             </p>
           )}
@@ -110,7 +110,7 @@ describe('WalletLoginCard', () => {
   });
 
   it.each([
-    ['noPrf', 'This phone or browser cannot hold a 21.gifts wallet.'],
+    ['noPrf', 'This passkey cannot open a 21.gifts wallet.'],
     ['failed', 'Something went wrong. Please try again.'],
   ] as const)('locks the session and shows the %s alert', async (outcome, message) => {
     vi.mocked(finishWalletOpen).mockResolvedValue(outcome);
@@ -142,7 +142,7 @@ describe('WalletLoginCard', () => {
     first.unmount();
     await act(async () => pending.resolve('noPrf'));
     renderWithLocale(<WalletLoginCard />);
-    expect(screen.getByRole('alert').textContent).toContain('cannot hold a 21.gifts wallet');
+    expect(screen.getByRole('alert').textContent).toContain('cannot open a 21.gifts wallet');
   });
 
   it('shows the alert on a second card for the same session after the first one held it back', async () => {
@@ -188,7 +188,7 @@ describe('WalletLoginCard', () => {
   });
 
   it.each([
-    ['balance-locked-prf-unsupported', 'This phone or browser cannot hold a 21.gifts wallet.'],
+    ['balance-locked-prf-unsupported', 'This passkey cannot open a 21.gifts wallet.'],
     ['balance-locked-error', 'Something went wrong. Please try again.'],
   ] as const)('pins %s in a Playwright build', (visual, message) => {
     process.env.NEXT_PUBLIC_E2E_NOW = '2026-01-07T12:00:00.000Z';

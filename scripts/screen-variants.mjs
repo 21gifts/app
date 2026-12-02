@@ -487,6 +487,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/login',
+    id: 'name-no-prf',
+    image: 'login-name-no-prf.png',
+    visual: 'state-login-name-no-prf',
+    needle: "shotScreen(page, 'state-login-name-no-prf')",
+  },
+  {
+    route: '/login',
     id: 'closed',
     image: 'login-closed.png',
     visual: 'state-login-closed',

@@ -232,7 +232,7 @@ describe('LoginCard', () => {
     it('shows a passkey without PRF as the one no-wallet sentence', () => {
       renderWithLocale(<LoginCard heldProblem="noPrf" />);
       expect(screen.getByRole('alert').textContent).toBe(
-        'This phone or browser cannot hold a 21.gifts wallet. Please use an up-to-date phone or browser that supports passkeys.',
+        'This passkey cannot open a 21.gifts wallet. Use a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update and a current browser). Dashlane and NordPass do not work, Bitwarden only on some devices.',
       );
     });
 
@@ -297,7 +297,7 @@ describe('LoginCard', () => {
     renderWithLocale(<LoginCard />);
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
-      'This phone or browser cannot hold a 21.gifts wallet. Please use an up-to-date phone or browser that supports passkeys.',
+      'This passkey cannot open a 21.gifts wallet. Use a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update and a current browser). Dashlane and NordPass do not work, Bitwarden only on some devices.',
     );
     expect(screen.queryByText('Something went wrong. Please try again.')).toBeNull();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
@@ -964,5 +964,92 @@ describe('LoginCard', () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'A' } });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(submitNameSpy).not.toHaveBeenCalled();
+  });
+
+  describe('browser that says up front it does not pass PRF on', () => {
+    const NO_WALLET =
+      'This passkey cannot open a 21.gifts wallet. Use a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update and a current browser). Dashlane and NordPass do not work, Bitwarden only on some devices.';
+
+    function stubCapabilities(getClientCapabilities: unknown): void {
+      vi.stubGlobal('PublicKeyCredential', { getClientCapabilities });
+    }
+
+    it('shows the one no-wallet sentence on the name form and keeps Continue', async () => {
+      stubCapabilities(async () => ({ 'extension:prf': false }));
+      mockPasskey('name');
+      renderWithLocale(<LoginCard />);
+      await waitFor(() => {
+        expect(screen.getByRole('status').textContent).toBe(NO_WALLET);
+      });
+      expect(screen.queryByRole('alert')).toBeNull();
+      const button = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
+      expect(button.disabled).toBe(false);
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'ada' } });
+      fireEvent.submit(screen.getByLabelText('Name').closest('form')!);
+      expect(submitNameSpy).toHaveBeenCalledWith('ada');
+    });
+
+    it.each([
+      ['passes PRF on', async () => ({ 'extension:prf': true })],
+      ['does not name PRF', async () => ({ conditionalCreate: true })],
+      ['answers null', async () => null],
+      ['answers a string', async () => 'extension:prf'],
+      [
+        'rejects',
+        async () => {
+          throw new Error('no capabilities');
+        },
+      ],
+    ])('shows no such line when the browser %s', async (_label, getClientCapabilities) => {
+      const spy = vi.fn(getClientCapabilities);
+      stubCapabilities(spy);
+      mockPasskey('name');
+      renderWithLocale(<LoginCard />);
+      await waitFor(() => {
+        expect(spy).toHaveBeenCalledTimes(1);
+      });
+      await act(async () => {});
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    it('shows no such line when the browser has no capability check', async () => {
+      stubCapabilities(undefined);
+      mockPasskey('name');
+      renderWithLocale(<LoginCard />);
+      await act(async () => {});
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    it('shows no such line when the browser has no passkeys at all', async () => {
+      vi.stubGlobal('PublicKeyCredential', undefined);
+      mockPasskey('name');
+      renderWithLocale(<LoginCard />);
+      await act(async () => {});
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    it('ignores an answer that arrives after the card is gone', async () => {
+      let answer: (value: unknown) => void = () => undefined;
+      stubCapabilities(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      );
+      mockPasskey('name');
+      const { unmount } = renderWithLocale(<LoginCard />);
+      unmount();
+      await act(async () => {
+        answer({ 'extension:prf': false });
+      });
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    it('keeps the line off the start view', async () => {
+      stubCapabilities(async () => ({ 'extension:prf': false }));
+      renderWithLocale(<LoginCard />);
+      await act(async () => {});
+      expect(screen.queryByText(NO_WALLET)).toBeNull();
+    });
   });
 });

@@ -18,6 +18,33 @@ import { useAuthStore } from '@/stores/auth-store';
 /** `usePasskeyLogin` error when the new passkey returned no PRF output. */
 const PRF_UNSUPPORTED_ERROR = 'wallet.prfUnsupported';
 
+/**
+ * True only when the browser itself says that it does not pass the PRF
+ * extension on (`getClientCapabilities()` answers `extension:prf: false`).
+ * A missing method, a missing key, `true`, or a failure is false: the flag
+ * says what the browser forwards, not what the passkey store answers, so only
+ * the answer after create decides.
+ *
+ * @returns Whether to show the no-wallet sentence before create.
+ */
+async function browserSaysNoPrf(): Promise<boolean> {
+  const ctor = globalThis.PublicKeyCredential as
+    { getClientCapabilities?: () => Promise<unknown> } | undefined;
+  if (ctor === undefined || typeof ctor.getClientCapabilities !== 'function') {
+    return false;
+  }
+  try {
+    const caps = await ctor.getClientCapabilities();
+    return (
+      typeof caps === 'object' &&
+      caps !== null &&
+      (caps as Record<string, unknown>)['extension:prf'] === false
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Installed OS version below the sign-in minimum, plus which sentence to show. */
 type VersionBlock = {
   installed: string;
@@ -61,6 +88,10 @@ type VersionBlock = {
  * it answered: on the error view under **Try again**, and on the held start
  * view under **Log in**, in place of `login.error` and of the quiet link.
  *
+ * When the browser says up front that it does not pass PRF on, the name form
+ * shows the no-wallet sentence (`wallet.prfUnsupported`) as a muted line
+ * before any passkey is made and keeps **Continue**.
+ *
  * After a successful login, {@link OnboardingGate} sends the visitor to
  * `/setup/name`, `/setup/username`, `/setup/rules`,
  * or `/welcome`.
@@ -84,6 +115,21 @@ export function LoginCard({
   const [nameDraft, setNameDraft] = useState('');
   // The held start view's Log in ended without a session (dismissed or failed).
   const [heldTried, setHeldTried] = useState(false);
+  // The browser said up front that it does not pass PRF on: the name form
+  // shows the no-wallet sentence before the passkey is made.
+  const [noPrfUpFront, setNoPrfUpFront] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void browserSaysNoPrf().then((noPrf) => {
+      if (live) {
+        setNoPrfUpFront(noPrf);
+      }
+    });
+    return (): void => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     setInApp(isInAppBrowser());
@@ -181,6 +227,7 @@ export function LoginCard({
       <NameView
         draft={nameDraft}
         error={passkey.nameError}
+        noPrfUpFront={noPrfUpFront}
         onDraftChange={(value) => {
           setNameDraft(value);
           passkey.clearNameError();
@@ -424,6 +471,12 @@ interface NameViewProps {
   draft: string;
   /** Server username problem from the passkey hook, or null. */
   error: 'invalid' | 'taken' | null;
+  /**
+   * True when the browser said up front that it does not pass PRF on: the
+   * no-wallet sentence (`wallet.prfUnsupported`) shows as a muted line under
+   * the body. **Continue** stays available, because that flag can be wrong.
+   */
+  noPrfUpFront: boolean;
   /** Called when the field changes. */
   onDraftChange: (value: string) => void;
   /** Called when the draft is a valid username. */
@@ -436,7 +489,13 @@ interface NameViewProps {
  * @param props - See {@link NameViewProps}.
  * @returns The name view.
  */
-function NameView({ draft, error, onDraftChange, onSubmit }: NameViewProps): ReactElement {
+function NameView({
+  draft,
+  error,
+  noPrfUpFront,
+  onDraftChange,
+  onSubmit,
+}: NameViewProps): ReactElement {
   const { t } = useTranslations();
   const [touched, setTouched] = useState(false);
   const problem = usernameProblem(draft);
@@ -464,6 +523,11 @@ function NameView({ draft, error, onDraftChange, onSubmit }: NameViewProps): Rea
       <Fingerprint aria-hidden="true" className="h-8 w-8 text-app-subtle" />
       <h1 className="text-center text-lg font-medium text-app-fg">{t('login.nameHeading')}</h1>
       <p className="text-sm text-app-muted text-center">{t('login.nameBody')}</p>
+      {noPrfUpFront ? (
+        <p role="status" className="max-w-sm text-center text-sm text-app-muted">
+          {t('wallet.prfUnsupported')}
+        </p>
+      ) : null}
       <form className="flex w-full flex-col items-stretch gap-3" onSubmit={handleSubmit}>
         <Field
           label={t('login.nameLabel')}
