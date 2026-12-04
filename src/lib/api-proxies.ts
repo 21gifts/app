@@ -383,12 +383,23 @@ export async function proxyMeHeldSharesGet(request: Request): Promise<Response> 
 /**
  * Proxies PUT /me/held-shares/:id (create or replace one share box) to the 21.gifts api.
  *
- * @param request - Incoming App Router request (Bearer session + JSON `{ ciphertext }`).
+ * @param request - Incoming App Router request (Bearer session + JSON `{ ciphertext, ownerAccountId? }`).
  * @param id - Box id from the path.
  * @returns The upstream response.
  */
 export async function proxyMeHeldSharePut(request: Request, id: string): Promise<Response> {
   return proxyApiRequest(request, `/me/held-shares/${encodeURIComponent(id)}`);
+}
+
+/**
+ * Proxies PUT /me/held-shares/:id/owner (label one share box with its owner) to the 21.gifts api.
+ *
+ * @param request - Incoming App Router request (Bearer session + JSON `{ ownerAccountId }`).
+ * @param id - Box id from the path.
+ * @returns The upstream response.
+ */
+export async function proxyMeHeldShareOwnerPut(request: Request, id: string): Promise<Response> {
+  return proxyApiRequest(request, `/me/held-shares/${encodeURIComponent(id)}/owner`);
 }
 
 /**

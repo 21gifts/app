@@ -106,7 +106,7 @@ describe('ShopPlaceControl', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it.each(['basis', 'verified'] as const)('hides for %s', (role) => {
+  it.each(['basis', 'verified', 'director'] as const)('hides for %s', (role) => {
     useAuthStore.setState({ session: 'token', account: { ...account, role } });
     renderWithLocale(<ShopPlaceControl message={shopMessage} onUpdated={vi.fn()} />);
     expect(screen.queryByRole('button')).toBeNull();

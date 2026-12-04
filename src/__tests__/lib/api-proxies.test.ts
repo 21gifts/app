@@ -27,6 +27,7 @@ import {
   proxyMePasskeyRenewAckPost,
   proxyMePasskeyRenewReportPost,
   proxyMeHeldShareDelete,
+  proxyMeHeldShareOwnerPut,
   proxyMeHeldSharePut,
   proxyMeHeldSharesGet,
   proxyFondPayoutInvoicePost,
@@ -408,6 +409,22 @@ describe('api proxy wrappers', () => {
     );
     const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
     expect(url.pathname).toBe('/me/held-shares/a%2Fb');
+    expect(init.method).toBe('PUT');
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer token');
+  });
+
+  it('proxyMeHeldShareOwnerPut hits PUT /me/held-shares/:id/owner', async () => {
+    const fetchMock = stubApi();
+    await proxyMeHeldShareOwnerPut(
+      new Request('http://localhost/me/held-shares/x/owner', {
+        method: 'PUT',
+        headers: { authorization: 'Bearer token' },
+        body: '{"ownerAccountId":"acc_bob"}',
+      }),
+      'a/b',
+    );
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe('/me/held-shares/a%2Fb/owner');
     expect(init.method).toBe('PUT');
     expect(new Headers(init.headers).get('authorization')).toBe('Bearer token');
   });

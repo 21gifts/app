@@ -134,7 +134,7 @@ describe('StatisticsScreen', () => {
     expect(screen.queryByTestId('staff-functions')).toBeNull();
   });
 
-  it.each(['basis', 'verified'] as const)(
+  it.each(['basis', 'verified', 'director'] as const)(
     'shows both charts for a %s account and does not show Moderator functions',
     async (role) => {
       fetchMock.mockResolvedValue(

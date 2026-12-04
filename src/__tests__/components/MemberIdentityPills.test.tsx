@@ -73,6 +73,18 @@ describe('MemberIdentityPills', () => {
     ).toBeTruthy();
   });
 
+  it('shows one clickable Director pill and its sentence', () => {
+    renderPills({ ...profile, role: 'director' });
+    const tag = screen.getByRole('button', { name: 'Director' });
+    expect(screen.getAllByText('Director')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Verified' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Moderator' })).toBeNull();
+    fireEvent.click(tag);
+    expect(screen.getByRole('status').textContent).toBe(
+      'This person is a member of the closed Moderators group, not a moderator.',
+    );
+  });
+
   it('shows the Fond pill and its sentence', () => {
     renderPills({ ...profile, role: 'fond' });
     fireEvent.click(screen.getByRole('button', { name: 'Fond' }));

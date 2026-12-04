@@ -95,12 +95,12 @@ export default function LegalPage(): ReactElement {
           keeps its part as a backup only: the application never shows it or sends it anywhere. If
           another member chose you to keep a part for them, the application encrypts that part in
           your browser with a key from your own 12 recovery words and 21.gifts stores it with your
-          account until you delete it. 21.gifts cannot read it and does not know whose part it is.
-          After a recovery, the key and the address of the previous wallet stay with your account
-          until you remove it, and 21.gifts reads that wallet&apos;s balance by its address from a
-          public blockchain explorer, without your account details. Your 12 recovery words open your
-          Bitcoin in any compatible wallet, also if 21.gifts stops running; your 21.gifts address
-          works only while 21.gifts runs.
+          account until you delete it. 21.gifts cannot read it; it stores only the account id of the
+          member whose part it is. After a recovery, the key and the address of the previous wallet
+          stay with your account until you remove it, and 21.gifts reads that wallet&apos;s balance
+          by its address from a public blockchain explorer, without your account details. Your 12
+          recovery words open your Bitcoin in any compatible wallet, also if 21.gifts stops running;
+          your 21.gifts address works only while 21.gifts runs.
         </p>
         <h3 className="text-lg font-semibold">Wallet and payment data</h3>
         <p className="text-paper/70">

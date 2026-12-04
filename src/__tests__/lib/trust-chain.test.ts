@@ -5,6 +5,7 @@ import { layoutTrustChain, mergeTrustChain } from '@/lib/trust-chain';
 const FOUNDER = { id: 'f', name: 'Cyrill', role: 'founder' as const };
 const FOUNDER_SIBLING = { id: 'f2', name: 'Fran', role: 'founder' as const };
 const MODERATOR = { id: 'm', name: 'Severin', role: 'moderator' as const };
+const DIRECTOR = { id: 'd', name: 'Dora', role: 'director' as const };
 const FOND = { id: 'fond', name: 'Fiona', role: 'fond' as const };
 const SOFTWARE_DEVELOPER = { id: 's', name: 'Sam', role: 'software_developer' as const };
 const INITIATOR = { id: 'i', name: 'Ivy', role: 'initiator' as const };
@@ -187,11 +188,28 @@ describe('layoutTrustChain', () => {
   });
 
   it('stacks siblings of every role by descending role rank regardless of edge order', () => {
-    const nodes = [FOUNDER, ADA, MODERATOR, FOND, SOFTWARE_DEVELOPER, INITIATOR, FOUNDER_SIBLING];
-    const expected = [FOUNDER_SIBLING, INITIATOR, SOFTWARE_DEVELOPER, FOND, MODERATOR, ADA];
+    const nodes = [
+      FOUNDER,
+      ADA,
+      DIRECTOR,
+      MODERATOR,
+      FOND,
+      SOFTWARE_DEVELOPER,
+      INITIATOR,
+      FOUNDER_SIBLING,
+    ];
+    const expected = [
+      FOUNDER_SIBLING,
+      INITIATOR,
+      SOFTWARE_DEVELOPER,
+      FOND,
+      MODERATOR,
+      DIRECTOR,
+      ADA,
+    ];
     const edgeOrders = [
-      [ADA, MODERATOR, FOND, SOFTWARE_DEVELOPER, INITIATOR, FOUNDER_SIBLING],
-      [FOUNDER_SIBLING, INITIATOR, SOFTWARE_DEVELOPER, FOND, MODERATOR, ADA],
+      [ADA, DIRECTOR, MODERATOR, FOND, SOFTWARE_DEVELOPER, INITIATOR, FOUNDER_SIBLING],
+      [FOUNDER_SIBLING, INITIATOR, SOFTWARE_DEVELOPER, FOND, MODERATOR, DIRECTOR, ADA],
     ];
     for (const siblings of edgeOrders) {
       const laid = layoutTrustChain({
@@ -199,7 +217,7 @@ describe('layoutTrustChain', () => {
         edges: siblings.map((node) => ({ from: 'f', to: node.id, kind: 'verify' as const })),
       });
       expect(expected.map((node) => laid.nodes.find((row) => row.id === node.id)?.y)).toEqual([
-        16, 112, 208, 304, 400, 496,
+        16, 112, 208, 304, 400, 496, 592,
       ]);
     }
   });

@@ -8,6 +8,8 @@ export interface E2eHeldBox {
   id: string;
   /** The sealed share, base64url. */
   ciphertext: string;
+  /** The owner label (`null` for none); absent as from an api that lists none. */
+  ownerAccountId?: string | null;
   /** When it was last written. */
   updatedAt: string;
 }

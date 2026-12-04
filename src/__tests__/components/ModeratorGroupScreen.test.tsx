@@ -191,6 +191,37 @@ describe('ModeratorGroupScreen', () => {
     expect(groupMock).not.toHaveBeenCalled();
   });
 
+  it('opens, reads, and posts in the group as a director, without staff controls', async () => {
+    useAuthStore.setState({ session: 'sess', account: { ...account, role: 'director' } });
+    postMock.mockResolvedValue({
+      id: 'm2',
+      name: 'Ada',
+      text: 'Scene notes',
+      createdAt: '2026-08-28T16:00:00.000Z',
+      fromMe: true,
+      sats: 0,
+      hasPhoto: false,
+      photoCount: 0,
+    });
+    renderWithLocale(<ModeratorGroupScreen />);
+    expect(await screen.findByText('Hello mods')).toBeTruthy();
+    expect(groupMock).toHaveBeenCalledWith('sess');
+    expect(threadMock).toHaveBeenCalledWith('sess', GROUP.id);
+    await waitFor(() => {
+      expect(markReadMock).toHaveBeenCalledWith('sess', GROUP.id);
+    });
+    expect(screen.getByRole('heading', { name: 'Moderators chat group' })).toBeTruthy();
+    expect(screen.queryByText('This room is for moderators.')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Moderation' })).toBeNull();
+    expect(screen.queryByText('Moderator functions')).toBeNull();
+    expect(screen.queryByRole('button', { name: /delete/i })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add a photo' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Your message'), { target: { value: 'Scene notes' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Scene notes')).toBeTruthy();
+    expect(postMock).toHaveBeenCalledWith('sess', 'conv-mod', 'Scene notes');
+  });
+
   it.each(['founder', 'moderator'] as const)(
     'shows loading then the group thread as %s',
     async (role) => {
