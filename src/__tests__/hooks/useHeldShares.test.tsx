@@ -441,6 +441,69 @@ describe('useHeldShares', () => {
     expect('age' in (result.current.shares[0] as HeldShare)).toBe(false);
   });
 
+  it('marks a share kept after a delete as current, although the new box count ties with the older share', async () => {
+    const other = share('a'.repeat(32), 'ann', 0);
+    const older = share('e'.repeat(32), 'bob', 1);
+    // keepHeldShare reads one box after the delete, so the new box gets order 1,
+    // the order the older share still has from the first read; its id sorts
+    // before the older one, so a tie would make the older share current.
+    const newer = share('0'.repeat(32), 'bob', 1);
+    const { result } = await ready({ shares: [other, older], lockedIds: [] });
+    await act(async () => {
+      result.current.remove(other);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    mocks.keepHeldShare.mockResolvedValueOnce({ ok: true, share: newer });
+    await act(async () => {
+      result.current.onScanResult(newer.code);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(result.current.shares).toEqual([
+      { ...newer, order: 2, age: 'current' },
+      { ...older, age: 'older' },
+    ]);
+  });
+
+  it('marks a share kept during a read as current when that read does not list it yet', async () => {
+    const older = share('e'.repeat(32), 'bob', 0);
+    const newer = share('0'.repeat(32), 'bob', 1);
+    const { result } = await ready({ shares: [older], lockedIds: [] });
+    let loaded: (value: HeldShares) => void = () => undefined;
+    mocks.loadHeldShares.mockReturnValueOnce(
+      new Promise<HeldShares>((resolve) => {
+        loaded = resolve;
+      }),
+    );
+    act(() => {
+      result.current.reload();
+    });
+    await waitFor(() => {
+      expect(mocks.loadHeldShares).toHaveBeenCalledTimes(2);
+    });
+    mocks.keepHeldShare.mockResolvedValueOnce({ ok: true, share: newer });
+    await act(async () => {
+      result.current.onScanResult(newer.code);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    // The read began before the keep and lists more boxes ahead of Bob's
+    // older share, so that share's order there is above the kept one's.
+    await act(async () => {
+      loaded({
+        shares: [CARA, { ...older, order: 2 }],
+        lockedIds: [],
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => {
+      expect(result.current.load).toBe('ready');
+    });
+    expect(result.current.shares).toEqual([
+      { ...newer, order: 3, age: 'current' },
+      { ...older, order: 2, age: 'older' },
+      CARA,
+    ]);
+  });
+
   it('drops a failed key of the previous account', async () => {
     mocks.loadHeldShares.mockResolvedValue({ shares: [], lockedIds: [] });
     let fail: (reason: Error) => void = () => undefined;

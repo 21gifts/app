@@ -93,6 +93,26 @@ export interface UseHeldSharesResult {
 }
 
 /**
+ * Places a share kept on this page after every other share of its owner in
+ * `shares`. Its box was stored after `shares` were read, but `keepHeldShare`
+ * counts the boxes of its own, later read for its `order`: after a delete
+ * that count can equal or fall below the `order` an older share of the same
+ * owner still carries from the earlier read.
+ *
+ * @param share - The kept share.
+ * @param shares - The shares it joins, without the share itself.
+ * @returns The share, with its `order` raised above its owner's other shares when needed.
+ */
+function afterOwnerShares(share: HeldShare, shares: readonly HeldShare[]): HeldShare {
+  const order = shares.reduce(
+    (highest, other) =>
+      other.ownerAccountId === share.ownerAccountId ? Math.max(highest, other.order + 1) : highest,
+    share.order,
+  );
+  return order === share.order ? share : { ...share, order };
+}
+
+/**
  * The holder side of social recovery for the signed-in member
  * (`/settings/held-shares`): the shares other members gave them, kept as
  * encrypted boxes on the api under the member's own login ({@link
@@ -179,12 +199,15 @@ export function useHeldShares(): UseHeldSharesResult {
         if (runRef.current === run) {
           const deleted = deletedRef.current;
           const listed = new Set(held.shares.map((share) => share.boxId));
-          const kept = [...keptRef.current.values()].filter((share) => !listed.has(share.boxId));
-          setShares(
-            arrangeHeldShares(
-              [...held.shares, ...kept].filter((share) => !deleted.has(share.boxId)),
-            ),
-          );
+          // A kept share this read does not list was stored after the read
+          // began, so it is newer than every listed share of its owner.
+          const merged = [...held.shares];
+          for (const share of keptRef.current.values()) {
+            if (!listed.has(share.boxId)) {
+              merged.push(afterOwnerShares(share, merged));
+            }
+          }
+          setShares(arrangeHeldShares(merged.filter((share) => !deleted.has(share.boxId))));
           setLockedIds(held.lockedIds.filter((id) => !deleted.has(id)));
           setLoad('ready');
         }
@@ -329,7 +352,7 @@ export function useHeldShares(): UseHeldSharesResult {
           setShares((current) =>
             current.some((kept) => kept.boxId === result.share.boxId)
               ? current
-              : arrangeHeldShares([...current, result.share]),
+              : arrangeHeldShares([...current, afterOwnerShares(result.share, current)]),
           );
           setNotice({ kind: 'stored', username: result.share.ownerUsername });
           return;
