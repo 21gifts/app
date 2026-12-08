@@ -12,6 +12,7 @@ import { QrScanner } from '@/components/QrScanner';
 import { Button, Card, IconButton } from '@/components/ui';
 import { useHeldShares, type HeldSharesNotice } from '@/hooks/useHeldShares';
 import type { WalletPhraseErrorKind } from '@/hooks/useWalletPhrase';
+import type { HeldShareAge } from '@/lib/held-shares';
 import type { MessageKey } from '@/lib/messages';
 import { useAuthStore } from '@/stores/auth-store';
 
@@ -38,6 +39,12 @@ const BODY = 'text-center text-sm text-app-muted';
 /** Classes of one row of the list. */
 const ROW = 'flex flex-col gap-3 rounded-lg border border-app-border p-3';
 
+/** Catalog key of the mark of a share when the member keeps several of its owner. */
+const AGE_COPY: Record<HeldShareAge, MessageKey> = {
+  current: 'heldShares.current',
+  older: 'heldShares.older',
+};
+
 /**
  * `/settings/held-shares`: the shares the signed-in member keeps for other
  * members' social recovery ({@link useHeldShares}). Every list step shows the
@@ -50,11 +57,15 @@ const ROW = 'flex flex-col gap-3 rounded-lg border border-app-border p-3';
  * **Keep a share** (a status line while a scanned share is kept), then either the
  * empty line or one card per share with the owner's username and two
  * icon-only ghost buttons: the QR icon shows that share's code, and the trash
- * icon opens a confirm (check deletes, X keeps). When boxes do not open with
+ * icon opens a confirm (check deletes, X keeps). When the member keeps more
+ * than one share of an owner, each of those cards carries a badge beside the
+ * username, **Current share** or **Older share**, which also describes its two
+ * buttons; a single share of an owner has none. When boxes do not open with
  * the current words, one neutral row says how many, with a trash icon and the
  * same confirm. **Keep a share** fills the page with the camera layer of the
  * wallet Send view, with the share wording of {@link QrScanner}. The code view
- * shows whose share it is, that it is only shown to its owner in person, and
+ * shows whose share it is, that it is only shown to its owner in person (for
+ * an older share also that a recovery usually needs the current one), and
  * the QR without a logo. The one top-left arrow steps from the camera or a
  * code back to the list, otherwise it returns to the previous view.
  *
@@ -98,7 +109,7 @@ export function HeldSharesScreen(): ReactElement | null {
   }
 
   if (held.view !== 'list') {
-    const { code, ownerUsername: username } = held.view.qr;
+    const { code, ownerUsername: username, age } = held.view.qr;
     return (
       <Card surface={false}>
         {chrome}
@@ -107,6 +118,11 @@ export function HeldSharesScreen(): ReactElement | null {
           {t('heldShares.qrTitle', { username })}
         </h2>
         <p className="text-center text-sm text-app-muted">{t('heldShares.qrBody', { username })}</p>
+        {age === 'older' ? (
+          <p className="text-center text-sm font-medium text-app-fg">
+            {t('heldShares.olderHint', { username })}
+          </p>
+        ) : null}
         <QrCode value={code} label={t('heldShares.qrLabel')} />
       </Card>
     );
@@ -201,17 +217,30 @@ export function HeldSharesScreen(): ReactElement | null {
           {held.shares.map((share) => {
             const username = share.ownerUsername;
             const confirming = held.confirmDelete === share.boxId;
+            const ageId = `held-share-age-${share.boxId}`;
+            const described = share.age === undefined ? {} : { 'aria-describedby': ageId };
             return (
               <li key={share.boxId} className={ROW}>
                 <div className="flex items-center justify-between gap-3">
-                  <p className="min-w-0 truncate text-sm font-medium text-app-fg">
-                    {t('heldShares.owner', { username })}
-                  </p>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <p className="min-w-0 truncate text-sm font-medium text-app-fg">
+                      {t('heldShares.owner', { username })}
+                    </p>
+                    {share.age === undefined ? null : (
+                      <span
+                        id={ageId}
+                        className="shrink-0 rounded-full border border-app-border-strong px-2 py-0.5 text-xs font-medium text-app-muted"
+                      >
+                        {t(AGE_COPY[share.age])}
+                      </span>
+                    )}
+                  </div>
                   <div className="flex shrink-0 items-center gap-1">
                     <IconButton
                       type="button"
                       variant="ghost"
                       aria-label={t('heldShares.show', { username })}
+                      {...described}
                       onClick={() => {
                         held.showQr(share);
                       }}
@@ -223,6 +252,7 @@ export function HeldSharesScreen(): ReactElement | null {
                         type="button"
                         variant="ghost"
                         aria-label={t('heldShares.delete', { username })}
+                        {...described}
                         onClick={() => {
                           held.askDelete(share);
                         }}

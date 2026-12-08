@@ -2673,6 +2673,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/settings/held-shares',
+    id: 'list-current-older',
+    image: 'held-shares-list-current-older.png',
+    visual: 'state-held-shares-list-current-older',
+    needle: "shotScreen(page, 'state-held-shares-list-current-older')",
+  },
+  {
+    route: '/settings/held-shares',
     id: 'locked',
     image: 'held-shares-locked.png',
     visual: 'state-held-shares-locked',
@@ -2754,6 +2761,13 @@ export const SCREEN_VARIANTS = [
     image: 'held-shares-qr.png',
     visual: 'state-held-shares-qr',
     needle: "shotScreen(page, 'state-held-shares-qr')",
+  },
+  {
+    route: '/settings/held-shares',
+    id: 'qr-older',
+    image: 'held-shares-qr-older.png',
+    visual: 'state-held-shares-qr-older',
+    needle: "shotScreen(page, 'state-held-shares-qr-older')",
   },
   {
     route: '/settings/held-shares',

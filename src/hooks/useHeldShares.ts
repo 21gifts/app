@@ -3,7 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { deleteHeldShareBox } from '@/lib/api';
 import { heldShareBoxKey } from '@/lib/held-share-box';
-import { keepHeldShare, loadHeldShares, type HeldShare } from '@/lib/held-shares';
+import {
+  arrangeHeldShares,
+  keepHeldShare,
+  loadHeldShares,
+  type HeldShare,
+} from '@/lib/held-shares';
 import { parseShareCode } from '@/lib/recovery-share-code';
 import { peekSessionPhrase } from '@/lib/tab-phrase';
 import { settlePhraseDerivations } from '@/lib/wallet/wallet-phrase';
@@ -45,7 +50,11 @@ export interface UseHeldSharesResult {
   unlocking: boolean;
   /** Why the last passkey prompt did not open the shares, or `null`. */
   unlockError: WalletPhraseErrorKind | null;
-  /** The shares that opened, by owner username. */
+  /**
+   * The shares that opened, in the order of {@link arrangeHeldShares}: by
+   * owner username, an owner's newest share first, and `age` set while the
+   * member keeps more than one share of that owner.
+   */
   shares: HeldShare[];
   /** How many boxes do not open with the current words. */
   lockedCount: number;
@@ -105,7 +114,11 @@ export interface UseHeldSharesResult {
  * the boxes are read again, a box that already holds the code is used,
  * otherwise a new box); the list comes back, then a notice: kept for the
  * owner's username, or refused as not a share, the member's own, a second share
- * of one setup, or boxes the api did not read or save. The QR icon shows a
+ * of one setup, or boxes the api did not read or save. The list is ordered
+ * and marked by {@link arrangeHeldShares} after every read, keep, and delete:
+ * several shares of one owner stand together, the one in the box created last
+ * marked current and the others older, and a delete that leaves one share of
+ * an owner removes its mark. The QR icon shows a
  * share's code for its owner; the trash icon asks to confirm, and the confirmed
  * delete removes the box ({@link deleteHeldShareBox}; a box the api did not
  * delete stays and gives the delete notice). The top-left arrow steps from the
@@ -168,9 +181,9 @@ export function useHeldShares(): UseHeldSharesResult {
           const listed = new Set(held.shares.map((share) => share.boxId));
           const kept = [...keptRef.current.values()].filter((share) => !listed.has(share.boxId));
           setShares(
-            [...held.shares, ...kept]
-              .filter((share) => !deleted.has(share.boxId))
-              .sort((a, b) => a.ownerUsername.localeCompare(b.ownerUsername)),
+            arrangeHeldShares(
+              [...held.shares, ...kept].filter((share) => !deleted.has(share.boxId)),
+            ),
           );
           setLockedIds(held.lockedIds.filter((id) => !deleted.has(id)));
           setLoad('ready');
@@ -316,9 +329,7 @@ export function useHeldShares(): UseHeldSharesResult {
           setShares((current) =>
             current.some((kept) => kept.boxId === result.share.boxId)
               ? current
-              : [...current, result.share].sort((a, b) =>
-                  a.ownerUsername.localeCompare(b.ownerUsername),
-                ),
+              : arrangeHeldShares([...current, result.share]),
           );
           setNotice({ kind: 'stored', username: result.share.ownerUsername });
           return;
@@ -357,7 +368,9 @@ export function useHeldShares(): UseHeldSharesResult {
             busyRef.current = false;
             deletedRef.current.add(share.boxId);
             keptRef.current.delete(share.boxId);
-            setShares((current) => current.filter((kept) => kept.boxId !== share.boxId));
+            setShares((current) =>
+              arrangeHeldShares(current.filter((kept) => kept.boxId !== share.boxId)),
+            );
           }
         },
         () => {
