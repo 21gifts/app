@@ -6300,6 +6300,20 @@ describe('passkey login refusals', () => {
     });
   });
 
+  it('finishPasskeyRecovery still reads the exact key-in-use 409 text after the code check', async () => {
+    stubRealResponse(409, { error: 'Wallet key is already in use', code: 'other' });
+    await expect(finishPasskeyRecovery(recoveryFinishBody)).rejects.toMatchObject({
+      kind: 'key_in_use',
+    });
+  });
+
+  it('finishPasskeyRecovery reads the recovery_key_in_use 409 code', async () => {
+    stubRealResponse(409, { error: 'Refused', code: 'recovery_key_in_use' });
+    await expect(finishPasskeyRecovery(recoveryFinishBody)).rejects.toMatchObject({
+      kind: 'key_in_use',
+    });
+  });
+
   it('startPasskeyRecovery still reads the recovery_done 409 code', async () => {
     stubRealResponse(409, { error: 'Already recovered', code: 'recovery_done' });
     await expect(startPasskeyRecovery(recoveryBeginBody)).rejects.toMatchObject({ kind: 'done' });
@@ -6474,6 +6488,13 @@ describe('finishPasskeyRecovery', () => {
     [400, null, 'invalid'],
     [409, { error: 'A recovery is already pending' }, 'pending'],
     [409, { error: 'Wallet key is already in use' }, 'key_in_use'],
+    [409, { error: 'Wallet key is already in use', code: 'recovery_key_in_use' }, 'key_in_use'],
+    [409, { error: 'Refused', code: 'recovery_key_in_use' }, 'key_in_use'],
+    [409, { code: 'recovery_key_in_use' }, 'key_in_use'],
+    [409, { error: 'Wallet key is in use' }, 'invalid'],
+    [409, { error: 'Refused', code: 'recovery_done' }, 'invalid'],
+    [409, { error: 'Refused', code: 'recovery_key' }, 'invalid'],
+    [400, { error: 'Refused', code: 'recovery_key_in_use' }, 'invalid'],
     [409, { error: 'Challenge already used' }, 'invalid'],
     [409, { error: 'Conflict' }, 'invalid'],
     [403, { error: 'forbidden' }, 'invalid'],

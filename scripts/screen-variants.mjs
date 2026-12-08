@@ -3058,6 +3058,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/recover',
+    id: 'key-in-use',
+    image: 'recover-key-in-use.png',
+    visual: 'state-recover-key-in-use',
+    needle: "shotScreen(page, 'state-recover-key-in-use')",
+  },
+  {
+    route: '/recover',
     id: 'transfer',
     image: 'recover-transfer.png',
     visual: 'state-recover-transfer',

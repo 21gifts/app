@@ -34,6 +34,7 @@ const FOUND_ERROR_COPY: Record<
   timeout: 'wallet.timeout',
   prf: 'wallet.prfUnsupported',
   wallet: 'wallet.balanceError',
+  key_in_use: 'recover.keyInUse',
 };
 
 /** The three parts of the move in the checklist, in order. */
@@ -124,7 +125,8 @@ function DoneStep({
  *   already recovered also offers **Log in**, which returns to `/login`.
  * - **Retry:** the reason, **Try again**, and **Start over**.
  * - **Found:** the account's username as found, the note after a restart, what
- *   the new passkey is, an alert of the last try, and **Create new passkey**.
+ *   the new passkey is, an alert of the last try (also when the api refused
+ *   the new passkey's wallet as already used), and **Create new passkey**.
  * - **Transfer:** what moves, a checklist (account, 21.gifts address,
  *   balance) with a check for each part done, the waiting note, the error,
  *   and **Transfer**; after a `generic` error **Start over**, after a
