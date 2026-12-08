@@ -125,7 +125,7 @@ describe('WalletScreenView', () => {
         retry={vi.fn()}
       />,
     );
-    expect(screen.getByText(/cannot hold a 21\.gifts wallet/i)).toBeTruthy();
+    expect(screen.getByText(/cannot open a 21\.gifts wallet/i)).toBeTruthy();
     expect(screen.getByRole('alert')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
