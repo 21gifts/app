@@ -48222,6 +48222,15 @@ test.describe('recover states', () => {
     await shotScreen(page, 'state-recover-new-wallet-error');
   });
 
+  test('recover key-in-use', async ({ page }) => {
+    await openRecover(page, 'recover-key-in-use');
+    await expect(page.locator('p[role="alert"]')).toHaveText(
+      'This passkey belongs to a wallet that was already used. Delete old 21.gifts passkeys in your password manager or use another device. Then create the passkey again.',
+    );
+    await expect(page.getByRole('button', { name: 'Create new passkey' })).toBeEnabled();
+    await shotScreen(page, 'state-recover-key-in-use');
+  });
+
   test('recover transfer', async ({ page }) => {
     await openRecover(page, pinned[17]![0]);
     await expect(page.getByText(pinned[17]![2])).toBeVisible();

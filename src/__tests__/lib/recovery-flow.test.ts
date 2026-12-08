@@ -891,7 +891,7 @@ describe('transfer', () => {
             signature: 'f'.repeat(128),
           }),
       ],
-      ...(['invalid', 'pending', 'key_in_use', 'unavailable'] as const).map(
+      ...(['invalid', 'pending', 'unavailable', 'not_found', 'done', 'operator'] as const).map(
         (kind): [string, () => void] => [
           `the api answers ${kind}`,
           (): void =>
@@ -953,6 +953,75 @@ describe('transfer', () => {
         '00000000-0000-4000-8000-000000000001',
       );
       expect(view()).toEqual({ step: 'done', balanceMissing: false });
+    });
+
+    it('a new wallet key the api already knows drops the attempt, keeps the old wallet open, and asks for another passkey', async () => {
+      await toTransfer();
+      const first = neu;
+      vi.mocked(finishPasskeyRecovery).mockRejectedValueOnce(new RecoveryError('key_in_use'));
+      await transfer();
+      expect(view()).toEqual({
+        step: 'found',
+        username: 'ada',
+        restart: false,
+        error: 'key_in_use',
+        busy: false,
+      });
+      expect(first.disconnect).toHaveBeenCalledTimes(1);
+      expect(old.disconnect).not.toHaveBeenCalled();
+      expect(startPasskeyRecovery).toHaveBeenCalledTimes(1);
+      expect(deps.sleep).not.toHaveBeenCalledWith(RECOVERY_SETTLE_WAIT_MS);
+      expect(old.hasAddress).not.toHaveBeenCalled();
+      expect(startPasskeyAuthentication).not.toHaveBeenCalled();
+      expect(old.sendToSparkAddress).not.toHaveBeenCalled();
+      await transfer();
+      expect(finishPasskeyRecovery).toHaveBeenCalledTimes(1);
+
+      const OTHER_WORDS = 'other words of another passkey';
+      const OTHER_KEY = `02${'c'.repeat(64)}`;
+      neu = connectionOf();
+      vi.mocked(mnemonicFromPrfFirst).mockResolvedValueOnce(OTHER_WORDS);
+      sdk.identityPubkey.mockImplementation(async (words: string) =>
+        words === OLD_WORDS ? OLD_KEY : words === OTHER_WORDS ? OTHER_KEY : NEW_KEY,
+      );
+      deps.createCredential.mockResolvedValueOnce({ id: 'cred-other', type: 'public-key' });
+      await createNewPasskey();
+      expect(deps.createCredential).toHaveBeenCalledTimes(2);
+      expect(mergePrfExtension).toHaveBeenLastCalledWith({ ...BEGIN.options });
+      expect(view()).toEqual({
+        step: 'transfer',
+        done: { account: false, address: false, signedIn: false, balance: false },
+        busy: false,
+        waiting: false,
+        error: null,
+      });
+      await transfer();
+      expect(old.signMessage).toHaveBeenCalledTimes(2);
+      expect(finishPasskeyRecovery).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          challengeId: 'challenge-1',
+          newSparkPubkey: OTHER_KEY,
+          credential: { id: 'cred-other', json: true },
+        }),
+      );
+      expect(old.authorizeAddressTransfer).toHaveBeenCalledWith(OTHER_KEY);
+      expect(old.sendToSparkAddress).toHaveBeenCalledWith(
+        NEW_ADDRESS,
+        21_000,
+        '00000000-0000-4000-8000-000000000001',
+      );
+      expect(first.disconnect).toHaveBeenCalledTimes(1);
+      expect(view()).toEqual({ step: 'done', balanceMissing: false });
+    });
+
+    it('a new wallet key the api already knows after Start over changes nothing', async () => {
+      await toTransfer();
+      vi.mocked(finishPasskeyRecovery).mockImplementationOnce(async () => {
+        await resetRecovery();
+        throw new RecoveryError('key_in_use');
+      });
+      await transfer();
+      expect(view()).toEqual({ step: 'start' });
     });
 
     it.each([

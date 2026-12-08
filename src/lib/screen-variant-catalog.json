@@ -2556,6 +2556,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/recover:key-in-use",
+    "label": "/recover key-in-use",
+    "visual": "state-recover-key-in-use",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/recover:transfer",
     "label": "/recover transfer",
     "visual": "state-recover-transfer",
