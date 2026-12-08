@@ -815,6 +815,10 @@ const en = {
   'heldShares.qrBody':
     'Show this code only to @{username} in person, so they can restore their account.',
   'heldShares.qrLabel': 'Share code',
+  'heldShares.current': 'Current share',
+  'heldShares.older': 'Older share',
+  'heldShares.olderHint':
+    'This is an older share of @{username}. A recovery usually needs the current one.',
   'heldShares.unlockHint': 'Confirm with your passkey to open the shares you keep.',
   'heldShares.unlock': 'Open my shares',
   'heldShares.opening': 'Opening your shares…',
@@ -2724,6 +2728,10 @@ const de = {
   'heldShares.qrBody':
     'Zeige diesen Code nur @{username} persönlich, damit die Person ihr Konto wiederherstellen kann.',
   'heldShares.qrLabel': 'Anteil-Code',
+  'heldShares.current': 'Aktueller Anteil',
+  'heldShares.older': 'Älterer Anteil',
+  'heldShares.olderHint':
+    'Das ist ein älterer Anteil von @{username}. Für eine Wiederherstellung gilt normalerweise der aktuelle.',
   'heldShares.unlockHint':
     'Bestätige mit deinem Passkey, um die Anteile zu öffnen, die du aufbewahrst.',
   'heldShares.unlock': 'Meine Anteile öffnen',
@@ -4676,6 +4684,10 @@ const es = {
   'heldShares.qrBody':
     'Muestra este código solo a @{username} en persona, para que pueda restaurar su cuenta.',
   'heldShares.qrLabel': 'Código de la parte',
+  'heldShares.current': 'Parte actual',
+  'heldShares.older': 'Parte anterior',
+  'heldShares.olderHint':
+    'Esta es una parte anterior de @{username}. Para restaurar la cuenta, normalmente se necesita la actual.',
   'heldShares.unlockHint': 'Confirma con tu passkey para abrir las partes que guardas.',
   'heldShares.unlock': 'Abrir mis partes',
   'heldShares.opening': 'Abriendo tus partes…',
@@ -6600,6 +6612,10 @@ const fil = {
   'heldShares.qrBody':
     'Ipakita lang ang code na ito kay @{username} nang personal, para maibalik niya ang account niya.',
   'heldShares.qrLabel': 'Code ng bahagi',
+  'heldShares.current': 'Kasalukuyang bahagi',
+  'heldShares.older': 'Mas lumang bahagi',
+  'heldShares.olderHint':
+    'Mas lumang bahagi ito ni @{username}. Karaniwang ang kasalukuyang bahagi ang kailangan para maibalik ang account.',
   'heldShares.unlockHint':
     'Kumpirmahin gamit ang passkey mo para mabuksan ang mga bahaging itinatabi mo.',
   'heldShares.unlock': 'Buksan ang mga bahagi ko',

@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Account } from '@/lib/api-types';
 import { heldShareBoxKey, openHeldShare, sealHeldShare } from '@/lib/held-share-box';
 import {
+  arrangeHeldShares,
   keepHeldShare,
   listenForHeldShareLabels,
   loadHeldShares,
   relockHeldShares,
+  type HeldShare,
 } from '@/lib/held-shares';
 import { clearSessionPhrase, rememberSessionPhrase, SESSION_PHRASE_EVENT } from '@/lib/tab-phrase';
 import { useAuthStore } from '@/stores/auth-store';
@@ -106,6 +108,7 @@ describe('loadHeldShares', () => {
       ownerUsername: 'zoe',
       identifier: 2864,
       memberIndex: 0,
+      order: 0,
     });
     expect(held.shares[0]).toMatchObject({ ownerAccountId: 'acc_zz', identifier: 7506 });
     expect(held.lockedIds).toEqual(['b'.repeat(32), 'd'.repeat(32)]);
@@ -116,6 +119,158 @@ describe('loadHeldShares', () => {
     await expect(loadHeldShares('sess', HOLDER, await heldShareBoxKey(WORDS))).rejects.toThrow(
       'Held shares are unavailable',
     );
+  });
+
+  it('marks the share of the box listed last as current, even when an older box was written later', async () => {
+    // The api lists the boxes oldest first. The older box was written again
+    // later (as a re-lock after the holder's own recovery does), so its
+    // updatedAt is the newer one; only the list order counts.
+    api.fetchHeldShareBoxes.mockResolvedValue([
+      {
+        ...(await box(WORDS, 'a'.repeat(32), code(OTHER_SET))),
+        updatedAt: '2026-12-01T09:00:00.000Z',
+      },
+      await box(OLD_WORDS, 'b'.repeat(32), code(SHARES[1], 'acc_cara', 'cara')),
+      {
+        ...(await box(WORDS, 'c'.repeat(32), code(SHARES[0]))),
+        updatedAt: '2026-10-01T09:00:00.000Z',
+      },
+    ]);
+    const held = await loadHeldShares('sess', HOLDER, await heldShareBoxKey(WORDS));
+    expect(held.shares.map(({ boxId, order, age }) => ({ boxId, order, age }))).toEqual([
+      { boxId: 'c'.repeat(32), order: 2, age: 'current' },
+      { boxId: 'a'.repeat(32), order: 0, age: 'older' },
+    ]);
+    expect(held.lockedIds).toEqual(['b'.repeat(32)]);
+  });
+
+  it('leaves a single share of an owner unmarked', async () => {
+    api.fetchHeldShareBoxes.mockResolvedValue([
+      await box(WORDS, 'a'.repeat(32), code(OTHER_SET)),
+      await box(WORDS, 'b'.repeat(32), code(SHARES[0], 'acc_cara', 'cara')),
+    ]);
+    const held = await loadHeldShares('sess', HOLDER, await heldShareBoxKey(WORDS));
+    expect(held.shares.map((share) => share.ownerUsername)).toEqual(['bob', 'cara']);
+    for (const share of held.shares) {
+      expect('age' in share).toBe(false);
+    }
+  });
+});
+
+describe('arrangeHeldShares', () => {
+  /**
+   * A kept share.
+   *
+   * @param boxId - First character of its box id.
+   * @param owner - Owner account id.
+   * @param username - Owner username in its code.
+   * @param order - Place of its box in creation order.
+   * @returns The share.
+   */
+  function kept(boxId: string, owner: string, username: string, order: number): HeldShare {
+    return {
+      boxId: boxId.repeat(32),
+      code: code(OTHER_SET, owner, username),
+      ownerAccountId: owner,
+      ownerUsername: username,
+      identifier: 7506,
+      memberIndex: 0,
+      order,
+    };
+  }
+
+  /**
+   * Box id, age, and username of each arranged share.
+   *
+   * @param shares - Arranged shares.
+   * @returns One `<box> <age> <username>` line per share.
+   */
+  function lines(shares: readonly HeldShare[]): string[] {
+    return shares.map(
+      (share) => `${share.boxId.slice(0, 1)} ${share.age ?? '-'} ${share.ownerUsername}`,
+    );
+  }
+
+  it('marks nothing while every owner has one share, and lists them by username', () => {
+    const arranged = arrangeHeldShares([
+      kept('c', 'acc_cara', 'cara', 0),
+      kept('b', 'acc_bob', 'bob', 1),
+    ]);
+    expect(lines(arranged)).toEqual(['b - bob', 'c - cara']);
+    for (const share of arranged) {
+      expect('age' in share).toBe(false);
+    }
+  });
+
+  it('marks only the share created last of two as current and lists it first', () => {
+    expect(
+      lines(arrangeHeldShares([kept('a', 'acc_bob', 'bob', 0), kept('b', 'acc_bob', 'bob', 1)])),
+    ).toEqual(['b current bob', 'a older bob']);
+    // The input order does not matter.
+    expect(
+      lines(arrangeHeldShares([kept('b', 'acc_bob', 'bob', 1), kept('a', 'acc_bob', 'bob', 0)])),
+    ).toEqual(['b current bob', 'a older bob']);
+  });
+
+  it('marks one current and two older among three shares of an owner, newest first', () => {
+    expect(
+      lines(
+        arrangeHeldShares([
+          kept('m', 'acc_bob', 'bob', 4),
+          kept('n', 'acc_bob', 'bob', 9),
+          kept('o', 'acc_bob', 'bob', 1),
+        ]),
+      ),
+    ).toEqual(['n current bob', 'm older bob', 'o older bob']);
+  });
+
+  it('marks each owner on its own when owners are mixed', () => {
+    expect(
+      lines(
+        arrangeHeldShares([
+          kept('1', 'acc_cara', 'cara', 0),
+          kept('2', 'acc_bob', 'bob', 1),
+          kept('3', 'acc_dave', 'dave', 2),
+          kept('4', 'acc_cara', 'cara', 3),
+          kept('5', 'acc_bob', 'bob', 4),
+          kept('6', 'acc_cara', 'cara', 5),
+        ]),
+      ),
+    ).toEqual([
+      '5 current bob',
+      '2 older bob',
+      '6 current cara',
+      '4 older cara',
+      '1 older cara',
+      '3 - dave',
+    ]);
+  });
+
+  it('groups by the owner account in the code, not the username, and places the group by its newest username', () => {
+    // Bob was called zed when the older share was made; another account is
+    // called bob in an even older share.
+    expect(
+      lines(
+        arrangeHeldShares([
+          kept('a', 'acc_bob', 'zed', 1),
+          kept('b', 'acc_other', 'bob', 0),
+          kept('c', 'acc_cara', 'cara', 2),
+          kept('d', 'acc_bob', 'bob', 3),
+        ]),
+      ),
+    ).toEqual(['b - bob', 'd current bob', 'a older zed', 'c - cara']);
+  });
+
+  it('breaks a tie of equal order by box id and drops a mark the share no longer earns', () => {
+    const stale: HeldShare = { ...kept('a', 'acc_bob', 'bob', 2), age: 'older' };
+    expect(lines(arrangeHeldShares([stale]))).toEqual(['a - bob']);
+    expect(stale.age).toBe('older');
+    expect(
+      lines(arrangeHeldShares([kept('a', 'acc_bob', 'bob', 2), kept('f', 'acc_bob', 'bob', 2)])),
+    ).toEqual(['f current bob', 'a older bob']);
+    expect(
+      lines(arrangeHeldShares([kept('f', 'acc_bob', 'bob', 2), kept('a', 'acc_bob', 'bob', 2)])),
+    ).toEqual(['f current bob', 'a older bob']);
   });
 });
 
@@ -162,6 +317,7 @@ describe('keepHeldShare', () => {
         ownerUsername: 'bob',
         identifier: 2864,
         memberIndex: 0,
+        order: 0,
       },
     });
     expect(api.putHeldShareBox).not.toHaveBeenCalled();
@@ -207,6 +363,7 @@ describe('keepHeldShare', () => {
         ownerUsername: 'bob',
         identifier: 7506,
         memberIndex: 0,
+        order: 1,
       },
     });
     expect(result.ok && result.share.boxId).not.toBe('a'.repeat(32));
@@ -222,6 +379,23 @@ describe('keepHeldShare', () => {
     expect(await openHeldShare(key, HOLDER, id, ciphertext)).toBe(code(OTHER_SET));
     const again = await keepHeldShare('sess', HOLDER, key, code(OTHER_SET, 'acc_cara', 'cara'));
     expect(again.ok && result.ok && again.share.boxId !== result.share.boxId).toBe(true);
+  });
+
+  it('places a new box after every box it read, locked ones included, so a new share of the owner is current', async () => {
+    api.fetchHeldShareBoxes.mockResolvedValue([
+      await keptBox(),
+      await box(OLD_WORDS, 'b'.repeat(32), code(SHARES[1], 'acc_cara', 'cara')),
+    ]);
+    const key = await heldShareBoxKey(WORDS);
+    const result = await keepHeldShare('sess', HOLDER, key, code(OTHER_SET));
+    expect(result).toMatchObject({ ok: true, share: { ownerAccountId: 'acc_bob', order: 2 } });
+    const before = await loadHeldShares('sess', HOLDER, key);
+    expect(before.shares).toHaveLength(1);
+    const arranged = arrangeHeldShares([...before.shares, ...(result.ok ? [result.share] : [])]);
+    expect(arranged.map((share) => [share.identifier, share.age])).toEqual([
+      [7506, 'current'],
+      [2864, 'older'],
+    ]);
   });
 
   it('keeps a share of another owner whose set has the same identifier', async () => {

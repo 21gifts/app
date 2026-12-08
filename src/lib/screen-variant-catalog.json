@@ -2226,6 +2226,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/settings/held-shares:list-current-older",
+    "label": "/settings/held-shares list-current-older",
+    "visual": "state-held-shares-list-current-older",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/settings/held-shares:locked",
     "label": "/settings/held-shares locked",
     "visual": "state-held-shares-locked",
@@ -2295,6 +2301,12 @@
     "id": "/settings/held-shares:qr",
     "label": "/settings/held-shares qr",
     "visual": "state-held-shares-qr",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/settings/held-shares:qr-older",
+    "label": "/settings/held-shares qr-older",
+    "visual": "state-held-shares-qr-older",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {

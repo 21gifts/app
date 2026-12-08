@@ -928,6 +928,38 @@ test.describe('social recovery libraries', () => {
     await expect(page.getByRole('listitem')).toHaveText(['@bob', '@cara']);
   });
 
+  test('Function: arrangeHeldShares — the share kept last of one owner is current, also when an older box was written later', async ({
+    page,
+  }) => {
+    /** Bob's share of the set he had before his recovery (identifier 7506). */
+    const heldBefore =
+      '21gifts-share:v1:acc_owner:bob:domain morning academic acid disease humidity peasant cleanup trend describe romp terminal should knit often alarm visitor tension universe peanut';
+    await installFakeWebAuthn(page, true);
+    await routeHeldShares(page, [
+      // Kept first, but written again later (as a re-lock does).
+      {
+        ...(await sealedBox('acc_e2e', 'a'.repeat(32), heldBefore)),
+        updatedAt: '2026-01-09T12:00:00.000Z',
+      },
+      await sealedBox('acc_e2e', 'b'.repeat(32), HELD_CARA),
+      await sealedBox('acc_e2e', 'c'.repeat(32), HELD_CODE),
+    ]);
+    await signInMember(page, HELD_CREDENTIAL_ID);
+    await openHeldShares(page);
+    await expect(page.getByRole('listitem')).toHaveText([
+      '@bobCurrent share',
+      '@bobOlder share',
+      '@cara',
+    ]);
+    await page
+      .getByRole('listitem')
+      .filter({ hasText: 'Current share' })
+      .getByRole('button', { name: 'Show code for @bob' })
+      .click();
+    await expect(page.getByRole('img', { name: 'Share code' })).toBeVisible();
+    await expect(page.getByText(/older share/)).toHaveCount(0);
+  });
+
   test('Function: heldShareBoxKey — the passkey’s words open the boxes, a box of other words stays counted', async ({
     page,
   }) => {
