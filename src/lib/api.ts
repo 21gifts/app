@@ -372,6 +372,9 @@ const RECOVERY_DONE_CODE = 'recovery_done';
 /** Api error `code` (HTTP 409) when recovery begin finds an account only an operator can recover. */
 const RECOVERY_OPERATOR_CODE = 'recovery_operator';
 
+/** Api error `code` (HTTP 409) when recovery finish gets a new wallet key that is already in use. */
+const RECOVERY_KEY_IN_USE_CODE = 'recovery_key_in_use';
+
 /**
  * Why a social recovery request did not succeed.
  *
@@ -4665,8 +4668,10 @@ const RECOVERY_FINISH_ERRORS = new Map<string, { status: number; kind: RecoveryE
  * @throws {@link WrongAccountError} on 403 with the duplicate-account api string.
  * @throws {@link RecoveryError} `challenge` on 400 for an unknown, expired, or
  *   used challenge (the account did not move), `pending` or `key_in_use` on
- *   409 with that api string, `unavailable` on 5xx or 429, `invalid` on any
- *   other non-2xx.
+ *   409 with that api string, `key_in_use` also on 409 with `code`
+ *   `recovery_key_in_use` (the new passkey derived a wallet key the api
+ *   already knows; nothing was stored), `unavailable` on 5xx or 429, `invalid`
+ *   on any other non-2xx.
  */
 export async function finishPasskeyRecovery(body: {
   challengeId: string;
@@ -4688,6 +4693,9 @@ export async function finishPasskeyRecovery(body: {
   await throwIfWrongAccount(response);
   if (response.ok) {
     return;
+  }
+  if (response.status === 409 && (await readApiCode(response)) === RECOVERY_KEY_IN_USE_CODE) {
+    throw new RecoveryError('key_in_use');
   }
   const raw = await readApiError(response);
   const known = raw === null ? undefined : RECOVERY_FINISH_ERRORS.get(raw);

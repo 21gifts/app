@@ -4154,6 +4154,11 @@
     "es": "Fixture fijado (?visual=recover-found-busy, solo builds de Playwright): la solicitud del passkey está abierta. Crear un nuevo passkey está desactivado con un indicador de carga.",
     "fil": "Naka-pin na fixture (?visual=recover-found-busy, sa mga Playwright build lang): bukas ang passkey prompt. Naka-disable ang Gumawa ng bagong passkey na may spinner."
   },
+  "/recover:key-in-use": {
+    "de": "Angeheftete Fixture (?visual=recover-key-in-use, nur Playwright-Builds): Der neue Passkey hat eine Wallet ergeben, die schon einmal benutzt wurde, und die api hat den Umzug abgelehnt. Nichts wurde übertragen, die alte Wallet bleibt offen. Dieser Passkey gehört zu einer Wallet, die schon einmal benutzt wurde. Lösche alte 21.gifts-Passkeys in deinem Passwortmanager oder nimm ein anderes Gerät. Erstelle danach den Passkey neu. über Neuen Passkey erstellen, das einen weiteren Passkey erstellt, ohne die Codes erneut zu scannen.",
+    "es": "Fixture fijado (?visual=recover-key-in-use, solo builds de Playwright): el nuevo passkey dio una wallet que ya se había usado y la api rechazó el traslado. No se movió nada y la wallet antigua sigue abierta. Este passkey pertenece a una wallet que ya se usó. Borra los passkeys antiguos de 21.gifts en tu gestor de contraseñas o usa otro dispositivo. Después, crea el passkey otra vez. encima de Crear un nuevo passkey, que crea otro passkey sin escanear los códigos de nuevo.",
+    "fil": "Naka-pin na fixture (?visual=recover-key-in-use, sa mga Playwright build lang): nagbigay ang bagong passkey ng wallet na nagamit na dati, at tinanggihan ng api ang paglipat. Walang nailipat, at bukas pa rin ang lumang wallet. Ang passkey na ito ay para sa wallet na nagamit na dati. Burahin ang mga lumang 21.gifts passkey sa password manager mo o gumamit ng ibang device. Pagkatapos, gawin ulit ang passkey. sa itaas ng Gumawa ng bagong passkey, na gumagawa ng isa pang passkey nang hindi ini-scan ulit ang mga code."
+  },
   "/recover:new-wallet-error": {
     "de": "Angeheftete Fixture (?visual=recover-new-wallet-error, nur Playwright-Builds): Der neue Passkey wurde erstellt, aber seine Wallet hat sich nicht geöffnet. Ihre Wallet konnte nicht geöffnet werden. Bitte versuchen Sie es erneut. über Neuen Passkey erstellen, das den Passkey erneut erstellt.",
     "es": "Fixture fijado (?visual=recover-new-wallet-error, solo builds de Playwright): se creó el nuevo passkey, pero su wallet no se abrió. No se pudo abrir tu wallet. Inténtalo de nuevo. encima de Crear un nuevo passkey, que vuelve a crear el passkey.",
@@ -4339,6 +4344,11 @@
     "es": "Dos partes guardadas, por nombre de usuario: @bob y @cara, cada una con sus controles de icono de QR y papelera.",
     "fil": "Dalawang itinatabing bahagi, ayon sa username: @bob at @cara, bawat isa may icon-only na kontrol ng QR at basurahan."
   },
+  "/settings/held-shares:list-current-older": {
+    "de": "Zwei Anteile von @bob und einer von @cara: Bobs neuester Anteil steht oben mit der Marke Aktueller Anteil, darunter sein früherer mit Älterer Anteil; Caras einziger Anteil hat keine Marke.",
+    "es": "Dos partes de @bob y una de @cara: la parte más nueva de Bob va arriba con la marca Parte actual, debajo la anterior con Parte anterior; la única parte de Cara no lleva marca.",
+    "fil": "Dalawang bahagi ni @bob at isa ni @cara: nasa itaas ang pinakabagong bahagi ni Bob na may markang Kasalukuyang bahagi, sa ilalim ang nauna na may Mas lumang bahagi; walang marka ang nag-iisang bahagi ni Cara."
+  },
   "/settings/held-shares:load-error": {
     "de": "Die Boxen konnten nicht gelesen werden: der Hinweis Deine Anteile konnten nicht geladen werden. und Erneut versuchen.",
     "es": "No se pudieron leer las cajas: el aviso No se pudieron cargar tus partes. e Intentar de nuevo.",
@@ -4368,6 +4378,11 @@
     "de": "Nach Code für @bob zeigen: Anteil von @bob, Zeige diesen Code nur @bob persönlich, damit die Person ihr Konto wiederherstellen kann. und der QR-Code des Anteils.",
     "es": "Tras Mostrar el código para @bob: Parte de @bob, Muestra este código solo a @bob en persona, para que pueda restaurar su cuenta. y el código QR de la parte.",
     "fil": "Pagkatapos ng Ipakita ang code para kay @bob: Bahagi ni @bob, Ipakita lang ang code na ito kay @bob nang personal, para maibalik niya ang account niya., at ang QR ng bahagi."
+  },
+  "/settings/held-shares:qr-older": {
+    "de": "Nach Code für @bob zeigen bei Bobs älterem Anteil: Anteil von @bob, Zeige diesen Code nur @bob persönlich, damit die Person ihr Konto wiederherstellen kann., darunter Das ist ein älterer Anteil von @bob. Für eine Wiederherstellung gilt normalerweise der aktuelle. und der QR-Code des älteren Anteils.",
+    "es": "Tras Mostrar el código para @bob en la parte anterior de Bob: Parte de @bob, Muestra este código solo a @bob en persona, para que pueda restaurar su cuenta., debajo Esta es una parte anterior de @bob. Para restaurar la cuenta, normalmente se necesita la actual. y el código QR de la parte anterior.",
+    "fil": "Pagkatapos ng Ipakita ang code para kay @bob sa mas lumang bahagi ni Bob: Bahagi ni @bob, Ipakita lang ang code na ito kay @bob nang personal, para maibalik niya ang account niya., sa ilalim nito Mas lumang bahagi ito ni @bob. Karaniwang ang kasalukuyang bahagi ang kailangan para maibalik ang account., at ang QR ng mas lumang bahagi."
   },
   "/settings/held-shares:refused-duplicate": {
     "de": "Die Kamera hat einen weiteren Anteil von Bobs Einrichtung gelesen, während das Mitglied schon einen Anteil dieser Einrichtung aufbewahrt: der Hinweis Dieses Konto bewahrt schon einen Anteil dieser Einrichtung für @bob auf. Eine Person bewahrt nur einen Anteil einer Einrichtung auf.; Bobs eine Karte bleibt.",

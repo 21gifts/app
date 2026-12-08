@@ -8,7 +8,8 @@
  * that does not open with the current words, or holds no share code, is
  * counted, never deleted on its own, and {@link relockHeldShares} moves boxes
  * from previous words to the current ones after the keeping member's own
- * recovery.
+ * recovery. When a member keeps several shares of one owner,
+ * {@link arrangeHeldShares} marks the one in the box created last as current.
  */
 import {
   deleteHeldShareBox,
@@ -40,11 +41,28 @@ export interface HeldShare {
   identifier: number;
   /** 0 for person 1, 1 for person 2, 2 for the 21.gifts share. */
   memberIndex: number;
+  /**
+   * Place of its box among the member's boxes in creation order: the box's
+   * index in the `GET /me/held-shares` answer (oldest first), or, for a box
+   * {@link keepHeldShare} just created, the number of boxes it read before.
+   * A higher number is a box created later. Never the box's `updatedAt`,
+   * which a re-lock after the member's own recovery moves for every box.
+   */
+  order: number;
+  /**
+   * Set only while the member keeps more than one share of the same owner
+   * account: `current` for the share in the box created last, `older` for
+   * the others ({@link arrangeHeldShares}).
+   */
+  age?: HeldShareAge;
 }
+
+/** Whether a share is the newest of the shares a member keeps for one owner. */
+export type HeldShareAge = 'current' | 'older';
 
 /** The keeping member's boxes, read with their current words. */
 export interface HeldShares {
-  /** The shares that opened, by owner username. */
+  /** The shares that opened, in the order of {@link arrangeHeldShares}. */
   shares: HeldShare[];
   /** Ids of the boxes that do not open with the current words or hold no share code. */
   lockedIds: string[];
@@ -66,8 +84,10 @@ export type KeepShareResult =
  * @param sessionToken - Bearer session.
  * @param holderAccountId - The signed-in member.
  * @param key - The box key of the member's current words.
- * @returns The shares that opened (by owner username, then box order) and
- *   the ids of the boxes that did not open or hold no share code.
+ * @returns The shares that opened, each with its box's index in the api's
+ *   answer as `order`, in the order of {@link arrangeHeldShares} (by owner
+ *   username; the newest share of an owner first and marked when there are
+ *   several), and the ids of the boxes that did not open or hold no share code.
  * @throws Error from {@link fetchHeldShareBoxes} when the boxes cannot be read.
  */
 export async function loadHeldShares(
@@ -78,7 +98,7 @@ export async function loadHeldShares(
   const boxes = await fetchHeldShareBoxes(sessionToken);
   const shares: HeldShare[] = [];
   const lockedIds: string[] = [];
-  for (const box of boxes) {
+  for (const [order, box] of boxes.entries()) {
     const code = await openHeldShare(key, holderAccountId, box.id, box.ciphertext);
     const parsed = code === null ? null : parseShareCode(code);
     if (code === null || parsed === null) {
@@ -92,10 +112,83 @@ export async function loadHeldShares(
       ownerUsername: parsed.ownerUsername,
       identifier: parsed.identifier,
       memberIndex: parsed.memberIndex,
+      order,
     });
   }
-  shares.sort((a, b) => a.ownerUsername.localeCompare(b.ownerUsername));
-  return { shares, lockedIds };
+  return { shares: arrangeHeldShares(shares), lockedIds };
+}
+
+/**
+ * Compares two shares so that the one in the box created later comes first;
+ * two shares with the same `order` (read from lists between which other boxes
+ * were deleted) fall back to box id order, so the result never depends on the
+ * order they came in.
+ *
+ * @param a - One share.
+ * @param b - The other.
+ * @returns A negative number when `a` is newer, positive when `b` is.
+ */
+function newerFirst(a: HeldShare, b: HeldShare): number {
+  return b.order - a.order || b.boxId.localeCompare(a.boxId);
+}
+
+/** The shares a member keeps for one owner account, with its newest and oldest. */
+interface OwnerShares {
+  /** The share in the box created last. */
+  newest: HeldShare;
+  /** The share in the box created first. */
+  oldest: HeldShare;
+  /** Every share of the owner. */
+  shares: HeldShare[];
+}
+
+/**
+ * Puts kept shares in list order and marks which share of an owner is the
+ * current one. The shares of one owner are those with the same
+ * `ownerAccountId` read from their codes (not the box's owner label, not the
+ * username). When the member keeps more than one share of an owner, the share
+ * whose box was created last (highest `order`) is `current` and every other
+ * one `older`; a single share of an owner carries no `age`. One owner's
+ * shares stand together, newest first; the owners follow the username of
+ * their newest share, then their oldest box. Creation order is the only
+ * measure: `updatedAt` is never read, because re-locking the boxes after the
+ * member's own recovery writes every box again.
+ *
+ * @param shares - Kept shares, in any order, each box once.
+ * @returns New share objects in list order, with `age` set as above.
+ */
+export function arrangeHeldShares(shares: readonly HeldShare[]): HeldShare[] {
+  const owners = new Map<string, OwnerShares>();
+  for (const share of shares) {
+    const owner = owners.get(share.ownerAccountId);
+    if (owner === undefined) {
+      owners.set(share.ownerAccountId, { newest: share, oldest: share, shares: [share] });
+      continue;
+    }
+    owner.shares.push(share);
+    if (newerFirst(share, owner.newest) < 0) {
+      owner.newest = share;
+    }
+    if (newerFirst(share, owner.oldest) > 0) {
+      owner.oldest = share;
+    }
+  }
+  return [...owners.values()]
+    .sort(
+      (a, b) =>
+        a.newest.ownerUsername.localeCompare(b.newest.ownerUsername) ||
+        newerFirst(b.oldest, a.oldest),
+    )
+    .flatMap((owner) =>
+      [...owner.shares].sort(newerFirst).map((share): HeldShare => {
+        const arranged: HeldShare = { ...share };
+        delete arranged.age;
+        if (owner.shares.length > 1) {
+          arranged.age = share === owner.newest ? 'current' : 'older';
+        }
+        return arranged;
+      }),
+    );
 }
 
 /**
@@ -105,7 +198,9 @@ export async function loadHeldShares(
  * kept share, so a scan repeated after a lost answer never makes a second
  * box; another share whose owner and set identifier are among the opened
  * boxes is refused, so one member never keeps two shares of one set.
- * Otherwise the share goes into a new box, stored with the owner's account id.
+ * Otherwise the share goes into a new box, stored with the owner's account id;
+ * the api lists that box after every box read before, so its `order` is the
+ * number of those boxes.
  * Two devices that keep the same share at the same moment can each write a
  * box: both read the boxes before either write, and the api cannot refuse the
  * second because it cannot open a box to see which share it holds.
@@ -131,8 +226,11 @@ export async function keepHeldShare(
   }
   const code = encodeShareCode(parsed.ownerAccountId, parsed.ownerUsername, parsed.share);
   let kept: HeldShare[];
+  let boxCount: number;
   try {
-    kept = (await loadHeldShares(sessionToken, holderAccountId, key)).shares;
+    const held = await loadHeldShares(sessionToken, holderAccountId, key);
+    kept = held.shares;
+    boxCount = held.shares.length + held.lockedIds.length;
   } catch {
     return { ok: false, reason: 'save' };
   }
@@ -164,6 +262,7 @@ export async function keepHeldShare(
       ownerUsername: parsed.ownerUsername,
       identifier: parsed.identifier,
       memberIndex: parsed.memberIndex,
+      order: boxCount,
     },
   };
 }

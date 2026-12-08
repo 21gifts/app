@@ -815,6 +815,10 @@ const en = {
   'heldShares.qrBody':
     'Show this code only to @{username} in person, so they can restore their account.',
   'heldShares.qrLabel': 'Share code',
+  'heldShares.current': 'Current share',
+  'heldShares.older': 'Older share',
+  'heldShares.olderHint':
+    'This is an older share of @{username}. A recovery usually needs the current one.',
   'heldShares.unlockHint': 'Confirm with your passkey to open the shares you keep.',
   'heldShares.unlock': 'Open my shares',
   'heldShares.opening': 'Opening your shares…',
@@ -859,6 +863,8 @@ const en = {
   'recover.foundBody': 'Create a new passkey on this phone. It gets its own new 12 words.',
   'recover.createPasskey': 'Create new passkey',
   'recover.restart': 'The move did not go through. Create the new passkey again.',
+  'recover.keyInUse':
+    'This passkey belongs to a wallet that was already used. Delete old 21.gifts passkeys in your password manager or use another device. Then create the passkey again.',
   'recover.transferTitle': 'Move to this phone',
   'recover.transferBody':
     'This moves your account, your 21.gifts address and your whole balance to the new wallet on this phone.',
@@ -2722,6 +2728,10 @@ const de = {
   'heldShares.qrBody':
     'Zeige diesen Code nur @{username} persönlich, damit die Person ihr Konto wiederherstellen kann.',
   'heldShares.qrLabel': 'Anteil-Code',
+  'heldShares.current': 'Aktueller Anteil',
+  'heldShares.older': 'Älterer Anteil',
+  'heldShares.olderHint':
+    'Das ist ein älterer Anteil von @{username}. Für eine Wiederherstellung gilt normalerweise der aktuelle.',
   'heldShares.unlockHint':
     'Bestätige mit deinem Passkey, um die Anteile zu öffnen, die du aufbewahrst.',
   'heldShares.unlock': 'Meine Anteile öffnen',
@@ -2775,6 +2785,8 @@ const de = {
     'Erstelle auf diesem Telefon einen neuen Passkey. Er bekommt eigene neue 12 Wörter.',
   'recover.createPasskey': 'Neuen Passkey erstellen',
   'recover.restart': 'Der Umzug hat nicht geklappt. Erstelle den neuen Passkey noch einmal.',
+  'recover.keyInUse':
+    'Dieser Passkey gehört zu einer Wallet, die schon einmal benutzt wurde. Lösche alte 21.gifts-Passkeys in deinem Passwortmanager oder nimm ein anderes Gerät. Erstelle danach den Passkey neu.',
   'recover.transferTitle': 'Auf dieses Telefon übertragen',
   'recover.transferBody':
     'Damit ziehen dein Konto, deine 21.gifts-Adresse und dein ganzes Guthaben in die neue Wallet auf diesem Telefon um.',
@@ -4672,6 +4684,10 @@ const es = {
   'heldShares.qrBody':
     'Muestra este código solo a @{username} en persona, para que pueda restaurar su cuenta.',
   'heldShares.qrLabel': 'Código de la parte',
+  'heldShares.current': 'Parte actual',
+  'heldShares.older': 'Parte anterior',
+  'heldShares.olderHint':
+    'Esta es una parte anterior de @{username}. Para restaurar la cuenta, normalmente se necesita la actual.',
   'heldShares.unlockHint': 'Confirma con tu passkey para abrir las partes que guardas.',
   'heldShares.unlock': 'Abrir mis partes',
   'heldShares.opening': 'Abriendo tus partes…',
@@ -4723,6 +4739,8 @@ const es = {
     'Crea un nuevo passkey en este teléfono. Recibe sus propias 12 palabras nuevas.',
   'recover.createPasskey': 'Crear un nuevo passkey',
   'recover.restart': 'El traslado no se completó. Crea el nuevo passkey otra vez.',
+  'recover.keyInUse':
+    'Este passkey pertenece a una wallet que ya se usó. Borra los passkeys antiguos de 21.gifts en tu gestor de contraseñas o usa otro dispositivo. Después, crea el passkey otra vez.',
   'recover.transferTitle': 'Pasar a este teléfono',
   'recover.transferBody':
     'Esto pasa tu cuenta, tu dirección de 21.gifts y todo tu saldo a la nueva wallet de este teléfono.',
@@ -6594,6 +6612,10 @@ const fil = {
   'heldShares.qrBody':
     'Ipakita lang ang code na ito kay @{username} nang personal, para maibalik niya ang account niya.',
   'heldShares.qrLabel': 'Code ng bahagi',
+  'heldShares.current': 'Kasalukuyang bahagi',
+  'heldShares.older': 'Mas lumang bahagi',
+  'heldShares.olderHint':
+    'Mas lumang bahagi ito ni @{username}. Karaniwang ang kasalukuyang bahagi ang kailangan para maibalik ang account.',
   'heldShares.unlockHint':
     'Kumpirmahin gamit ang passkey mo para mabuksan ang mga bahaging itinatabi mo.',
   'heldShares.unlock': 'Buksan ang mga bahagi ko',
@@ -6645,6 +6667,8 @@ const fil = {
     'Gumawa ng bagong passkey sa teleponong ito. Magkakaroon ito ng sarili nitong bagong 12 salita.',
   'recover.createPasskey': 'Gumawa ng bagong passkey',
   'recover.restart': 'Hindi natuloy ang paglipat. Gawin ulit ang bagong passkey.',
+  'recover.keyInUse':
+    'Ang passkey na ito ay para sa wallet na nagamit na dati. Burahin ang mga lumang 21.gifts passkey sa password manager mo o gumamit ng ibang device. Pagkatapos, gawin ulit ang passkey.',
   'recover.transferTitle': 'Ilipat sa teleponong ito',
   'recover.transferBody':
     'Ililipat nito ang account mo, ang 21.gifts address mo, at ang buong balanse mo sa bagong wallet sa teleponong ito.',

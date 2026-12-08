@@ -47492,6 +47492,19 @@ test.describe('held shares states', () => {
     await shotScreen(page, 'state-held-shares-list');
   });
 
+  test('held shares list-current-older', async ({ page }) => {
+    await seedHolder(page);
+    // Bob's set 7506 kept first, his new set 2864 last.
+    await routeHeldShares(page, await keptBoxes([HELD_BOB, HELD_CARA, HELD_BOB_SET_2]));
+    await openHeldShares(page);
+    await expect(page.getByRole('listitem')).toHaveText([
+      '@bobCurrent share',
+      '@bobOlder share',
+      '@cara',
+    ]);
+    await shotScreen(page, 'state-held-shares-list-current-older');
+  });
+
   test('held shares locked', async ({ page }) => {
     await seedHolder(page);
     await routeHeldShares(page, [
@@ -47641,6 +47654,23 @@ test.describe('held shares states', () => {
     await expect(page.getByRole('heading', { level: 2, name: 'Share of @bob' })).toBeVisible();
     await expect(page.getByRole('img', { name: 'Share code' })).toBeVisible();
     await shotScreen(page, 'state-held-shares-qr');
+  });
+
+  test('held shares qr-older', async ({ page }) => {
+    await seedHolder(page);
+    await routeHeldShares(page, await keptBoxes([HELD_BOB, HELD_CARA, HELD_BOB_SET_2]));
+    await openHeldShares(page);
+    await page
+      .getByRole('listitem')
+      .filter({ hasText: 'Older share' })
+      .getByRole('button', { name: 'Show code for @bob' })
+      .click();
+    await expect(page.getByRole('heading', { level: 2, name: 'Share of @bob' })).toBeVisible();
+    await expect(
+      page.getByText('This is an older share of @bob. A recovery usually needs the current one.'),
+    ).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Share code' })).toBeVisible();
+    await shotScreen(page, 'state-held-shares-qr-older');
   });
 
   test('held shares delete-confirm', async ({ page }) => {
@@ -48220,6 +48250,15 @@ test.describe('recover states', () => {
     await openRecover(page, pinned[16]![0]);
     await expect(page.getByText(pinned[16]![2])).toBeVisible();
     await shotScreen(page, 'state-recover-new-wallet-error');
+  });
+
+  test('recover key-in-use', async ({ page }) => {
+    await openRecover(page, 'recover-key-in-use');
+    await expect(page.locator('p[role="alert"]')).toHaveText(
+      'This passkey belongs to a wallet that was already used. Delete old 21.gifts passkeys in your password manager or use another device. Then create the passkey again.',
+    );
+    await expect(page.getByRole('button', { name: 'Create new passkey' })).toBeEnabled();
+    await shotScreen(page, 'state-recover-key-in-use');
   });
 
   test('recover transfer', async ({ page }) => {

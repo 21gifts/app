@@ -91,6 +91,7 @@ const RECOVERY_VISUAL_PINS: ReadonlyMap<string, RecoveryView> = new Map<string, 
   ['recover-timeout', { ...FOUND, error: 'timeout' }],
   ['recover-prf', { ...FOUND, error: 'prf' }],
   ['recover-new-wallet-error', { ...FOUND, error: 'wallet' }],
+  ['recover-key-in-use', { ...FOUND, error: 'key_in_use' }],
   ['recover-transfer', TRANSFER],
   ['recover-transfer-busy', { ...TRANSFER, busy: true }],
   [
