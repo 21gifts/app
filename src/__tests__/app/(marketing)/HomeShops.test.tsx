@@ -742,6 +742,15 @@ describe('HomeShops', () => {
     expect(screen.queryByRole('columnheader', { name: copy.colCountry, hidden: true })).toBeNull();
   });
 
+  it('offers no country filter for one country plus a shop without a country', async () => {
+    renderShops();
+    await resolveShops(
+      shopsBody([shopRow('Ann', { country: 'PH' }), shopRow('Sea', { country: null })]),
+    );
+    expect(bodyNames()).toEqual(['Ann', 'Sea']);
+    expect(screen.queryByRole('combobox')).toBeNull();
+  });
+
   it('renders location, links, and sorted names in the table', async () => {
     const rows = shopsBody([
       null,
@@ -1523,7 +1532,7 @@ describe('HomeShops', () => {
     expect(linked.content.querySelector('.shop-popup-close')).toBe(close);
     expect(linked.content.querySelector('p')).toBeNull();
     const image = linked.content.querySelector('img');
-    expect(image?.getAttribute('src')).toBe('/messages/m%2F1/photo');
+    expect(image?.getAttribute('src')).toBe('/messages/m%2F1/photo.jpg');
     expect(image?.getAttribute('alt')).toBe('');
     expect(image?.getAttribute('loading')).toBe('lazy');
     expect(image?.getAttribute('referrerpolicy')).toBe('no-referrer');
@@ -3448,7 +3457,7 @@ describe('HomeShops', () => {
       throw new Error('missing popup');
     }
     expect(ann.content.querySelector('.shop-popup-photo')?.getAttribute('src')).toMatch(
-      /^\/messages\/[0-9a-f-]+\/photo$/,
+      /^\/messages\/[0-9a-f-]+\/photo\.jpg$/,
     );
     expect(bea.content.querySelector('.shop-popup-photo')).toBeNull();
   });

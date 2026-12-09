@@ -1183,7 +1183,13 @@ export const publicShopSchema = z.object({
     .regex(/^[A-Z]{2}$/)
     .nullable(),
   shopNpub: z.string().regex(SHOP_NPUB_RE),
-  photoUrl: z.string().optional(),
+  /** A null or empty photo URL means no photo; the shop itself is kept. */
+  photoUrl: z
+    .string()
+    .nullish()
+    .transform((value) =>
+      value === null || value === undefined || value === '' ? undefined : value,
+    ),
 });
 
 /**

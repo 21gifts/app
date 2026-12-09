@@ -868,7 +868,7 @@
 
 - **Purpose:** Same-origin proxy of the api file of that extension. Authorization is removed before the upstream call so the edge can store the public still; `cache-control` is copied from the api.
 - **Errors:** Upstream 404, or 502 when the api is unreachable.
-- **Used by:** `forumPhotoSrc`.
+- **Used by:** `forumPhotoSrc` (forum cards, quoted notes, the public note page, and the homepage shop popup in `HomeShops`).
 - **Auth:** None.
 
 ## Endpoint: GET /messages/[id]/photo/[file]

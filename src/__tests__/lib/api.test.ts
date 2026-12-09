@@ -2180,6 +2180,24 @@ describe('fetchPublicShops', () => {
     await expect(fetchPublicShops()).resolves.toEqual([shop]);
   });
 
+  it('keeps a shop whose photo URL is null or empty, without a photo', async () => {
+    stubFetch({
+      ok: true,
+      status: 200,
+      body: {
+        shops: [
+          { ...shop, photoUrl: null },
+          { ...shop, id: 'm-2', photoUrl: '' },
+        ],
+      },
+    });
+    const shops = await fetchPublicShops();
+    expect(shops.map((row) => [row.id, row.photoUrl])).toEqual([
+      [shop.id, undefined],
+      ['m-2', undefined],
+    ]);
+  });
+
   it('rejects on status 503', async () => {
     stubFetch({ ok: false, status: 503, body: { error: 'Messages are unavailable' } });
     await expect(fetchPublicShops()).rejects.toThrow('Could not load places. Please try again.');

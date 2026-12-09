@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { fetchPublicShops } from '@/lib/api';
 import type { PublicShop } from '@/lib/api-types';
 import { countryDisplayName } from '@/lib/countries';
+import { forumPhotoSrc } from '@/lib/forum-photo';
 import type { Locale } from '@/lib/locale';
 import { getCatalog } from '@/lib/messages';
 import { translate } from '@/lib/translate';
@@ -227,11 +228,11 @@ function countryCode(shop: PublicShop): string {
  * shop note, so the page needs no image source beyond its own origin.
  *
  * @param shop - Shop from the public list.
- * @returns `/messages/<id>/photo` when the shop has a photo, otherwise null.
+ * @returns `/messages/<id>/photo.jpg` when the shop has a photo, otherwise null.
  */
 function coverPhotoUrl(shop: PublicShop): string | null {
   if (shop.photoUrl === undefined) return null;
-  return `/messages/${encodeURIComponent(shop.id)}/photo`;
+  return forumPhotoSrc(shop.id);
 }
 
 function uniqueValues(values: readonly string[]): string[] {
@@ -240,9 +241,8 @@ function uniqueValues(values: readonly string[]): string[] {
 
 function countryValues(shops: readonly PublicShop[], locale: string): string[] {
   const codes = uniqueValues(shops.map(countryCode).filter((code) => code !== ''));
-  const counts = codes.map((code) => shops.filter((shop) => countryCode(shop) === code).length);
-  // The filter is only offered when it splits the list.
-  if (!counts.some((count) => count < shops.length)) return [];
+  // The filter is only offered when the shops are in more than one country.
+  if (codes.length < 2) return [];
   const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
   return [...codes].sort((left, right) =>
     collator.compare(countryDisplayName(left, locale), countryDisplayName(right, locale)),

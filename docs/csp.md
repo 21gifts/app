@@ -6,7 +6,7 @@ middleware (`src/middleware.ts`) builds it per request with a fresh nonce
 (`buildCsp` in `src/lib/csp.ts`); sources live in `CSP_SOURCES` in the
 same file. The policy is the same for every hostname. The homepage shop map
 loads its shops and cover photos through same-origin proxies
-(`/forum/messages/shops/public`, `/messages/:id/photo`), so it needs no image
+(`/forum/messages/shops/public`, `/messages/:id/photo.jpg`), so it needs no image
 source of its own. This page lists every source and why the app needs it;
 `src/__tests__/lib/csp.test.ts` checks the rows.
 

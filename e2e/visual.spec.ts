@@ -1398,7 +1398,7 @@ const SHOP_PHOTO_PNG = Buffer.from(
 
 /** The browser's broken-image icon moves between captures. Serve one flat picture. */
 async function stubShopPhoto(page: Page): Promise<void> {
-  await page.route(/\/messages\/[^/]+\/photo$/, async (route) => {
+  await page.route(/\/messages\/[^/]+\/photo\.jpg$/, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'image/png',

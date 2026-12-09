@@ -192,7 +192,7 @@ async function fulfillShops(route: Route, body: unknown, status = 200): Promise<
  */
 async function stubPublicMap(page: Page): Promise<void> {
   await page.route(SHOP_LIST, (route) => fulfillShops(route, shopList()));
-  await page.route(/\/messages\/[^/]+\/photo$/, async (route) => {
+  await page.route(/\/messages\/[^/]+\/photo\.jpg$/, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'image/png',
@@ -489,7 +489,7 @@ test('Function: HomeShops popup shows the cover photo when the shop has one', as
   await expect(photo).toBeVisible();
   await expect(photo).toHaveAttribute(
     'src',
-    '/messages/00000000-0000-4000-8000-000000sample/photo',
+    '/messages/00000000-0000-4000-8000-000000sample/photo.jpg',
   );
   await expect
     .poll(() =>
