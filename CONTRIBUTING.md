@@ -149,6 +149,7 @@ app/
 │   │   │   ├── messages/
 │   │   │   │   ├── route.ts     # GET/POST /forum/messages same-origin proxy
 │   │   │   │   ├── places/route.ts  # GET /forum/messages/places
+│   │   │   │   ├── shops/public/route.ts  # GET /forum/messages/shops/public (public shop list for the homepage)
 │   │   │   │   └── [id]/replies/route.ts  # GET /forum/messages/[id]/replies
 │   │   │   └── members/
 │   │   │       └── [accountId]/

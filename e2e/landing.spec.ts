@@ -118,181 +118,94 @@ test('Happyland follows the giving journey and hides unverified claims', async (
   await expect(page.getByRole('heading', { name: 'What your gift makes possible' })).toHaveCount(0);
 });
 
-function isPublicMapApi(url: URL): boolean {
-  const api =
-    url.hostname === 'api.opencryptopay.io' || url.hostname === 'dev-api.opencryptopay.io';
-  return api && (url.pathname === '/map/filters' || url.pathname === '/map/places');
-}
+const SHOP_LIST = /\/forum\/messages\/shops\/public$/;
 
-function shopFilters(): Record<string, unknown> {
+function publicShop(name: string, extra: Record<string, unknown>): Record<string, unknown> {
   return {
-    activities: ['daily', 'within7Days', 'within30Days', 'olderThan30Days', 'none'],
-    countries: ['CH', 'KE', 'PH'],
-    shopNames: ['Mini', 'SPAR'],
-    techProviders: [
-      {
-        name: '21.gifts',
-        blockchains: ['Bitcoin'],
-        assets: ['BTC'],
-        pairs: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-      },
-      {
-        name: 'DFX.swiss',
-        blockchains: ['Liquid'],
-        assets: ['L-BTC'],
-        pairs: [{ blockchain: 'Liquid', asset: 'L-BTC' }],
-      },
-    ],
+    id: `00000000-0000-4000-8000-${name.toLowerCase().padStart(12, '0')}`,
+    name,
+    description: '',
+    lat: 14.6203,
+    lng: 120.958,
+    street: '',
+    houseNumber: '',
+    postalCode: '',
+    city: '',
+    country: 'Philippines',
+    countryCode: 'PH',
+    shopNpub: `npub1${'q'.repeat(58)}`,
+    ...extra,
   };
 }
 
-/** Four 21.gifts shops that differ, plus one hidden DFX desk. */
-function shopPlaces(): Record<string, unknown> {
+/** Four 21.gifts shops in two countries; three share a corner of Manila. */
+function shopList(): Record<string, unknown> {
   return {
-    places: [
-      {
-        id: `npub1${'q'.repeat(58)}`,
-        name: 'Sample',
-        shopName: 'SPAR',
-        country: 'PH',
-        activity: 'daily',
-        category: 'shopping',
+    shops: [
+      publicShop('Sample', {
         street: 'Nairobi road',
         lat: -1.29,
-        lon: 36.82,
-        techProvider: '21.gifts',
-        coverPhoto: { url: 'https://dev-api.opencryptopay.io/map/photos/sample.jpg' },
-        supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-      },
-      {
-        name: 'North',
-        shopName: null,
-        country: 'PH',
-        activity: 'within7Days',
-        category: 'cafe',
-        street: 'Manila north',
-        lat: 14.6203,
-        lon: 120.958,
-        techProvider: '21.gifts',
-        supports: [{ blockchain: 'Tron', asset: 'USDT' }],
-      },
-      {
-        name: 'Mid',
-        shopName: null,
-        country: 'PH',
-        activity: 'within30Days',
-        category: 'grocery',
+        lng: 36.82,
+        photoUrl: 'https://api.21.gifts/messages/00000000-0000-4000-8000-000000sample/photo.jpg',
+      }),
+      publicShop('North', { street: 'Manila north', shopNpub: `npub1${'p'.repeat(58)}` }),
+      publicShop('Mid', {
         street: 'Manila mid',
         lat: 14.62035,
-        lon: 120.95805,
-        techProvider: '21.gifts',
-        supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-      },
-      {
-        name: 'South',
-        shopName: null,
-        country: 'KE',
-        activity: 'none',
-        category: 'cafe',
+        lng: 120.95805,
+        shopNpub: `npub1${'z'.repeat(58)}`,
+      }),
+      publicShop('South', {
         street: 'Manila south',
         lat: 14.6204,
-        lon: 120.9581,
-        techProvider: '21.gifts',
-        supports: [{ blockchain: 'Lightning', asset: 'BTC' }],
-      },
-      {
-        name: 'Other desk',
-        techProvider: 'DFX.swiss',
-        id: 'dfx-hidden',
-        country: 'PH',
-        activity: 'daily',
-        lat: 14.7,
-        lon: 121.1,
-      },
+        lng: 120.9581,
+        country: 'Kenya',
+        countryCode: 'KE',
+        shopNpub: `npub1${'a'.repeat(58)}`,
+      }),
     ],
   };
 }
 
-/** Two 21.gifts shops that do not differ on any filter field. */
-function identicalShopPlaces(): Record<string, unknown> {
+/** Two shops in one country. */
+function sameCountryList(): Record<string, unknown> {
   return {
-    places: [
-      {
-        id: `npub1${'a'.repeat(58)}`,
-        name: 'Ann',
-        shopName: null,
-        country: 'PH',
-        activity: 'daily',
-        category: 'shopping',
-        street: 'Nairobi road',
-        lat: -1.29,
-        lon: 36.82,
-        techProvider: '21.gifts',
-        coverPhoto: { url: 'https://dev-api.opencryptopay.io/map/photos/ann.jpg' },
-        supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-      },
-      {
-        name: 'Bea',
-        shopName: null,
-        country: 'PH',
-        activity: 'daily',
-        category: 'shopping',
-        street: 'Manila north',
-        lat: 14.6203,
-        lon: 120.958,
-        techProvider: '21.gifts',
-        supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-      },
+    shops: [
+      publicShop('Ann', { street: 'Nairobi road', lat: -1.29, lng: 36.82 }),
+      publicShop('Bea', { street: 'Manila north', shopNpub: `npub1${'a'.repeat(58)}` }),
     ],
   };
 }
 
-async function fulfillShopKind(route: Route, kind: 'varied' | 'identical'): Promise<void> {
-  const path = new URL(route.request().url()).pathname;
-  const body =
-    path === '/map/filters'
-      ? shopFilters()
-      : kind === 'identical'
-        ? identicalShopPlaces()
-        : shopPlaces();
+async function fulfillShops(route: Route, body: unknown, status = 200): Promise<void> {
   await route.fulfill({
-    status: 200,
+    status,
     contentType: 'application/json',
     body: JSON.stringify(body),
   });
 }
 
 /**
- * Serves the public map and a decodable cover photo.
+ * Serves the public shop list and a decodable cover photo.
  *
  * @param page - Page whose requests are stubbed.
  */
 async function stubPublicMap(page: Page): Promise<void> {
-  await page.route(
-    (url) => isPublicMapApi(url),
-    (route) => fulfillShopKind(route, 'varied'),
-  );
-  await page.route(
-    (url) =>
-      url.origin === 'https://dev-api.opencryptopay.io' && url.pathname.startsWith('/map/photos/'),
-    async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'image/png',
-        body: Buffer.from(
-          'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAFCAYAAAB4ka1VAAAAH0lEQVR4AWP8+unNfwY8gImBAGBiIACYGAgAJgYCAABwvQPcvej1igAAAABJRU5ErkJggg==',
-          'base64',
-        ),
-      });
-    },
-  );
+  await page.route(SHOP_LIST, (route) => fulfillShops(route, shopList()));
+  await page.route(/\/messages\/[^/]+\/photo\.jpg$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAFCAYAAAB4ka1VAAAAH0lEQVR4AWP8+unNfwY8gImBAGBiIACYGAgAJgYCAABwvQPcvej1igAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    });
+  });
 }
 
-async function stubIdenticalMap(page: Page): Promise<void> {
-  await page.route(
-    (url) => isPublicMapApi(url),
-    (route) => fulfillShopKind(route, 'identical'),
-  );
+async function stubSameCountryMap(page: Page): Promise<void> {
+  await page.route(SHOP_LIST, (route) => fulfillShops(route, sameCountryList()));
 }
 
 async function expectFirstCells(page: Page, names: readonly string[]): Promise<void> {
@@ -300,6 +213,33 @@ async function expectFirstCells(page: Page, names: readonly string[]): Promise<v
     ...names,
   ]);
 }
+
+test('Function: proxyPublicShopsGet — GET /forum/messages/shops/public answers without a session', async ({
+  request,
+}) => {
+  const response = await request.get('/forum/messages/shops/public');
+  expect(response.status()).toBe(200);
+  expect(response.headers()['cache-control']).toBe('public, max-age=60');
+  const body = (await response.json()) as { shops: { name: string; shopNpub: string }[] };
+  expect(body.shops.map((shop) => shop.name)).toEqual(['Mock Shop']);
+});
+
+test('Function: fetchPublicShops — the homepage lists the shops of the public endpoint', async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    requests.push(request.url());
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Mock Shop', exact: true })).toHaveAttribute(
+    'href',
+    `/npub1${'q'.repeat(58)}`,
+  );
+  expect(requests.some((url) => url.endsWith('/forum/messages/shops/public'))).toBe(true);
+  expect(requests.some((url) => url.includes('opencryptopay'))).toBe(false);
+});
 
 test('Function: HomeShops table fits a 320px phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 780 });
@@ -309,7 +249,7 @@ test('Function: HomeShops table fits a 320px phone', async ({ page }) => {
   const table = page.locator('#shops table');
   await expect(table).toBeVisible();
   await expect(table.getByRole('link', { name: 'Sample', exact: true })).toBeVisible();
-  await expect(table.getByRole('columnheader')).toHaveCount(3);
+  await expect(table.getByRole('columnheader')).toHaveCount(2);
   await page.evaluate(() => document.fonts.ready);
   await expect
     .poll(() => table.evaluate((node) => node.getBoundingClientRect().right - window.innerWidth))
@@ -317,7 +257,7 @@ test('Function: HomeShops table fits a 320px phone', async ({ page }) => {
   await expect
     .poll(() => table.locator('..').evaluate((node) => node.scrollWidth - node.clientWidth))
     .toBeLessThanOrEqual(1);
-  for (const name of ['Name', 'Location', 'Activity']) {
+  for (const name of ['Name', 'Location']) {
     const label = table
       .getByRole('columnheader', { name, exact: true })
       .locator('button > span')
@@ -337,14 +277,12 @@ test('Function: HomeShops table fits a 320px phone', async ({ page }) => {
       )
       .toBeLessThanOrEqual(1);
   }
-  for (const name of ['Country', 'Shop']) {
-    const header = table.locator('th').filter({ hasText: name });
-    await expect(header).toHaveCount(1);
-    await expect(header).toBeHidden();
-  }
+  const header = table.locator('th').filter({ hasText: 'Country' });
+  await expect(header).toHaveCount(1);
+  await expect(header).toBeHidden();
 });
 
-test('Function: HomeShops lists a published shop and hides other providers', async ({ page }) => {
+test('Function: HomeShops lists the published shops with their links', async ({ page }) => {
   await stubPublicMap(page);
   await page.goto('/');
   await expect(page.locator('section#shops')).toBeVisible();
@@ -356,34 +294,36 @@ test('Function: HomeShops lists a published shop and hides other providers', asy
   ).toBeVisible();
   await page.getByRole('button', { name: 'Table' }).click();
   await expect(page.getByRole('columnheader', { name: 'Country' })).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: 'Tech provider' })).toHaveCount(0);
-  await expect(page.getByRole('cell', { name: 'Other desk', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: 'Activity' })).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: 'Shop' })).toHaveCount(0);
   const sample = page.getByRole('link', { name: 'Sample', exact: true });
   await expect(sample).toHaveAttribute('href', `/npub1${'q'.repeat(58)}`);
-  await expect(sample).not.toHaveAttribute('href', /opencryptopay\.io/);
-  await page.getByRole('combobox', { name: 'Activity', exact: true }).click();
-  await page.getByRole('option', { name: 'Monthly', exact: true }).click();
-  await expect(page.getByRole('cell', { name: 'Sample', exact: true })).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'South', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Activity', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Blockchain', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Asset', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Name', exact: true })).toHaveCount(0);
 });
 
-test('Function: HomeShops stops after a filters HTTP error', async ({ page }) => {
-  let placesRequests = 0;
-  await page.route(
-    (url) => isPublicMapApi(url),
-    async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      if (path === '/map/filters') {
-        await route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
-        return;
-      }
-      placesRequests += 1;
-      await route.fulfill({ status: 200, contentType: 'application/json', body: '{"places":[]}' });
-    },
-  );
+test('Function: HomeShops shows the error and Try again when the list is unavailable', async ({
+  page,
+}) => {
+  let requests = 0;
+  await page.route(SHOP_LIST, async (route) => {
+    requests += 1;
+    if (requests === 1) {
+      await fulfillShops(route, { error: 'Messages are unavailable' }, 503);
+      return;
+    }
+    await fulfillShops(route, shopList());
+  });
   await page.goto('/');
   await expect(page.getByText(getCatalog('en')['map.error'])).toBeVisible();
-  expect(placesRequests).toBe(0);
+  await expect(page.getByText(getCatalog('en')['homeShops.empty'])).toHaveCount(0);
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(page.getByText(getCatalog('en')['map.error'])).toHaveCount(0);
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Sample', exact: true })).toBeVisible();
+  expect(requests).toBe(2);
 });
 
 test('Function: HomeShops opens the table when the map script fails', async ({ page }) => {
@@ -395,77 +335,23 @@ test('Function: HomeShops opens the table when the map script fails', async ({ p
   await expect(page.getByText(getCatalog('en')['map.error'])).toBeVisible();
   await expect(page.getByRole('button', { name: 'Table' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('columnheader', { name: 'Country' })).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: 'Tech provider' })).toHaveCount(0);
 });
 
-test('Function: HomeShops rejects an array places body without showing empty', async ({ page }) => {
-  await page.route(
-    (url) => isPublicMapApi(url),
-    async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(path === '/map/filters' ? shopFilters() : []),
-      });
-    },
-  );
+test('Function: HomeShops rejects a body without a shop list without showing empty', async ({
+  page,
+}) => {
+  await page.route(SHOP_LIST, (route) => fulfillShops(route, []));
   await page.goto('/');
   await expect(page.getByText(getCatalog('en')['map.error'])).toBeVisible();
   await expect(page.getByText(getCatalog('en')['homeShops.empty'])).toHaveCount(0);
 });
 
-test('Function: HomeShops hides filters and help when no shops are published', async ({ page }) => {
-  const filters = shopFilters();
-  delete filters['activities'];
-  await page.route(
-    (url) => isPublicMapApi(url),
-    async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(path === '/map/filters' ? filters : { places: [] }),
-      });
-    },
-  );
+test('Function: HomeShops hides the filter when no shops are published', async ({ page }) => {
+  await page.route(SHOP_LIST, (route) => fulfillShops(route, { shops: [] }));
   await page.goto('/');
   await expect(page.getByText(getCatalog('en')['homeShops.empty'])).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Activity', exact: true })).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Country', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: 'Name', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: 'Blockchain', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: 'Asset', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'What the activity words mean' })).toHaveCount(0);
   await expect(page.locator('.shop-legend')).toHaveCount(0);
-});
-
-test('Function: HomeShops shows activity from the shops when filters omit it', async ({ page }) => {
-  await page.route(
-    (url) => isPublicMapApi(url),
-    async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      const filters = shopFilters();
-      delete filters['activities'];
-      const body = path === '/map/filters' ? filters : shopPlaces();
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(body),
-      });
-    },
-  );
-  await page.goto('/');
-  await page.getByRole('combobox', { name: 'Activity', exact: true }).click();
-  await expect(page.getByRole('option', { name: 'Daily', exact: true })).toBeVisible();
-  await expect(page.getByRole('option', { name: 'Idle', exact: true })).toHaveCount(0);
-});
-
-test('Function: FilterMenu opens the blockchain list', async ({ page }) => {
-  await stubPublicMap(page);
-  await page.goto('/');
-  await page.getByRole('combobox', { name: 'Blockchain', exact: true }).click();
-  await expect(page.getByRole('option', { name: 'Bitcoin' })).toBeVisible();
 });
 
 test('Function: FilterMenu shows the chosen value on a 320px phone', async ({ page }) => {
@@ -490,98 +376,50 @@ test('Function: FilterMenu shows the chosen value on a 320px phone', async ({ pa
     .toBeLessThanOrEqual(1);
 });
 
-test('Function: MenuScroll shows the blockchain rows', async ({ page }) => {
+test('Function: MenuScroll shows the country rows', async ({ page }) => {
   await stubPublicMap(page);
   await page.goto('/');
-  await page.getByRole('combobox', { name: 'Blockchain', exact: true }).click();
-  const list = page.getByRole('listbox', { name: 'Blockchain' });
+  await page.getByRole('combobox', { name: 'Country', exact: true }).click();
+  const list = page.getByRole('listbox', { name: 'Country' });
   await expect(list.getByRole('option', { name: 'All', exact: true })).toBeVisible();
-  await expect(list.getByRole('option', { name: 'Bitcoin', exact: true })).toBeVisible();
+  await expect(list.getByRole('option', { name: 'Kenya', exact: true })).toBeVisible();
 });
 
-test('Function: FilterOption selects Bitcoin', async ({ page }) => {
+test('Function: FilterOption selects Kenya', async ({ page }) => {
   await stubPublicMap(page);
   await page.goto('/');
-  const filter = page.getByRole('combobox', { name: 'Blockchain', exact: true });
+  const filter = page.getByRole('combobox', { name: 'Country', exact: true });
   await filter.click();
-  await page.getByRole('option', { name: 'Bitcoin', exact: true }).click();
-  await expect(filter).toContainText('Bitcoin');
-  await expect(page.getByRole('listbox', { name: 'Blockchain' })).toHaveCount(0);
+  await page.getByRole('option', { name: 'Kenya', exact: true }).click();
+  await expect(filter).toContainText('Kenya');
+  await expect(page.getByRole('listbox', { name: 'Country' })).toHaveCount(0);
 });
 
-test('Function: HomeShops shows only filters and options the shops distinguish', async ({
-  page,
-}) => {
+test('Function: HomeShops offers the countries of the shops', async ({ page }) => {
   await stubPublicMap(page);
   await page.goto('/');
-  await expect(page.getByRole('combobox', { name: 'Country', exact: true })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Name', exact: true })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Blockchain', exact: true })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Asset', exact: true })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Activity', exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: 'Country', exact: true }).click();
   await expect(page.getByRole('listbox', { name: 'Country' }).getByRole('option')).toHaveText([
     'All',
     'Kenya',
     'Philippines',
   ]);
-  await page.keyboard.press('Escape');
-  await page.getByRole('combobox', { name: 'Name', exact: true }).click();
-  await expect(page.getByRole('listbox', { name: 'Name' }).getByRole('option')).toHaveText([
-    'All',
-    'SPAR',
-    'Others',
-  ]);
-  await page.keyboard.press('Escape');
-  await page.getByRole('combobox', { name: 'Blockchain', exact: true }).click();
-  await expect(page.getByRole('listbox', { name: 'Blockchain' }).getByRole('option')).toHaveText([
-    'All',
-    'Bitcoin',
-    'Lightning',
-    'Tron',
-  ]);
-  await page.keyboard.press('Escape');
-  await page.getByRole('combobox', { name: 'Asset', exact: true }).click();
-  await expect(page.getByRole('listbox', { name: 'Asset' }).getByRole('option')).toHaveText([
-    'All',
-    'BTC',
-    'USDT',
-  ]);
-  await page.keyboard.press('Escape');
-  await page.getByRole('combobox', { name: 'Activity', exact: true }).click();
-  await expect(page.getByRole('listbox', { name: 'Activity' }).getByRole('option')).toHaveText([
-    'All',
-    'Daily',
-    'Weekly',
-    'Monthly',
-    'None',
-  ]);
-  await page.keyboard.press('Escape');
-  await page.getByRole('combobox', { name: 'Blockchain', exact: true }).click();
-  await page.getByRole('option', { name: 'Bitcoin', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Asset', exact: true }).click();
-  await expect(page.getByRole('listbox', { name: 'Asset' }).getByRole('option')).toHaveText([
-    'All',
-    'BTC',
-  ]);
+  await page.getByRole('option', { name: 'Kenya', exact: true }).click();
+  await page.getByRole('button', { name: 'Table' }).click();
+  await expectFirstCells(page, ['South']);
 });
 
-test('Function: HomeShops hides filters that do not split the shops', async ({ page }) => {
-  await stubIdenticalMap(page);
+test('Function: HomeShops hides the country filter when every shop is in one country', async ({
+  page,
+}) => {
+  await stubSameCountryMap(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Table' }).click();
   await expect(page.getByRole('cell', { name: 'Ann', exact: true })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Country', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: 'Name', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: 'Blockchain', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: 'Asset', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: 'Activity', exact: true })).toHaveCount(0);
   await expect(page.getByRole('columnheader', { name: 'Name' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Location' })).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: 'Activity' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Country' })).toHaveCount(0);
-  await expect(page.getByRole('columnheader', { name: 'Shop' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'What the activity words mean' })).toBeVisible();
 });
 
 test('Function: HomeShops sorts each column in both directions', async ({ page }) => {
@@ -599,14 +437,6 @@ test('Function: HomeShops sorts each column in both directions', async ({ page }
   await expectFirstCells(page, ['South', 'Mid', 'North', 'Sample']);
   await page.getByRole('button', { name: 'Country', exact: true }).click();
   await expectFirstCells(page, ['Mid', 'North', 'Sample', 'South']);
-  await page.getByRole('button', { name: 'Shop', exact: true }).click();
-  await expectFirstCells(page, ['Mid', 'North', 'South', 'Sample']);
-  await page.getByRole('button', { name: 'Shop', exact: true }).click();
-  await expectFirstCells(page, ['Sample', 'Mid', 'North', 'South']);
-  await page.getByRole('button', { name: 'Activity', exact: true }).click();
-  await expectFirstCells(page, ['Sample', 'North', 'Mid', 'South']);
-  await page.getByRole('button', { name: 'Activity', exact: true }).click();
-  await expectFirstCells(page, ['South', 'Mid', 'North', 'Sample']);
   await page.getByRole('button', { name: 'Name', exact: true }).click();
   await expectFirstCells(page, ['Mid', 'North', 'Sample', 'South']);
   await page.getByRole('button', { name: 'Location', exact: true }).click();
@@ -634,7 +464,7 @@ test('Function: HomeShops moves focus to the map when wheel zoom hides the focus
   await stubPublicMap(page);
   await page.goto('/');
   const canvas = page.locator('#shop-places-map .maplibregl-canvas');
-  const pin = page.locator('#shop-places-map button[aria-label="Sample, Daily"]');
+  const pin = page.locator('#shop-places-map button[aria-label="Sample"]');
   await expect(pin).toBeVisible({ timeout: 20_000 });
   await canvas.scrollIntoViewIfNeeded();
   await expect(canvas).toHaveAttribute('tabindex', '0');
@@ -649,30 +479,31 @@ test('Function: HomeShops moves focus to the map when wheel zoom hides the focus
   await expect(canvas).toBeFocused();
 });
 
-test('Function: HomeShops popup shows a photo when present and categories when they differ', async ({
-  page,
-}) => {
+test('Function: HomeShops popup shows the cover photo when the shop has one', async ({ page }) => {
   await stubPublicMap(page);
   await page.goto('/');
   const lone = page.locator('#shop-places-map .shop-place-marker:not(.is-clustered)');
   await expect(lone).toHaveCount(1, { timeout: 20_000 });
-  await page.getByRole('button', { name: 'Sample, Daily' }).click();
-  await expect(page.locator('.shop-popup-photo')).toBeVisible();
+  await page.getByRole('button', { name: 'Sample', exact: true }).click();
+  const photo = page.locator('.shop-popup-photo');
+  await expect(photo).toBeVisible();
+  await expect(photo).toHaveAttribute(
+    'src',
+    '/messages/00000000-0000-4000-8000-000000sample/photo.jpg',
+  );
   await expect
     .poll(() =>
-      page.locator('.shop-popup-photo').evaluate((node) => {
+      photo.evaluate((node) => {
         const image = node as HTMLImageElement;
         return image.complete && image.naturalWidth > 0;
       }),
     )
     .toBe(true);
-  await expect(page.locator('.shop-popup-category')).toHaveText('shopping');
   await page.getByRole('button', { name: 'Close popup' }).click();
   await expect(page.locator('.shop-popup-card')).toHaveCount(0);
   await page.getByRole('button', { name: '3 shops' }).click();
-  await page.getByRole('button', { name: 'North, Weekly' }).click();
+  await page.getByRole('button', { name: 'North', exact: true }).click();
   await expect(page.locator('.shop-popup-photo')).toHaveCount(0);
-  await expect(page.locator('.shop-popup-category')).toHaveText('cafe');
   await expect(page.locator('.shop-popup-name')).toHaveText('North');
 });
 
@@ -681,7 +512,7 @@ test('Function: HomeShops popup name link opens the shop without a document load
 }) => {
   await stubPublicMap(page);
   await page.goto('/');
-  const sample = page.getByRole('button', { name: 'Sample, Daily' });
+  const sample = page.getByRole('button', { name: 'Sample', exact: true });
   await expect(sample).toBeVisible({ timeout: 20_000 });
   await sample.click();
   const link = page.locator('.shop-popup-name');
@@ -691,40 +522,6 @@ test('Function: HomeShops popup name link opens the shop without a document load
   await link.click();
   await expect(page).toHaveURL(new RegExp(`${shopPath}$`));
   expect(await sameDocument(page)).toBe('same');
-});
-
-test('Function: HomeShops hides the category chip when every shop shares it', async ({ page }) => {
-  await stubIdenticalMap(page);
-  await page.goto('/');
-  const ann = page.getByRole('button', { name: 'Ann, Daily' });
-  await expect(ann).toBeVisible({ timeout: 20_000 });
-  await ann.click();
-  await expect(page.locator('.shop-popup-photo')).toBeVisible();
-  await expect(page.locator('.shop-popup-category')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Close popup' }).click();
-  await page.getByRole('button', { name: 'Bea, Daily' }).click();
-  await expect(page.locator('.shop-popup-photo')).toHaveCount(0);
-  await expect(page.locator('.shop-popup-category')).toHaveCount(0);
-});
-
-test('Function: HomeShops anchors the help panel inside the viewport', async ({ page }) => {
-  await stubPublicMap(page);
-  await page.goto('/');
-  const help = page.getByRole('button', { name: 'What the activity words mean' });
-  await help.scrollIntoViewIfNeeded();
-  await help.click();
-  const panel = page.locator('[data-shops-help-panel]');
-  await expect(panel).toBeVisible();
-  await expect
-    .poll(async () => {
-      const box = await panel.boundingBox();
-      const viewport = page.viewportSize();
-      if (box === null || viewport === null) return false;
-      const right = box.x + box.width;
-      const bottom = box.y + box.height;
-      return box.x >= 16 && box.y >= 16 && right <= viewport.width && bottom <= viewport.height;
-    })
-    .toBe(true);
 });
 
 test('Function: HomeShops keeps an open filter list inside a narrow window', async ({ page }) => {
