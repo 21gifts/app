@@ -764,8 +764,9 @@ function isAbortError(error: unknown): boolean {
  *
  * The shops come from the public 21.gifts list (`fetchPublicShops`). Every
  * shop is paid in Bitcoin over Lightning, so there is no blockchain, asset,
- * or activity filter. The country filter and column are shown only when the
- * shops are in more than one country.
+ * or activity filter. The country filter is shown only when the shops are in
+ * two countries or more; the Country column is shown whenever the shops'
+ * country codes differ, including a shop without a code.
  * Popup shop links open client-side on plain primary clicks.
  * Closing a popup with focus inside returns focus to the pin's current cluster or pin.
  * A focused pin or cluster leaving the visible map transfers focus to the map canvas.
