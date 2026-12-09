@@ -689,6 +689,13 @@
 - **Used by:** `fetchPlaces`.
 - **Auth:** Bearer.
 
+## Endpoint: GET /forum/messages/shops/public
+
+- **Purpose:** Same-origin proxy of the public api GET `/messages/shops/public`: the listed 21.gifts shops, newest first, as `{ shops: [{ id, name, description, lat, lng, street, houseNumber, postalCode, city, country, countryCode, shopNpub, photoUrl? }] }`. The api's `Cache-Control: public, max-age=60` is passed on.
+- **Errors:** Upstream 503 `{ error: 'Messages are unavailable' }`, or 502 if the api is unreachable.
+- **Used by:** `fetchPublicShops` (the homepage shop map and table, `HomeShops`).
+- **Auth:** None.
+
 ## Endpoint: GET /maps/key
 
 - **Purpose:** Returns `{ key }` for the browser map, or `{ key: null }` when `GOOGLE_MAPS_API_KEY` is unset or blank. An empty value does not fail container boot. The key is not logged.

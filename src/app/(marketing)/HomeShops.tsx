@@ -1,13 +1,13 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, CircleHelp, X } from 'lucide-react';
+import { ArrowRight, X } from 'lucide-react';
 import Link from 'next/link';
-import { SHOP_NPUB_RE } from '@/lib/api-types';
+import { fetchPublicShops } from '@/lib/api';
+import type { PublicShop } from '@/lib/api-types';
 import { countryDisplayName } from '@/lib/countries';
-import { imageCspSources, placesOrigin } from '@/lib/csp';
 import type { Locale } from '@/lib/locale';
 import { getCatalog } from '@/lib/messages';
 import { translate } from '@/lib/translate';
@@ -15,7 +15,6 @@ import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { FilterMenu, type MenuOption } from './FilterMenu';
-import { MenuScroll } from './MenuScroll';
 
 type HomeShopsCopy = {
   lead: string;
@@ -23,35 +22,15 @@ type HomeShopsCopy = {
   map: string;
   table: string;
   country: string;
-  name: string;
-  blockchain: string;
-  asset: string;
-  activity: string;
   all: string;
-  otherShops: string;
   empty: string;
   error: string;
   retry: string;
   colName: string;
   colLocation: string;
   colCountry: string;
-  colShop: string;
-  colProvider: string;
-  colActivity: string;
   colUrl: string;
   csv: string;
-  helpLabel: string;
-  daily: string;
-  weekly: string;
-  monthly: string;
-  idle: string;
-  none: string;
-  dailyHelp: string;
-  weeklyHelp: string;
-  monthlyHelp: string;
-  idleHelp: string;
-  noneHelp: string;
-  hierarchy: string;
   zoomIn: string;
   zoomOut: string;
   resetBearing: string;
@@ -74,49 +53,17 @@ type ClusterMarker = {
 
 type ShopView = 'map' | 'table';
 
-type SortColumn = 'name' | 'location' | 'country' | 'shop' | 'activity';
+type SortColumn = 'name' | 'location' | 'country';
 
 type SortDir = 'asc' | 'desc';
-
-type Pair = { blockchain: string; asset: string };
-
-type GiftsProvider = {
-  blockchains: string[];
-  assets: string[];
-  pairs: Pair[] | null;
-};
-
-type Filters = {
-  countries: string[];
-  shopNames: string[];
-  activities: string[];
-  techProviders: unknown;
-};
-
-type Ready = { filters: Filters; places: Record<string, unknown>[]; query: string };
-
-type Selection = {
-  country: string;
-  shopName: string;
-  blockchain: string;
-  asset: string;
-  activity: string;
-};
 
 type ShopRow = {
   key: string;
   name: string;
-  href: string | null;
+  href: string;
   location: string;
   country: string;
-  shop: string;
-  provider: string;
-  activity: string;
-  activityToken: string;
-  markerClass: string;
-  markerTitle: string;
-  position: LngLat | null;
-  category: string;
+  position: LngLat;
   coverPhotoUrl: string | null;
 };
 
@@ -205,30 +152,6 @@ type MapSession = {
 
 type PinRecord = { element: HTMLButtonElement; row: ShopRow; position: LngLat };
 
-type HelpBox = { top: number; bottom: number; left: number; width: number; scrolls: boolean };
-
-function helpPanelBox(anchor: DOMRect, panelHeight: number): HelpBox {
-  const margin = 16;
-  const gap = 8;
-  const width = Math.min(320, window.innerWidth - margin * 2);
-  let left = anchor.left;
-  if (left + width > window.innerWidth - margin) left = window.innerWidth - margin - width;
-  if (left < margin) left = margin;
-  const below = anchor.bottom + gap;
-  const above = anchor.top - gap - panelHeight;
-  const fitsBelow = below + panelHeight <= window.innerHeight - margin;
-  let top = fitsBelow ? below : above;
-  if (top < margin) top = margin;
-  const limit = window.innerHeight - margin - panelHeight;
-  if (top > limit) top = Math.max(margin, limit);
-  // The live overlay always sets top, bottom, left, and width. A fitting
-  // bottom is the space under the content. A panel that does not fit uses
-  // the 16px inset. A full-page capture clears that bottom edge itself.
-  const bottom = window.innerHeight - top - panelHeight;
-  if (bottom < margin) return { top, bottom: margin, left, width, scrolls: true };
-  return { top, bottom, left, width, scrolls: false };
-}
-
 declare global {
   interface Window {
     maplibregl?: MapLibreNamespace;
@@ -256,136 +179,7 @@ const BOUNDS_MAX_ZOOM = 12;
 const CLUSTER_ZOOM = 17;
 const CLUSTER_MAX_ZOOM = 17.5;
 const CLUSTER_PX = 44;
-const GIFTS = '21.gifts';
 const FRAME_PADDING: FramePadding = { top: 56, bottom: 72, left: 56, right: 88 };
-const ACTIVITY_ORDER = ['daily', 'within7Days', 'within30Days', 'olderThan30Days', 'none'] as const;
-const EMPTY_SELECTION: Selection = {
-  country: '',
-  shopName: '',
-  blockchain: '',
-  asset: '',
-  activity: '',
-};
-
-const HELP_ROWS: readonly (readonly [keyof HomeShopsCopy, keyof HomeShopsCopy, string])[] = [
-  ['daily', 'dailyHelp', 'shop-place-marker is-daily'],
-  ['weekly', 'weeklyHelp', 'shop-place-marker is-weekly'],
-  ['monthly', 'monthlyHelp', 'shop-place-marker is-monthly'],
-  ['idle', 'idleHelp', 'shop-place-marker is-idle'],
-  ['none', 'noneHelp', 'shop-place-marker is-none'],
-];
-
-function placesEndpoint(hostname: string): string {
-  return `${placesOrigin(hostname)}/map/places`;
-}
-
-function filtersEndpoint(places: string): string {
-  return places.replace(/\/places$/, '/filters');
-}
-
-function placesQuery(input: {
-  country: string;
-  shopName: string;
-  blockchain: string;
-  asset: string;
-}): string {
-  const params = new URLSearchParams();
-  if (input.country !== '') params.set('country', input.country);
-  if (input.shopName === 'SPAR' || input.shopName === 'others') {
-    params.set('shopName', input.shopName);
-  }
-  if (input.blockchain !== '') params.set('blockchain', input.blockchain);
-  if (input.asset !== '') params.set('asset', input.asset);
-  return params.toString();
-}
-
-function withQuery(endpoint: string, query: string): string {
-  if (query === '') return endpoint;
-  return `${endpoint}?${query}`;
-}
-
-function queryCovers(loaded: string, current: string): boolean {
-  const currentParams = new URLSearchParams(current);
-  for (const [key, value] of new URLSearchParams(loaded)) {
-    if (currentParams.get(key) !== value) return false;
-  }
-  return true;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function stringList(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const item of value) {
-    if (typeof item !== 'string') continue;
-    const trimmed = item.trim();
-    if (trimmed === '' || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    result.push(trimmed);
-  }
-  return result;
-}
-
-function readPairs(value: unknown): Pair[] | null {
-  if (!Array.isArray(value)) return null;
-  const pairs: Pair[] = [];
-  for (const item of value) {
-    if (!isRecord(item)) continue;
-    const blockchain = item['blockchain'];
-    const asset = item['asset'];
-    if (typeof blockchain !== 'string' || typeof asset !== 'string') continue;
-    pairs.push({ blockchain, asset });
-  }
-  return pairs;
-}
-
-function readGiftsProvider(value: unknown): GiftsProvider | null {
-  if (!Array.isArray(value)) return null;
-  for (const entry of value) {
-    if (!isRecord(entry)) continue;
-    if (entry['name'] !== GIFTS) continue;
-    return {
-      blockchains: stringList(entry['blockchains']),
-      assets: stringList(entry['assets']),
-      pairs: readPairs(entry['pairs']),
-    };
-  }
-  return null;
-}
-
-function readFilters(value: unknown): Filters | null {
-  if (!isRecord(value)) return null;
-  return {
-    countries: stringList(value['countries']),
-    shopNames: stringList(value['shopNames']),
-    activities: stringList(value['activities']),
-    techProviders: value['techProviders'],
-  };
-}
-
-function readPlaces(value: unknown): Record<string, unknown>[] | null {
-  if (!isRecord(value)) return null;
-  const places = value['places'];
-  if (!Array.isArray(places)) return null;
-  const rows: Record<string, unknown>[] = [];
-  for (const place of places) {
-    if (!isRecord(place)) continue;
-    rows.push(place);
-  }
-  return rows;
-}
-
-function giftsPlaces(places: readonly Record<string, unknown>[]): Record<string, unknown>[] {
-  const rows: Record<string, unknown>[] = [];
-  for (const place of places) {
-    if (place['techProvider'] === GIFTS) rows.push(place);
-  }
-  return rows;
-}
 
 function sortWithLessThan(values: readonly string[]): string[] {
   const sorted: string[] = [];
@@ -404,340 +198,59 @@ function sortWithLessThan(values: readonly string[]): string[] {
   return sorted;
 }
 
-function trimmedString(value: unknown): string {
-  if (typeof value !== 'string') return '';
-  return value.trim();
-}
-
-function countryCode(value: unknown): string {
-  return trimmedString(value);
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function joinPart(left: string, right: string): string {
-  if (left !== '' && right !== '') return `${left} ${right}`;
-  if (left !== '') return left;
-  return right;
+  const first = left.trim();
+  const second = right.trim();
+  if (first !== '' && second !== '') return `${first} ${second}`;
+  if (first !== '') return first;
+  return second;
 }
 
-function locationText(place: Record<string, unknown>): string {
-  const street = joinPart(trimmedString(place['street']), trimmedString(place['houseNumber']));
-  const city = joinPart(trimmedString(place['postalCode']), trimmedString(place['city']));
+function locationText(shop: PublicShop): string {
+  const street = joinPart(shop.street, shop.houseNumber);
+  const city = joinPart(shop.postalCode, shop.city);
   if (street !== '' && city !== '') return `${street}, ${city}`;
   if (street !== '') return street;
   return city;
 }
 
-function countryMatches(country: unknown, selected: string): boolean {
-  if (selected === '') return true;
-  return countryCode(country) === selected;
-}
-
-function isSpar(shopName: unknown): boolean {
-  return trimmedString(shopName) === 'SPAR';
-}
-
-function shopNameMatches(shopName: unknown, selected: string): boolean {
-  if (selected === '') return true;
-  if (selected === 'SPAR') return isSpar(shopName);
-  return !isSpar(shopName);
-}
-
-function activityMatches(activity: string, selected: string): boolean {
-  if (selected === '') return true;
-  if (selected === 'olderThan30Days') return activity === 'olderThan30Days';
-  if (selected === 'none') return activity === 'none';
-  if (selected === 'daily') return activity === 'daily';
-  if (selected === 'within7Days') {
-    return activity === 'daily' || activity === 'within7Days';
-  }
-  if (selected === 'within30Days') {
-    return activity === 'daily' || activity === 'within7Days' || activity === 'within30Days';
-  }
-  return activity === selected;
-}
-
-function activityOptionLabel(token: string, copy: HomeShopsCopy): string {
-  if (token === 'daily') return copy.daily;
-  if (token === 'within7Days') return copy.weekly;
-  if (token === 'within30Days') return copy.monthly;
-  if (token === 'olderThan30Days') return copy.idle;
-  if (token === 'none') return copy.none;
-  return token;
-}
-
-function activitySwatch(token: string): string | null {
-  if (token === 'daily') return 'shop-place-marker is-daily';
-  if (token === 'within7Days') return 'shop-place-marker is-weekly';
-  if (token === 'within30Days') return 'shop-place-marker is-monthly';
-  if (token === 'olderThan30Days') return 'shop-place-marker is-idle';
-  if (token === 'none') return 'shop-place-marker is-none';
-  return null;
-}
-
-function markerClass(activity: string): string {
-  if (activity === 'daily') return 'shop-place-marker is-daily';
-  if (activity === 'within7Days') return 'shop-place-marker is-weekly';
-  if (activity === 'within30Days') return 'shop-place-marker is-monthly';
-  if (activity === 'olderThan30Days') return 'shop-place-marker is-idle';
-  return 'shop-place-marker is-none';
-}
-
-function markerTitle(activity: string, copy: HomeShopsCopy): string {
-  if (activity === 'daily') return copy.daily;
-  if (activity === 'within7Days') return copy.weekly;
-  if (activity === 'within30Days') return copy.monthly;
-  if (activity === 'olderThan30Days') return copy.idle;
-  if (activity === 'none') return copy.none;
-  return activity;
-}
-
-function clusterTone(token: string): string {
-  if (token === 'daily') return 'is-daily';
-  if (token === 'within7Days') return 'is-weekly';
-  if (token === 'within30Days') return 'is-monthly';
-  if (token === 'olderThan30Days') return 'is-idle';
-  return 'is-none';
-}
-
-function activityRank(token: string): number {
-  let index = 0;
-  for (const known of ACTIVITY_ORDER) {
-    if (known === token) return index;
-    index += 1;
-  }
-  return ACTIVITY_ORDER.length;
-}
-
-function markerAriaLabel(name: string, title: string): string {
-  if (name !== '' && title !== '') return `${name}, ${title}`;
-  if (name !== '') return name;
-  return title;
+function countryCode(shop: PublicShop): string {
+  return shop.countryCode ?? '';
 }
 
 /**
- * Returns a photo URL whose HTTPS origin matches an exact or wildcard image CSP source.
+ * Same-origin cover photo of a shop: the app's public photo proxy of the
+ * shop note, so the page needs no image source beyond its own origin.
  *
- * @param place - Place returned by the public map API.
- * @returns The allowed URL, or null when absent or disallowed.
+ * @param shop - Shop from the public list.
+ * @returns `/messages/<id>/photo` when the shop has a photo, otherwise null.
  */
-function coverPhotoUrl(place: Record<string, unknown>): string | null {
-  const coverPhoto = place['coverPhoto'];
-  if (!isRecord(coverPhoto)) return null;
-  const url = coverPhoto['url'];
-  if (typeof url !== 'string') return null;
-  try {
-    const photo = new URL(url);
-    if (photo.protocol !== 'https:') return null;
-    const allowed = imageCspSources(window.location.hostname).some((source) => {
-      if (!source.startsWith('https://')) return false;
-      if (source.startsWith('https://*.')) {
-        return photo.origin.endsWith(source.slice('https://*'.length));
-      }
-      return photo.origin === source;
-    });
-    return allowed ? url : null;
-  } catch {
-    return null;
-  }
-}
-
-function entryMatches(entry: unknown, blockchain: string, asset: string): boolean {
-  if (!isRecord(entry)) return false;
-  if (blockchain !== '' && entry['blockchain'] !== blockchain) return false;
-  if (asset !== '' && entry['asset'] !== asset) return false;
-  return true;
-}
-
-function chainMatches(
-  place: Record<string, unknown>,
-  provider: GiftsProvider | null,
-  blockchain: string,
-  asset: string,
-): boolean {
-  const supports = place['supports'];
-  if (Array.isArray(supports) && supports.length > 0) {
-    for (const entry of supports) {
-      if (entryMatches(entry, blockchain, asset)) return true;
-    }
-    return false;
-  }
-  if (supports !== undefined && supports !== null && !Array.isArray(supports)) return false;
-  if (provider === null || provider.pairs === null) return false;
-  for (const pair of provider.pairs) {
-    if (entryMatches(pair, blockchain, asset)) return true;
-  }
-  return false;
-}
-
-function entriesFor(
-  place: Record<string, unknown>,
-  provider: GiftsProvider | null,
-): readonly unknown[] | null {
-  const supports = place['supports'];
-  if (Array.isArray(supports) && supports.length > 0) return supports;
-  if (supports !== undefined && supports !== null && !Array.isArray(supports)) return null;
-  if (provider === null || provider.pairs === null) return null;
-  return provider.pairs;
-}
-
-function fieldValues(
-  place: Record<string, unknown>,
-  provider: GiftsProvider | null,
-  field: 'blockchain' | 'asset',
-  blockchain: string,
-): string[] {
-  const entries = entriesFor(place, provider);
-  if (entries === null) return [];
-  const seen = new Set<string>();
-  const values: string[] = [];
-  for (const entry of entries) {
-    if (!isRecord(entry)) continue;
-    if (field === 'asset' && blockchain !== '' && entry['blockchain'] !== blockchain) continue;
-    const raw = entry[field];
-    if (typeof raw !== 'string' || raw === '' || seen.has(raw)) continue;
-    seen.add(raw);
-    values.push(raw);
-  }
-  return values;
+function coverPhotoUrl(shop: PublicShop): string | null {
+  if (shop.photoUrl === undefined) return null;
+  return `/messages/${encodeURIComponent(shop.id)}/photo`;
 }
 
 function uniqueValues(values: readonly string[]): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const value of values) {
-    if (seen.has(value)) continue;
-    seen.add(value);
-    result.push(value);
-  }
-  return sortWithLessThan(result);
+  return sortWithLessThan([...new Set(values)]);
 }
 
-function countWhere(
-  places: readonly Record<string, unknown>[],
-  matches: (place: Record<string, unknown>) => boolean,
-): number {
-  let count = 0;
-  for (const place of places) {
-    if (matches(place)) count += 1;
-  }
-  return count;
-}
-
-function splittingValues(
-  places: readonly Record<string, unknown>[],
-  values: readonly string[],
-  matches: (place: Record<string, unknown>, value: string) => boolean,
-): string[] {
-  const total = places.length;
-  if (total === 0) return [];
-  const shown: string[] = [];
-  let split = false;
-  for (const value of values) {
-    const count = countWhere(places, (place) => matches(place, value));
-    if (count > 0) shown.push(value);
-    if (count > 0 && count < total) split = true;
-  }
-  if (!split) return [];
-  return shown;
-}
-
-function countryValues(places: readonly Record<string, unknown>[], locale: string): string[] {
-  const codes = uniqueValues(
-    places.map((place) => countryCode(place['country'])).filter((code) => code !== ''),
-  );
-  const shown = splittingValues(
-    places,
-    codes,
-    (place, code) => countryCode(place['country']) === code,
-  );
+function countryValues(shops: readonly PublicShop[], locale: string): string[] {
+  const codes = uniqueValues(shops.map(countryCode).filter((code) => code !== ''));
+  const counts = codes.map((code) => shops.filter((shop) => countryCode(shop) === code).length);
+  // The filter is only offered when it splits the list.
+  if (!counts.some((count) => count < shops.length)) return [];
   const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
-  shown.sort((left, right) =>
+  return [...codes].sort((left, right) =>
     collator.compare(countryDisplayName(left, locale), countryDisplayName(right, locale)),
-  );
-  return shown;
-}
-
-function nameValues(places: readonly Record<string, unknown>[]): string[] {
-  const values: string[] = [];
-  if (countWhere(places, (place) => isSpar(place['shopName'])) > 0) values.push('SPAR');
-  if (countWhere(places, (place) => !isSpar(place['shopName'])) > 0) values.push('others');
-  return splittingValues(places, values, (place, value) => {
-    if (value === 'SPAR') return isSpar(place['shopName']);
-    return !isSpar(place['shopName']);
-  });
-}
-
-function activityValues(places: readonly Record<string, unknown>[]): string[] {
-  const present = new Set<string>();
-  for (const place of places) {
-    const activity = place['activity'];
-    if (typeof activity !== 'string') continue;
-    const token = activity.trim();
-    if (token !== '') present.add(token);
-  }
-  const ordered: string[] = [];
-  for (const token of ACTIVITY_ORDER) {
-    if (present.has(token)) ordered.push(token);
-  }
-  const unknown: string[] = [];
-  for (const token of present) {
-    if (activityRank(token) === ACTIVITY_ORDER.length) unknown.push(token);
-  }
-  return splittingValues(places, ordered.concat(sortWithLessThan(unknown)), (place, token) => {
-    const activity = typeof place['activity'] === 'string' ? place['activity'] : '';
-    return activityMatches(activity, token);
-  });
-}
-
-function blockchainValues(
-  places: readonly Record<string, unknown>[],
-  provider: GiftsProvider | null,
-): string[] {
-  const values = uniqueValues(
-    places.flatMap((place) => fieldValues(place, provider, 'blockchain', '')),
-  );
-  return splittingValues(places, values, (place, value) =>
-    chainMatches(place, provider, value, ''),
-  );
-}
-
-function assetValues(
-  places: readonly Record<string, unknown>[],
-  provider: GiftsProvider | null,
-  blockchain: string,
-): string[] {
-  const values = uniqueValues(
-    places.flatMap((place) => fieldValues(place, provider, 'asset', blockchain)),
-  );
-  return splittingValues(places, values, (place, value) =>
-    chainMatches(place, provider, blockchain, value),
   );
 }
 
 function keptValue(selected: string, options: readonly string[]): string {
-  if (selected === '') return '';
-  for (const option of options) {
-    if (option === selected) return selected;
-  }
-  return '';
-}
-
-function textChoices(tokens: readonly string[], allLabel: string): MenuOption[] {
-  const options: MenuOption[] = [{ value: '', label: allLabel, swatch: null }];
-  for (const token of tokens) options.push({ value: token, label: token, swatch: null });
-  return options;
-}
-
-function nameChoices(tokens: readonly string[], copy: HomeShopsCopy): MenuOption[] {
-  const options: MenuOption[] = [{ value: '', label: copy.all, swatch: null }];
-  for (const token of tokens) {
-    options.push({
-      value: token,
-      label: token === 'others' ? copy.otherShops : token,
-      swatch: null,
-    });
-  }
-  return options;
+  return options.includes(selected) ? selected : '';
 }
 
 function countryChoices(codes: readonly string[], allLabel: string, locale: string): MenuOption[] {
@@ -748,76 +261,18 @@ function countryChoices(codes: readonly string[], allLabel: string, locale: stri
   return options;
 }
 
-function activityChoices(tokens: readonly string[], copy: HomeShopsCopy): MenuOption[] {
-  const options: MenuOption[] = [{ value: '', label: copy.all, swatch: null }];
-  for (const token of tokens) {
-    options.push({
-      value: token,
-      label: activityOptionLabel(token, copy),
-      swatch: activitySwatch(token),
-    });
-  }
-  return options;
-}
-
-function readCoordinate(value: unknown, min: number, max: number): number | null {
-  if (typeof value !== 'number') return null;
-  if (!Number.isFinite(value)) return null;
-  if (value < min || value > max) return null;
-  return value;
-}
-
-function readPosition(place: Record<string, unknown>): LngLat | null {
-  const lat = readCoordinate(place['lat'], -90, 90);
-  const lon = readCoordinate(place['lon'], -180, 180);
-  if (lat === null || lon === null) return null;
-  return [lon, lat];
-}
-
-function hrefFor(id: unknown): string | null {
-  if (typeof id !== 'string') return null;
-  if (!SHOP_NPUB_RE.test(id)) return null;
-  return `/${id}`;
-}
-
-function rowKey(id: unknown, index: number): string {
-  if (typeof id === 'string') return `${id}#${index}`;
-  return `row-${index}`;
-}
-
-function buildRows(
-  places: readonly Record<string, unknown>[],
-  provider: GiftsProvider | null,
-  selection: Selection,
-  copy: HomeShopsCopy,
-): ShopRow[] {
+function buildRows(shops: readonly PublicShop[], country: string): ShopRow[] {
   const rows: ShopRow[] = [];
-  for (const place of places) {
-    const techProvider = place['techProvider'];
-    if (techProvider !== GIFTS) continue;
-    if (!countryMatches(place['country'], selection.country)) continue;
-    if (!shopNameMatches(place['shopName'], selection.shopName)) continue;
-    const activity = typeof place['activity'] === 'string' ? place['activity'] : '';
-    if (!activityMatches(activity, selection.activity)) continue;
-    if (selection.blockchain !== '' || selection.asset !== '') {
-      if (!chainMatches(place, provider, selection.blockchain, selection.asset)) continue;
-    }
-    const id = place['id'];
+  for (const shop of shops) {
+    if (country !== '' && countryCode(shop) !== country) continue;
     rows.push({
-      key: rowKey(id, rows.length),
-      name: trimmedString(place['name']),
-      href: hrefFor(id),
-      location: locationText(place),
-      country: countryCode(place['country']),
-      shop: trimmedString(place['shopName']),
-      provider: techProvider,
-      activity: activityOptionLabel(activity, copy),
-      activityToken: activity,
-      markerClass: markerClass(activity),
-      markerTitle: markerTitle(activity, copy),
-      position: readPosition(place),
-      category: trimmedString(place['category']),
-      coverPhotoUrl: coverPhotoUrl(place),
+      key: `${shop.id}#${rows.length}`,
+      name: shop.name.trim(),
+      href: `/${shop.shopNpub}`,
+      location: locationText(shop),
+      country: countryCode(shop),
+      position: [shop.lng, shop.lat],
+      coverPhotoUrl: coverPhotoUrl(shop),
     });
   }
   return rows;
@@ -827,18 +282,13 @@ function differs(rows: readonly ShopRow[], read: (row: ShopRow) => string): bool
   const first = rows[0];
   if (first === undefined) return false;
   const value = read(first);
-  for (const row of rows) {
-    if (read(row) !== value) return true;
-  }
-  return false;
+  return rows.some((row) => read(row) !== value);
 }
 
 function sortText(row: ShopRow, column: SortColumn, locale: string): string {
   if (column === 'name') return row.name;
   if (column === 'location') return row.location;
-  if (column === 'country') return countryDisplayName(row.country, locale);
-  if (column === 'shop') return row.shop;
-  return row.activity;
+  return countryDisplayName(row.country, locale);
 }
 
 function sortShopRows(
@@ -850,17 +300,10 @@ function sortShopRows(
   const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
   const sorted = [...rows];
   sorted.sort((left, right) => {
-    let primary: number;
-    if (column === 'activity') {
-      const leftRank = activityRank(left.activityToken);
-      const rightRank = activityRank(right.activityToken);
-      primary =
-        leftRank === ACTIVITY_ORDER.length && rightRank === ACTIVITY_ORDER.length
-          ? collator.compare(left.activity, right.activity)
-          : leftRank - rightRank;
-    } else {
-      primary = collator.compare(sortText(left, column, locale), sortText(right, column, locale));
-    }
+    const primary = collator.compare(
+      sortText(left, column, locale),
+      sortText(right, column, locale),
+    );
     if (primary !== 0) return dir === 'desc' ? -primary : primary;
     return collator.compare(left.name, right.name);
   });
@@ -952,12 +395,7 @@ function frameMap(
 
 function markerPositions(rows: readonly ShopRow[], failed: boolean): LngLat[] {
   if (failed) return [];
-  const positions: LngLat[] = [];
-  for (const row of rows) {
-    if (row.position === null) continue;
-    positions.push(row.position);
-  }
-  return positions;
+  return rows.map((row) => row.position);
 }
 
 type PopupPortal = {
@@ -971,14 +409,14 @@ type PopupPortal = {
 /**
  * Builds the popup DOM and returns hosts for the page's React portals.
  *
- * @param row - Shop details and the optional in-app path.
- * @param showCategory - Whether categories differ across the displayed shops.
+ * @param row - Shop details: name, in-app path, and the optional cover photo.
  * @returns The popup content and its portal hosts.
  */
-function popupContent(
-  row: ShopRow,
-  showCategory: boolean,
-): { content: HTMLElement; host: HTMLElement; title: HTMLElement } {
+function popupContent(row: ShopRow): {
+  content: HTMLElement;
+  host: HTMLElement;
+  title: HTMLElement;
+} {
   const content = document.createElement('div');
   content.className = 'shop-popup-card';
   const host = document.createElement('div');
@@ -994,32 +432,7 @@ function popupContent(
   }
   const title = document.createElement('div');
   title.className = 'shop-popup-title';
-  if (row.href === null) {
-    const name = document.createElement('strong');
-    name.className = 'shop-popup-name';
-    name.textContent = row.name;
-    title.appendChild(name);
-  }
   content.appendChild(title);
-  const chips = document.createElement('div');
-  chips.className = 'shop-popup-chips';
-  if (row.markerTitle !== '') {
-    const activity = document.createElement('span');
-    activity.className = 'shop-popup-chip';
-    const dot = document.createElement('span');
-    dot.className = row.markerClass;
-    dot.setAttribute('aria-hidden', 'true');
-    activity.appendChild(dot);
-    activity.appendChild(document.createTextNode(row.markerTitle));
-    chips.appendChild(activity);
-  }
-  if (showCategory && row.category !== '') {
-    const category = document.createElement('span');
-    category.className = 'shop-popup-chip shop-popup-category';
-    category.textContent = row.category;
-    chips.appendChild(category);
-  }
-  if (chips.childNodes.length > 0) content.appendChild(chips);
   return { content, host, title };
 }
 
@@ -1138,7 +551,6 @@ function fitPopup(map: MapHandle, duration = 250): void {
   if (popupBox.left < mapBox.left + pad) dx = popupBox.left - (mapBox.left + pad);
   else if (popupBox.right > mapBox.right - pad) dx = popupBox.right - (mapBox.right - pad);
   const obstacles = [
-    container.parentElement?.querySelector('.shop-legend'),
     container.querySelector('.maplibregl-ctrl-attrib'),
     container.querySelector('.maplibregl-ctrl-top-right'),
   ].filter((node): node is Element => node instanceof HTMLElement);
@@ -1316,19 +728,6 @@ function clusterGroups(
   return [...groups.values()];
 }
 
-function bestToken(group: readonly PinRecord[]): string {
-  let best: number = ACTIVITY_ORDER.length;
-  let token = 'none';
-  for (const pin of group) {
-    const rank = activityRank(pin.row.activityToken);
-    if (rank < best) {
-      best = rank;
-      token = pin.row.activityToken;
-    }
-  }
-  return token;
-}
-
 function clusterPosition(map: MapHandle, group: readonly PinRecord[]): LngLat {
   const average = groupCentroid(group);
   if (typeof map.unproject === 'function') {
@@ -1360,23 +759,17 @@ function isAbortError(error: unknown): boolean {
   return isRecord(error) && error['name'] === 'AbortError';
 }
 
-function cellText(row: ShopRow, column: SortColumn, locale: string): string {
-  if (column === 'country') return countryDisplayName(row.country, locale);
-  return sortText(row, column, locale);
-}
-
 /**
- * Renders the homepage shop directory: filters, map, and table.
+ * Renders the homepage shop directory: country filter, map, and table.
  *
- * Filters, columns, and the popup category come from the loaded 21.gifts rows.
- * A control is shown only when its values actually differ.
+ * The shops come from the public 21.gifts list (`fetchPublicShops`). Every
+ * shop is paid in Bitcoin over Lightning, so there is no blockchain, asset,
+ * or activity filter. The country filter and column are shown only when the
+ * shops are in more than one country.
  * Popup shop links open client-side on plain primary clicks.
  * Closing a popup with focus inside returns focus to the pin's current cluster or pin.
  * A focused pin or cluster leaving the visible map transfers focus to the map canvas.
- * Below sm, the table puts shop and country below the name instead of in columns.
- * Help measures its inner content plus padding and borders while keeping its pin.
- * If an empty response removes help, focus on its button or inside its panel
- * moves without scrolling to the selected Map/Table button.
+ * Below sm, the table puts the country below the name instead of in a column.
  *
  * @param props - Localized copy and the page locale.
  * @returns The shop section.
@@ -1384,28 +777,14 @@ function cellText(row: ShopRow, column: SortColumn, locale: string): string {
 export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Locale }): ReactElement {
   const [popupPortals, setPopupPortals] = useState<PopupPortal[]>([]);
   const [country, setCountry] = useState('');
-  const [shopName, setShopName] = useState('');
-  const [blockchain, setBlockchain] = useState('');
-  const [asset, setAsset] = useState('');
-  const [activity, setActivity] = useState('');
   const [view, setView] = useState<ShopView>('map');
   const [attempt, setAttempt] = useState(0);
-  const [filters, setFilters] = useState<Filters | null>(null);
-  const [ready, setReady] = useState<Ready | null>(null);
-  const [census, setCensus] = useState<Record<string, unknown>[] | null>(null);
+  const [shops, setShops] = useState<PublicShop[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [scriptFailed, setScriptFailed] = useState(false);
   const [sortColumn, setSortColumn] = useState<SortColumn>('name');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
-  const [helpOpen, setHelpOpen] = useState(false);
-  const [helpBox, setHelpBox] = useState<HelpBox | null>(null);
   const headingId = useId();
-  const helpPanelId = useId();
-  const viewControlRef = useRef<HTMLDivElement>(null);
-  const helpRef = useRef<HTMLSpanElement>(null);
-  const helpPanelRef = useRef<HTMLDivElement>(null);
-  const helpContentRef = useRef<HTMLDivElement>(null);
-  const restoreHelpFocusRef = useRef(false);
   const sessionRef = useRef<MapSession | null>(null);
   const markersRef = useRef<MarkerHandle[]>([]);
   const clusterMarkersRef = useRef(new Map<string, ClusterMarker>());
@@ -1418,7 +797,6 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
   const sizeObserverRef = useRef<ResizeObserver | null>(null);
   const awaitingRef = useRef(false);
   const rowsRef = useRef<ShopRow[]>([]);
-  const showCategoryRef = useRef(false);
   const failedRef = useRef(false);
   const viewRef = useRef<ShopView>('map');
   const startedOnMap = useRef(true);
@@ -1426,50 +804,20 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
   localeRef.current = locale;
   const closeLabelRef = useRef(copy.closePopup);
   closeLabelRef.current = copy.closePopup;
-  const provider = filters === null ? null : readGiftsProvider(filters.techProviders);
-  const source = census ?? [];
-  const countries = census === null ? [] : countryValues(source, locale);
-  const shopNames = census === null ? [] : nameValues(source);
-  const blockchains = census === null ? [] : blockchainValues(source, provider);
+  const loaded = shops !== null;
+  const countries = shops === null ? [] : countryValues(shops, locale);
   const countryActive = keptValue(country, countries);
-  const shopNameActive = keptValue(shopName, shopNames);
-  const blockchainActive = keptValue(blockchain, blockchains);
-  const assets = census === null ? [] : assetValues(source, provider, blockchainActive);
-  const activities = census === null ? [] : activityValues(source);
-  const assetActive = keptValue(asset, assets);
-  const activityActive = keptValue(activity, activities);
-  const selection: Selection = {
-    country: countryActive,
-    shopName: shopNameActive,
-    blockchain: blockchainActive,
-    asset: assetActive,
-    activity: activityActive,
-  };
-  const query = placesQuery({
-    country: countryActive,
-    shopName: shopNameActive,
-    blockchain: blockchainActive,
-    asset: assetActive,
-  });
-  const covered = ready !== null && queryCovers(ready.query, query);
-  const built = ready !== null && covered ? buildRows(ready.places, provider, selection, copy) : [];
+  const built = shops === null ? [] : buildRows(shops, countryActive);
   const rows = sortShopRows(built, sortColumn, sortDir, locale);
-  const censusRows = census === null ? [] : buildRows(census, provider, EMPTY_SELECTION, copy);
-  const showCountry = differs(censusRows, (row) => row.country);
-  const showShop = differs(censusRows, (row) => row.shop);
-  const showCategory = differs(censusRows, (row) => row.category);
-  const showHelp = census === null || census.length > 0;
-  // Keep open help mounted until the layout effect transfers its focus.
-  const helpVisible = helpOpen && helpBox !== null;
-  const showLegend = view === 'map' && census !== null && census.length > 0;
+  const allRows = shops === null ? [] : buildRows(shops, '');
+  const showCountry = differs(allRows, (row) => row.country);
   rowsRef.current = rows;
-  showCategoryRef.current = showCategory;
   failedRef.current = loadFailed || scriptFailed;
   viewRef.current = view;
-  awaitingRef.current = !covered;
+  awaitingRef.current = !loaded;
   const showError = loadFailed || scriptFailed;
-  const showEmpty = !showError && covered && rows.length === 0;
-  const rowsKey = `${loadFailed ? 1 : 0}${scriptFailed ? 1 : 0}${covered ? 1 : 0}:${JSON.stringify(built)}`;
+  const showEmpty = !showError && loaded && rows.length === 0;
+  const rowsKey = `${loadFailed ? 1 : 0}${scriptFailed ? 1 : 0}${loaded ? 1 : 0}:${JSON.stringify(built)}`;
 
   const clearClusters = useCallback((): void => {
     for (const cluster of clusterMarkersRef.current.values()) cluster.marker.remove();
@@ -1574,7 +922,9 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
           cluster.group = group;
           cluster.targetPin = targetPin;
           const { button, shell, marker } = cluster;
-          button.className = `shop-cluster ${clusterTone(bestToken(group))}`;
+          button.className = 'shop-cluster';
+          // The indexes of the member pins name the cluster; markers are reused by it.
+          button.dataset['cluster'] = key;
           button.textContent = String(group.length);
           button.setAttribute(
             'aria-label',
@@ -1658,12 +1008,10 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
     const positions = markerPositions(rowsRef.current, failedRef.current);
     if (!failedRef.current) {
       for (const row of rowsRef.current) {
-        if (row.position === null) continue;
         const element = document.createElement('button');
         element.type = 'button';
-        element.className = row.markerClass;
-        element.title = row.markerTitle;
-        element.setAttribute('aria-label', markerAriaLabel(row.name, row.markerTitle));
+        element.className = 'shop-place-marker';
+        element.setAttribute('aria-label', row.name);
         const popup = new session.lib.Popup({
           offset: 16,
           closeButton: false,
@@ -1678,7 +1026,7 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
             (pinClustersRef.current.get(element) ?? element).focus();
           }
         };
-        const { content, host, title } = popupContent(row, showCategoryRef.current);
+        const { content, host, title } = popupContent(row);
         portals.push({
           host,
           title,
@@ -1726,98 +1074,29 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
   }, [clearClusters, scheduleClusters]);
 
   useEffect(() => {
-    if (census === null) return;
-    if (blockchain !== '' && blockchainActive === '') setBlockchain('');
-  }, [census, blockchain, blockchainActive]);
-
-  useEffect(() => {
-    if (census === null) return;
-    if (asset !== '' && assetActive === '') setAsset('');
-  }, [census, asset, assetActive]);
-
-  useEffect(() => {
-    if (census === null) return;
-    if (activity !== '' && activityActive === '') setActivity('');
-  }, [census, activity, activityActive]);
-
-  useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    const hostname = window.location.hostname;
-    const places = placesEndpoint(hostname);
-    const filtersUrl = filtersEndpoint(places);
 
-    async function loadFilters(): Promise<void> {
+    async function loadShops(): Promise<void> {
       try {
         setLoadFailed(false);
-        const filtersResponse = await fetch(filtersUrl, {
-          credentials: 'omit',
-          signal: controller.signal,
-        });
-        if (!filtersResponse.ok) throw new Error('load failed');
-        const filtersJson: unknown = await filtersResponse.json();
-        const nextFilters = readFilters(filtersJson);
-        if (nextFilters === null) throw new Error('load failed');
+        const next = await fetchPublicShops(controller.signal);
         if (!active) return;
-        setFilters(nextFilters);
-        setLoadFailed(false);
-      } catch (error: unknown) {
+        setShops(next);
+      } catch {
+        // Only this effect's cleanup aborts the request, and it sets active false first.
         if (!active) return;
-        if (isAbortError(error)) return;
-        setFilters(null);
-        setReady(null);
+        setShops(null);
         setLoadFailed(true);
       }
     }
 
-    void loadFilters();
+    void loadShops();
     return () => {
       active = false;
       controller.abort();
     };
   }, [attempt]);
-
-  useEffect(() => {
-    if (filters === null) return undefined;
-    const loadedFilters = filters;
-    const requestedQuery = query;
-    const controller = new AbortController();
-    let active = true;
-    const placesUrl = withQuery(placesEndpoint(window.location.hostname), requestedQuery);
-
-    async function loadPlaces(): Promise<void> {
-      try {
-        setLoadFailed(false);
-        const response = await fetch(placesUrl, { credentials: 'omit', signal: controller.signal });
-        if (!response.ok) throw new Error('load failed');
-        const body: unknown = await response.json();
-        const nextPlaces = readPlaces(body);
-        if (nextPlaces === null) throw new Error('load failed');
-        if (!active) return;
-        setReady({ filters: loadedFilters, places: nextPlaces, query: requestedQuery });
-        if (requestedQuery === '') {
-          const nextCensus = giftsPlaces(nextPlaces);
-          restoreHelpFocusRef.current =
-            nextCensus.length === 0 &&
-            (helpRef.current?.contains(document.activeElement) === true ||
-              helpPanelRef.current?.contains(document.activeElement) === true);
-          setCensus(nextCensus);
-        }
-        setLoadFailed(false);
-      } catch (error: unknown) {
-        if (!active || isAbortError(error)) return;
-        setReady(null);
-        setLoadFailed(true);
-        if (requestedQuery === '') setCensus(null);
-      }
-    }
-
-    void loadPlaces();
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [filters, query]);
 
   useEffect(() => {
     paintMarkers();
@@ -2036,121 +1315,20 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
     scheduleClusters,
   ]);
 
-  useLayoutEffect(() => {
-    if (!helpOpen) return undefined;
-    function place(): void {
-      const node = helpRef.current;
-      /* v8 ignore next -- trigger removal closes help and cleans up listeners before paint */
-      if (node === null) return;
-      const panel = helpPanelRef.current;
-      const content = helpContentRef.current;
-      // Read the natural content height even when the pinned panel scrolls.
-      let panelHeight = 0;
-      if (panel !== null && content !== null) {
-        const style = getComputedStyle(panel);
-        const chrome = [
-          style.paddingTop,
-          style.paddingBottom,
-          style.borderTopWidth,
-          style.borderBottomWidth,
-        ].reduce((height, value) => height + (Number.parseFloat(value) || 0), 0);
-        panelHeight = content.scrollHeight + chrome;
-      }
-      const next = helpPanelBox(node.getBoundingClientRect(), panelHeight);
-      setHelpBox((current) => {
-        if (
-          current !== null &&
-          current.top === next.top &&
-          current.bottom === next.bottom &&
-          current.left === next.left &&
-          current.width === next.width &&
-          current.scrolls === next.scrolls
-        ) {
-          return current;
-        }
-        return next;
-      });
-    }
-    place();
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-    };
-  }, [helpOpen, helpBox]);
-
-  useLayoutEffect(() => {
-    if (showHelp) return;
-    if (restoreHelpFocusRef.current || helpPanelRef.current?.contains(document.activeElement)) {
-      viewControlRef.current
-        ?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
-        ?.focus({ preventScroll: true });
-    }
-    restoreHelpFocusRef.current = false;
-    setHelpOpen(false);
-  }, [showHelp, helpOpen]);
-
-  useLayoutEffect(() => {
-    helpPanelRef.current?.focus({ preventScroll: true });
-  }, [helpVisible]);
-
-  const closeHelp = useCallback((): void => {
-    if (helpPanelRef.current?.contains(document.activeElement)) {
-      helpRef.current?.querySelector('button')?.focus({ preventScroll: true });
-    }
-    setHelpOpen(false);
-  }, []);
-
-  useEffect(() => {
-    if (!helpOpen) return undefined;
-    function onPointerDown(event: MouseEvent): void {
-      const target = event.target;
-      if (!(target instanceof Element)) {
-        closeHelp();
-        return;
-      }
-      if (helpRef.current !== null && helpRef.current.contains(target)) return;
-      if (target.closest('[data-shops-help-panel]') !== null) return;
-      closeHelp();
-    }
-    function onKeyDown(event: KeyboardEvent): void {
-      if (event.key !== 'Escape') return;
-      closeHelp();
-    }
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [closeHelp, helpOpen]);
-
-  function retryFilters(): void {
+  function retryLoad(): void {
     setAttempt((current) => current + 1);
   }
 
   function downloadCsv(): void {
     if (rows.length === 0) return;
-    const header = [
-      copy.colName,
-      copy.colLocation,
-      copy.colCountry,
-      copy.colShop,
-      copy.colProvider,
-      copy.colActivity,
-      copy.colUrl,
-    ];
+    const header = [copy.colName, copy.colLocation, copy.colCountry, copy.colUrl];
     const lines = [
       header,
       ...rows.map((row) => [
         row.name,
         row.location,
         countryDisplayName(row.country, locale),
-        row.shop,
-        row.provider,
-        row.activity,
-        row.href === null ? '' : `${window.location.origin}${row.href}`,
+        `${window.location.origin}${row.href}`,
       ]),
     ];
     const csv = `\uFEFF${lines.map((line) => line.map(csvField).join(',')).join('\r\n')}`;
@@ -2178,8 +1356,6 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
     { key: 'location', label: copy.colLocation },
   ];
   if (showCountry) tableColumns.push({ key: 'country', label: copy.colCountry });
-  if (showShop) tableColumns.push({ key: 'shop', label: copy.colShop });
-  tableColumns.push({ key: 'activity', label: copy.colActivity });
 
   return (
     <section
@@ -2204,15 +1380,13 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
             </IconButton>,
             host,
           )}
-          {row.href === null
-            ? null
-            : createPortal(
-                <Link href={row.href} className="shop-popup-name">
-                  {row.name}
-                  <ArrowRight aria-hidden="true" className="shop-popup-arrow" />
-                </Link>,
-                title,
-              )}
+          {createPortal(
+            <Link href={row.href} className="shop-popup-name">
+              {row.name}
+              <ArrowRight aria-hidden="true" className="shop-popup-arrow" />
+            </Link>,
+            title,
+          )}
         </Fragment>
       ))}
       <div className="mx-auto max-w-[1100px]">
@@ -2235,54 +1409,7 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
                 />
               </div>
             ) : null}
-            {shopNames.length > 0 ? (
-              <div className="order-2 min-w-0 sm:order-none">
-                <FilterMenu
-                  label={copy.name}
-                  value={shopNameActive}
-                  allLabel={copy.all}
-                  options={nameChoices(shopNames, copy)}
-                  onChange={setShopName}
-                />
-              </div>
-            ) : null}
-            {blockchains.length > 0 ? (
-              <div className="order-2 min-w-0 sm:order-none">
-                <FilterMenu
-                  label={copy.blockchain}
-                  value={blockchainActive}
-                  allLabel={copy.all}
-                  options={textChoices(blockchains, copy.all)}
-                  onChange={setBlockchain}
-                />
-              </div>
-            ) : null}
-            {assets.length > 0 ? (
-              <div className="order-2 min-w-0 sm:order-none">
-                <FilterMenu
-                  label={copy.asset}
-                  value={assetActive}
-                  allLabel={copy.all}
-                  options={textChoices(assets, copy.all)}
-                  onChange={setAsset}
-                />
-              </div>
-            ) : null}
-            {activities.length > 0 ? (
-              <div className="order-2 min-w-0 sm:order-none">
-                <FilterMenu
-                  label={copy.activity}
-                  value={activityActive}
-                  allLabel={copy.all}
-                  options={activityChoices(activities, copy)}
-                  onChange={setActivity}
-                />
-              </div>
-            ) : null}
-            <div
-              ref={viewControlRef}
-              className="order-1 col-span-2 flex items-center gap-2 sm:contents"
-            >
+            <div className="order-1 col-span-2 flex items-center gap-2 sm:contents">
               <SegmentedControl
                 tone="neutral"
                 ariaLabel={copy.view}
@@ -2294,25 +1421,6 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
                   { value: 'table', label: copy.table },
                 ]}
               />
-              {showHelp ? (
-                <span ref={helpRef} className="shrink-0">
-                  <IconButton
-                    type="button"
-                    aria-label={copy.helpLabel}
-                    aria-expanded={helpOpen}
-                    aria-controls={helpPanelId}
-                    variant="ghost"
-                    size="md"
-                    className="border border-ink/12"
-                    onClick={() => {
-                      if (helpOpen) closeHelp();
-                      else setHelpOpen(true);
-                    }}
-                  >
-                    <CircleHelp aria-hidden="true" className="h-4 w-4" />
-                  </IconButton>
-                </span>
-              ) : null}
             </div>
           </div>
           {showError ? (
@@ -2320,7 +1428,7 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
               <p role="alert" className="text-center text-sm text-app-danger">
                 {copy.error}
               </p>
-              <Button type="button" onClick={retryFilters}>
+              <Button type="button" onClick={retryLoad}>
                 {copy.retry}
               </Button>
             </div>
@@ -2332,16 +1440,6 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
               hidden={view !== 'map'}
               className="h-[26rem] w-full sm:h-[30rem]"
             />
-            {showLegend ? (
-              <div className="shop-legend pointer-events-none absolute bottom-3 left-3 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-full border border-ink/12 bg-paper/90 px-3 py-1.5 text-xs text-ink">
-                {HELP_ROWS.map(([labelKey, , swatch]) => (
-                  <span key={labelKey} className="inline-flex items-center gap-1.5">
-                    <span className={swatch} aria-hidden="true" />
-                    {copy[labelKey]}
-                  </span>
-                ))}
-              </div>
-            ) : null}
           </div>
           <div hidden={view !== 'table'} className="w-full min-w-0 max-w-full rounded-b-2xl">
             <table className="w-full table-fixed">
@@ -2358,7 +1456,7 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
                       <th
                         key={column.key}
                         aria-sort={ariaSort}
-                        className={`p-0 text-left align-top ${column.key === 'country' || column.key === 'shop' ? 'hidden sm:table-cell' : ''}`}
+                        className={`p-0 text-left align-top ${column.key === 'country' ? 'hidden sm:table-cell' : ''}`}
                       >
                         <button
                           type="button"
@@ -2386,27 +1484,18 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
                     {tableColumns.map((column) => (
                       <td
                         key={column.key}
-                        className={`min-w-0 break-words px-2 py-3 align-top sm:px-4 ${column.key === 'country' || column.key === 'shop' ? 'hidden sm:table-cell' : ''}`}
+                        className={`min-w-0 break-words px-2 py-3 align-top sm:px-4 ${column.key === 'country' ? 'hidden sm:table-cell' : ''}`}
                       >
                         {column.key === 'name' ? (
                           <>
                             <span>
-                              {row.href === null ? (
-                                row.name
-                              ) : (
-                                <Link
-                                  href={row.href}
-                                  className="font-medium underline underline-offset-2"
-                                >
-                                  {row.name}
-                                </Link>
-                              )}
+                              <Link
+                                href={row.href}
+                                className="font-medium underline underline-offset-2"
+                              >
+                                {row.name}
+                              </Link>
                             </span>
-                            {showShop ? (
-                              <span className="block text-xs text-ink/60 sm:hidden">
-                                {row.shop}
-                              </span>
-                            ) : null}
                             {showCountry ? (
                               <span className="block text-xs text-ink/60 sm:hidden">
                                 {countryDisplayName(row.country, locale)}
@@ -2414,7 +1503,7 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
                             ) : null}
                           </>
                         ) : (
-                          cellText(row, column.key, locale)
+                          sortText(row, column.key, locale)
                         )}
                       </td>
                     ))}
@@ -2430,42 +1519,6 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
           </div>
         </div>
       </div>
-      {helpVisible ? (
-        <div
-          ref={helpPanelRef}
-          id={helpPanelId}
-          data-shops-help-panel=""
-          role="dialog"
-          aria-label={copy.helpLabel}
-          tabIndex={-1}
-          className="fixed z-40 flex flex-col rounded-xl border border-ink/10 bg-paper p-4 shadow-lg outline-none"
-          style={{
-            top: helpBox.top,
-            bottom: helpBox.bottom,
-            left: helpBox.left,
-            width: helpBox.width,
-          }}
-        >
-          <MenuScroll scrolling={helpBox.scrolls}>
-            <div ref={helpContentRef} data-shops-help-content="" className="flow-root shrink-0">
-              <dl className="grid gap-3">
-                {HELP_ROWS.map(([labelKey, helpKey, swatch]) => (
-                  <div key={labelKey}>
-                    <dt className="flex items-center gap-2 text-sm font-semibold">
-                      <span className={swatch} aria-hidden="true" />
-                      {copy[labelKey]}
-                    </dt>
-                    <dd className="mt-1 text-sm text-ink/60">{copy[helpKey]}</dd>
-                  </div>
-                ))}
-              </dl>
-              <p className="mt-3 border-t border-ink/10 pt-3 text-sm text-ink/60">
-                {copy.hierarchy}
-              </p>
-            </div>
-          </MenuScroll>
-        </div>
-      ) : null}
     </section>
   );
 }

@@ -112,6 +112,7 @@ import {
   LnurlRelayError,
   postConversationMessage,
   fetchPlaces,
+  fetchPublicShops,
   postMessage,
   fetchComposeTarget,
   NoteDeletedError,
@@ -2118,6 +2119,93 @@ describe('fetchPlaces', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     await expect(fetchPlaces('tok')).rejects.toThrow('Could not load places. Please try again.');
     vi.unstubAllGlobals();
+  });
+});
+
+describe('fetchPublicShops', () => {
+  const shop = {
+    id: 'm-shop-1',
+    name: 'Sample',
+    description: 'Coffee',
+    lat: 47.37,
+    lng: 8.54,
+    street: 'Bahnhofstrasse',
+    houseNumber: '1',
+    postalCode: '8001',
+    city: 'Zürich',
+    country: 'Switzerland',
+    countryCode: 'CH',
+    shopNpub: `npub1${'q'.repeat(58)}`,
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('fetches the same-origin public list without credentials', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ shops: [shop, { ...shop, id: 'm-2', photoUrl: 'x' }] }),
+    } as unknown as Response);
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(fetchPublicShops()).resolves.toEqual([
+      shop,
+      { ...shop, id: 'm-2', photoUrl: 'x' },
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith('/forum/messages/shops/public', { credentials: 'omit' });
+  });
+
+  it('passes the abort signal on', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ shops: [] }),
+    } as unknown as Response);
+    vi.stubGlobal('fetch', fetchMock);
+    const controller = new AbortController();
+    await expect(fetchPublicShops(controller.signal)).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledWith('/forum/messages/shops/public', {
+      credentials: 'omit',
+      signal: controller.signal,
+    });
+  });
+
+  it('leaves out rows that do not match the contract', async () => {
+    stubFetch({
+      ok: true,
+      status: 200,
+      body: { shops: [shop, { ...shop, id: 'm-bad', lat: 200 }, 'x', { ...shop, shopNpub: 'n' }] },
+    });
+    await expect(fetchPublicShops()).resolves.toEqual([shop]);
+  });
+
+  it('rejects on status 503', async () => {
+    stubFetch({ ok: false, status: 503, body: { error: 'Messages are unavailable' } });
+    await expect(fetchPublicShops()).rejects.toThrow('Could not load places. Please try again.');
+  });
+
+  it('rejects a body without a shops array', async () => {
+    stubFetch({ ok: true, status: 200, body: { places: [] } });
+    await expect(fetchPublicShops()).rejects.toThrow('Could not load places. Please try again.');
+  });
+
+  it('rejects when fetch rejects', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    await expect(fetchPublicShops()).rejects.toThrow('Could not load places. Please try again.');
+  });
+
+  it('rethrows the abort of the caller unchanged', async () => {
+    const controller = new AbortController();
+    const abort = new DOMException('aborted', 'AbortError');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() => {
+        controller.abort();
+        return Promise.reject(abort);
+      }),
+    );
+    await expect(fetchPublicShops(controller.signal)).rejects.toBe(abort);
   });
 });
 

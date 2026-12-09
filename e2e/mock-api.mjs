@@ -2258,6 +2258,34 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (method === 'GET' && pathName === '/messages/shops/public') {
+    // Public list of listed shops (no session), as the api answers it.
+    json(
+      res,
+      200,
+      {
+        shops: [
+          {
+            id: '5d2c0a52-7f4e-4f0a-9d55-0f3c3f0b6a11',
+            name: 'Mock Shop',
+            description: 'Coffee and cake',
+            lat: 47.3769,
+            lng: 8.5417,
+            street: 'Bahnhofstrasse',
+            houseNumber: '1',
+            postalCode: '8001',
+            city: 'Zürich',
+            country: 'Switzerland',
+            countryCode: 'CH',
+            shopNpub: `npub1${'q'.repeat(58)}`,
+          },
+        ],
+      },
+      { 'Cache-Control': 'public, max-age=60' },
+    );
+    return;
+  }
+
   if (method === 'GET' && pathName === '/messages/places') {
     if (bearer(req) === null) {
       json(res, 401, { error: 'Unauthorized' });

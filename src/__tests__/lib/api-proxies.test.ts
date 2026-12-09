@@ -95,6 +95,7 @@ import {
   proxyMessagesGet,
   proxyMessagesHiddenGet,
   proxyMessagesPlacesGet,
+  proxyPublicShopsGet,
   proxyWalletStatsGet,
   proxyWalletUsageGet,
   proxyMessagesInvoicePost,
@@ -926,6 +927,12 @@ describe('api proxy wrappers', () => {
     const fetchMock = stubApi();
     await proxyMessagesPlacesGet(new Request('http://localhost/forum/messages/places'));
     expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/messages/places');
+  });
+
+  it('proxyPublicShopsGet hits /messages/shops/public', async () => {
+    const fetchMock = stubApi();
+    await proxyPublicShopsGet(new Request('http://localhost/forum/messages/shops/public'));
+    expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/messages/shops/public');
   });
 
   it('proxyMessagesPost hits POST /messages', async () => {

@@ -1253,24 +1253,6 @@ async function expandScrollportForFullShot(page: Page): Promise<void> {
     if (!(port instanceof HTMLElement)) {
       return;
     }
-    const panel = document.querySelector('[data-shops-help-panel]');
-    const button =
-      panel instanceof HTMLElement && panel.id !== ''
-        ? document.querySelector(`[aria-controls="${CSS.escape(panel.id)}"]`)
-        : null;
-    const anchor = button instanceof HTMLElement ? button.getBoundingClientRect() : null;
-    const portBox = port.getBoundingClientRect();
-    const panelBox = panel instanceof HTMLElement ? panel.getBoundingClientRect() : null;
-    // Fixed `top` is a viewport offset. The capture stretches the page, so
-    // that offset paints on the hero. Keep the content offset under the button.
-    const pin =
-      anchor === null || panelBox === null
-        ? null
-        : {
-            top: anchor.bottom - portBox.top + port.scrollTop + 8,
-            left: anchor.left - portBox.left + port.scrollLeft,
-            width: panelBox.width,
-          };
     const height = Math.max(port.scrollHeight, document.documentElement.clientHeight);
     port.style.setProperty('overflow', 'visible', 'important');
     port.style.flex = 'none';
@@ -1279,30 +1261,6 @@ async function expandScrollportForFullShot(page: Page): Promise<void> {
     document.body.style.setProperty('overflow', 'visible', 'important');
     document.documentElement.style.height = `${height}px`;
     document.body.style.height = `${height}px`;
-    if (pin === null || !(panel instanceof HTMLElement)) return;
-    port.scrollTop = 0;
-    port.scrollLeft = 0;
-    const margin = 16;
-    let left = pin.left;
-    if (left + pin.width > port.clientWidth - margin) {
-      left = Math.max(margin, port.clientWidth - margin - pin.width);
-    }
-    panel.style.setProperty('position', 'absolute', 'important');
-    const host =
-      panel.offsetParent instanceof HTMLElement ? panel.offsetParent : document.documentElement;
-    const hostBox = host.getBoundingClientRect();
-    const portNow = port.getBoundingClientRect();
-    const top = portNow.top + pin.top - hostBox.top + host.scrollTop;
-    const side = portNow.left + left - hostBox.left + host.scrollLeft;
-    const rule = document.createElement('style');
-    rule.setAttribute('data-shot-help-pin', '');
-    rule.textContent = [
-      '[data-shops-help-panel]{position:absolute !important;',
-      `top:${top}px !important;left:${side}px !important;`,
-      'bottom:auto !important;right:auto !important;',
-      `width:${pin.width}px !important;margin:0 !important;}`,
-    ].join('');
-    document.head.appendChild(rule);
   });
 }
 
@@ -1350,7 +1308,7 @@ async function sortHomeShops(
  */
 async function sortHomeShopsDesktopColumn(
   page: Page,
-  column: 'Country' | 'Shop',
+  column: 'Country',
   direction: 'ascending' | 'descending',
 ): Promise<void> {
   const viewport = page.viewportSize();
@@ -1366,7 +1324,7 @@ async function sortHomeShopsDesktopColumn(
   }
   const table = page.locator('#shops table');
   await expect(table).toBeVisible();
-  await expect(table.getByRole('columnheader')).toHaveCount(3);
+  await expect(table.getByRole('columnheader')).toHaveCount(2);
   const header = table.locator('th').filter({ hasText: column });
   await expect(header).toBeHidden();
   await expect(header).toHaveAttribute('aria-sort', direction);
@@ -1440,17 +1398,13 @@ const SHOP_PHOTO_PNG = Buffer.from(
 
 /** The browser's broken-image icon moves between captures. Serve one flat picture. */
 async function stubShopPhoto(page: Page): Promise<void> {
-  await page.route(
-    (url) =>
-      url.origin === 'https://dev-api.opencryptopay.io' && url.pathname.startsWith('/map/photos/'),
-    async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'image/png',
-        body: SHOP_PHOTO_PNG,
-      });
-    },
-  );
+  await page.route(/\/messages\/[^/]+\/photo$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: SHOP_PHOTO_PNG,
+    });
+  });
 }
 
 async function waitForShopPhoto(page: Page): Promise<void> {
@@ -2578,150 +2532,89 @@ function isHomeMapRequest(url: URL): boolean {
   if (url.hostname.includes('openfreemap.org')) {
     return true;
   }
-  const api =
-    url.hostname === 'api.opencryptopay.io' || url.hostname === 'dev-api.opencryptopay.io';
-  return api && (url.pathname === '/map/filters' || url.pathname === '/map/places');
+  return url.pathname === '/forum/messages/shops/public';
 }
 
-function homeMapFilters(): Record<string, unknown> {
+function homeShop(name: string, extra: Record<string, unknown>): Record<string, unknown> {
   return {
-    activities: ['daily', 'within7Days', 'within30Days', 'olderThan30Days', 'none'],
-    countries: ['CH', 'KE', 'PH'],
-    shopNames: ['Mini', 'SPAR'],
-    techProviders: [
-      {
-        name: '21.gifts',
-        blockchains: ['Bitcoin'],
-        assets: ['BTC'],
-        pairs: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-      },
-      {
-        name: 'DFX.swiss',
-        blockchains: ['Liquid'],
-        assets: ['L-BTC'],
-        pairs: [{ blockchain: 'Liquid', asset: 'L-BTC' }],
-      },
-    ],
+    id: '',
+    name,
+    description: '',
+    lat: 14.6203,
+    lng: 120.958,
+    street: '',
+    houseNumber: '',
+    postalCode: '',
+    city: '',
+    country: 'Philippines',
+    countryCode: 'PH',
+    shopNpub: `npub1${'q'.repeat(58)}`,
+    ...extra,
   };
 }
 
-/** Four 21.gifts shops that differ, plus one hidden DFX desk. */
-function variedHomePlaces(): Record<string, unknown> {
+/** Four 21.gifts shops in two countries; three share a corner of Manila. */
+function variedHomeShops(): Record<string, unknown> {
   return {
-    places: [
-      {
-        id: `npub1${'q'.repeat(58)}`,
-        name: 'Sample',
-        shopName: 'SPAR',
-        country: 'PH',
-        activity: 'daily',
-        category: 'shopping',
+    shops: [
+      homeShop('Sample', {
+        id: '0b1d7a58-63c4-4f5e-9a51-3a4c5d6e7f01',
         street: 'Nairobi road',
         lat: -1.29,
-        lon: 36.82,
-        techProvider: '21.gifts',
-        coverPhoto: { url: 'https://dev-api.opencryptopay.io/map/photos/sample.jpg' },
-        supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-      },
-      {
-        name: 'North',
-        shopName: null,
-        country: 'PH',
-        activity: 'within7Days',
-        category: 'cafe',
+        lng: 36.82,
+        photoUrl: 'https://api.21.gifts/messages/0b1d7a58-63c4-4f5e-9a51-3a4c5d6e7f01/photo.jpg',
+      }),
+      homeShop('North', {
+        id: '0b1d7a58-63c4-4f5e-9a51-3a4c5d6e7f02',
         street: 'Manila north',
-        lat: 14.6203,
-        lon: 120.958,
-        techProvider: '21.gifts',
-        supports: [{ blockchain: 'Tron', asset: 'USDT' }],
-      },
-      {
-        name: 'Mid',
-        shopName: null,
-        country: 'PH',
-        activity: 'within30Days',
-        category: 'grocery',
+        shopNpub: `npub1${'p'.repeat(58)}`,
+      }),
+      homeShop('Mid', {
+        id: '0b1d7a58-63c4-4f5e-9a51-3a4c5d6e7f03',
         street: 'Manila mid',
         lat: 14.62035,
-        lon: 120.95805,
-        techProvider: '21.gifts',
-        supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-      },
-      {
-        name: 'South',
-        shopName: null,
-        country: 'KE',
-        activity: 'none',
-        category: 'cafe',
+        lng: 120.95805,
+        shopNpub: `npub1${'z'.repeat(58)}`,
+      }),
+      homeShop('South', {
+        id: '0b1d7a58-63c4-4f5e-9a51-3a4c5d6e7f04',
         street: 'Manila south',
         lat: 14.6204,
-        lon: 120.9581,
-        techProvider: '21.gifts',
-        supports: [{ blockchain: 'Lightning', asset: 'BTC' }],
-      },
-      {
-        name: 'Other desk',
-        techProvider: 'DFX.swiss',
-        id: 'dfx-hidden',
-        country: 'PH',
-        activity: 'daily',
-        lat: 14.7,
-        lon: 121.1,
-      },
+        lng: 120.9581,
+        country: 'Kenya',
+        countryCode: 'KE',
+        shopNpub: `npub1${'a'.repeat(58)}`,
+      }),
     ],
   };
 }
 
-/** Two 21.gifts shops that do not differ on any filter field. */
-function identicalHomePlaces(): Record<string, unknown> {
+/** Two 21.gifts shops in one country. */
+function sameCountryHomeShops(): Record<string, unknown> {
   return {
-    places: [
-      {
-        id: `npub1${'a'.repeat(58)}`,
-        name: 'Ann',
-        shopName: null,
-        country: 'PH',
-        activity: 'daily',
-        category: 'shopping',
+    shops: [
+      homeShop('Ann', {
+        id: '0b1d7a58-63c4-4f5e-9a51-3a4c5d6e7f05',
         street: 'Nairobi road',
         lat: -1.29,
-        lon: 36.82,
-        techProvider: '21.gifts',
-        coverPhoto: { url: 'https://dev-api.opencryptopay.io/map/photos/ann.jpg' },
-        supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-      },
-      {
-        name: 'Bea',
-        shopName: null,
-        country: 'PH',
-        activity: 'daily',
-        category: 'shopping',
-        street: 'Manila north',
-        lat: 14.6203,
-        lon: 120.958,
-        techProvider: '21.gifts',
-        supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-      },
+        lng: 36.82,
+        shopNpub: `npub1${'a'.repeat(58)}`,
+      }),
+      homeShop('Bea', { id: '0b1d7a58-63c4-4f5e-9a51-3a4c5d6e7f06', street: 'Manila north' }),
     ],
   };
 }
 
-async function fulfillHomeMapKind(route: Route, kind: 'varied' | 'identical'): Promise<void> {
+async function fulfillHomeMapKind(route: Route, kind: 'varied' | 'same-country'): Promise<void> {
   const url = new URL(route.request().url());
   if (url.hostname.includes('openfreemap.org')) {
     await route.fulfill({ status: 200, body: '' });
     return;
   }
-  const body =
-    url.pathname === '/map/filters'
-      ? homeMapFilters()
-      : kind === 'identical'
-        ? identicalHomePlaces()
-        : variedHomePlaces();
   await route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify(body),
+    body: JSON.stringify(kind === 'same-country' ? sameCountryHomeShops() : variedHomeShops()),
   });
 }
 
@@ -2729,16 +2622,16 @@ async function fulfillHomeMap(route: Route): Promise<void> {
   await fulfillHomeMapKind(route, 'varied');
 }
 
-async function fulfillIdenticalHomeMap(route: Route): Promise<void> {
-  await fulfillHomeMapKind(route, 'identical');
+async function fulfillSameCountryHomeMap(route: Route): Promise<void> {
+  await fulfillHomeMapKind(route, 'same-country');
 }
 
 async function stubHomeMap(page: Page): Promise<void> {
   await page.route((url) => isHomeMapRequest(url), fulfillHomeMap);
 }
 
-async function stubIdenticalHomeMap(page: Page): Promise<void> {
-  await page.route((url) => isHomeMapRequest(url), fulfillIdenticalHomeMap);
+async function stubSameCountryHomeMap(page: Page): Promise<void> {
+  await page.route((url) => isHomeMapRequest(url), fulfillSameCountryHomeMap);
 }
 
 /** One pin stays outside the Manila cluster when the map is framed on every shop. */
@@ -2793,7 +2686,7 @@ test.describe('screen baselines', () => {
     } else {
       await expect(table.getByRole('columnheader', { name: 'Country' })).toBeVisible();
     }
-    await expect(page.getByRole('columnheader', { name: 'Tech provider' })).toHaveCount(0);
+    await expect(page.getByRole('columnheader', { name: 'Activity' })).toHaveCount(0);
     await shotScreen(page, 'state-root-shops-table');
   });
 
@@ -2802,11 +2695,11 @@ test.describe('screen baselines', () => {
       (url) => isHomeMapRequest(url),
       async (route) => {
         const requestUrl = new URL(route.request().url());
-        if (requestUrl.pathname === '/map/places') {
+        if (requestUrl.pathname === '/forum/messages/shops/public') {
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
-            body: JSON.stringify({ places: [] }),
+            body: JSON.stringify({ shops: [] }),
           });
           return;
         }
@@ -2814,42 +2707,6 @@ test.describe('screen baselines', () => {
       },
     );
   }
-
-  test('state / shops-blockchain', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('combobox', { name: 'Blockchain', exact: true }).click();
-    await expect(page.getByRole('option', { name: 'Bitcoin' })).toBeVisible();
-    await hideMapTiles(page);
-    await shotScreen(page, 'state-root-shops-blockchain');
-  });
-
-  test('state / shops-asset', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('combobox', { name: 'Blockchain', exact: true }).click();
-    await page.getByRole('option', { name: 'Bitcoin' }).click();
-    const asset = page.getByRole('combobox', { name: 'Asset', exact: true });
-    // The pill sits on the first window's lower edge. The open list is a few
-    // pixels taller than the old one, so one capture flips it above the
-    // heading and the next opens it below. Centering the pill keeps it below.
-    await asset.evaluate((node) => {
-      node.scrollIntoView({ block: 'center', inline: 'nearest' });
-    });
-    await asset.click();
-    await expect(page.getByRole('option', { name: 'BTC' })).toBeVisible();
-    await hideMapTiles(page);
-    await shotScreen(page, 'state-root-shops-asset');
-  });
-
-  test('state / shops-activity', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('combobox', { name: 'Activity', exact: true }).click();
-    await expect(page.getByRole('option', { name: 'Daily' })).toBeVisible();
-    await hideMapTiles(page);
-    await shotScreen(page, 'state-root-shops-activity');
-  });
 
   test('state / shops-country-open', async ({ page }) => {
     await stubHomeMap(page);
@@ -2862,16 +2719,6 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-root-shops-country-open');
   });
 
-  test('state / shops-name-open', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('combobox', { name: 'Name', exact: true }).click();
-    await expect(page.getByRole('option', { name: 'Others' })).toBeVisible();
-    await expect(page.getByRole('option', { name: 'SPAR' })).toBeVisible();
-    await hideMapTiles(page);
-    await shotScreen(page, 'state-root-shops-name-open');
-  });
-
   test('state / shops-country-selected', async ({ page }) => {
     await stubHomeMap(page);
     await page.goto('/');
@@ -2882,55 +2729,6 @@ test.describe('screen baselines', () => {
       'Philippines',
     );
     await shotScreen(page, 'state-root-shops-country-selected');
-  });
-
-  test('state / shops-name-selected', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Table' }).click();
-    await page.getByRole('combobox', { name: 'Name', exact: true }).click();
-    await page.getByRole('option', { name: 'SPAR' }).click();
-    await expect(page.getByRole('combobox', { name: 'Name', exact: true })).toContainText('SPAR');
-    await shotScreen(page, 'state-root-shops-name-selected');
-  });
-
-  test('state / shops-blockchain-selected', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Table' }).click();
-    await page.getByRole('combobox', { name: 'Blockchain', exact: true }).click();
-    await page.getByRole('option', { name: 'Bitcoin' }).click();
-    await expect(page.getByRole('combobox', { name: 'Blockchain', exact: true })).toContainText(
-      'Bitcoin',
-    );
-    await expect(page.getByRole('listbox', { name: 'Blockchain' })).toHaveCount(0);
-    await shotScreen(page, 'state-root-shops-blockchain-selected');
-  });
-
-  test('state / shops-asset-selected', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Table' }).click();
-    await page.getByRole('combobox', { name: 'Blockchain', exact: true }).click();
-    await page.getByRole('option', { name: 'Bitcoin' }).click();
-    await page.getByRole('combobox', { name: 'Asset', exact: true }).click();
-    await page.getByRole('option', { name: 'BTC' }).click();
-    await expect(page.getByRole('combobox', { name: 'Asset', exact: true })).toContainText('BTC');
-    await expect(page.getByRole('listbox', { name: 'Asset' })).toHaveCount(0);
-    await shotScreen(page, 'state-root-shops-asset-selected');
-  });
-
-  test('state / shops-activity-selected', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Table' }).click();
-    await page.getByRole('combobox', { name: 'Activity', exact: true }).click();
-    await page.getByRole('option', { name: 'Daily' }).click();
-    await expect(page.getByRole('combobox', { name: 'Activity', exact: true })).toContainText(
-      'Daily',
-    );
-    await expect(page.getByRole('listbox', { name: 'Activity' })).toHaveCount(0);
-    await shotScreen(page, 'state-root-shops-activity-selected');
   });
 
   test('state / shops-sorted-desc', async ({ page }) => {
@@ -2972,34 +2770,6 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-root-shops-sorted-country-desc');
   });
 
-  test('state / shops-sorted-shop-asc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await sortHomeShopsDesktopColumn(page, 'Shop', 'ascending');
-    await shotScreen(page, 'state-root-shops-sorted-shop-asc');
-  });
-
-  test('state / shops-sorted-shop-desc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await sortHomeShopsDesktopColumn(page, 'Shop', 'descending');
-    await shotScreen(page, 'state-root-shops-sorted-shop-desc');
-  });
-
-  test('state / shops-sorted-activity-asc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await sortHomeShops(page, 'Activity', 'ascending');
-    await shotScreen(page, 'state-root-shops-sorted-activity-asc');
-  });
-
-  test('state / shops-sorted-activity-desc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await sortHomeShops(page, 'Activity', 'descending');
-    await shotScreen(page, 'state-root-shops-sorted-activity-desc');
-  });
-
   test('state / shops-marker', async ({ page }) => {
     await stubHomeMap(page);
     await stubShopPhoto(page);
@@ -3024,10 +2794,10 @@ test.describe('screen baselines', () => {
     await stubHomeMap(page);
     await page.goto('/');
     await page.getByRole('button', { name: '3 shops' }).click({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'North, Weekly' }).click();
+    await page.getByRole('button', { name: 'North', exact: true }).click();
     await expect(page.locator('.shop-popup-name')).toHaveText('North');
-    await expect(page.locator('.maplibregl-popup a.shop-popup-name')).toHaveCount(0);
-    await expect(page.locator('.shop-popup-photo')).toHaveCount(0);
+    await expect(page.locator('.maplibregl-popup a.shop-popup-name')).toHaveCount(1);
+    await expect(page.locator('.maplibregl-popup .shop-popup-photo')).toHaveCount(0);
     await page.mouse.move(0, 0);
     await hideMapTiles(page);
     await unstickStickyChrome(page);
@@ -3092,23 +2862,12 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-root-shops-attribution');
   });
 
-  test('state / shops-help', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Table' }).click();
-    await page.getByRole('button', { name: 'What the activity words mean' }).click();
-    await expect(
-      page.getByText('At least 5 days with a payment within the last 7 days.'),
-    ).toBeVisible();
-    await shotScreen(page, 'state-root-shops-help');
-  });
-
   test('state / shops-loading', async ({ page }) => {
     await page.route(
       (url) => isHomeMapRequest(url),
       async (route) => {
         const requestUrl = new URL(route.request().url());
-        if (requestUrl.pathname === '/map/filters') {
+        if (requestUrl.pathname === '/forum/messages/shops/public') {
           return;
         }
         await fulfillHomeMap(route);
@@ -3136,8 +2895,12 @@ test.describe('screen baselines', () => {
       (url) => isHomeMapRequest(url),
       async (route) => {
         const requestUrl = new URL(route.request().url());
-        if (requestUrl.pathname === '/map/filters') {
-          await route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+        if (requestUrl.pathname === '/forum/messages/shops/public') {
+          await route.fulfill({
+            status: 503,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: 'Messages are unavailable' }),
+          });
           return;
         }
         await fulfillHomeMap(route);
@@ -3186,16 +2949,14 @@ test.describe('screen baselines', () => {
   });
 
   test('state / shops-filters-hidden', async ({ page }) => {
-    await stubIdenticalHomeMap(page);
+    await stubSameCountryHomeMap(page);
     await page.goto('/');
     await page.getByRole('button', { name: 'Table' }).click();
     await expect(page.getByRole('cell', { name: 'Ann', exact: true })).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Country', exact: true })).toHaveCount(0);
     await expect(page.getByRole('columnheader', { name: 'Name' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Location' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Activity' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Country' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'What the activity words mean' })).toBeVisible();
     await shotScreen(page, 'state-root-shops-filters-hidden');
   });
 
