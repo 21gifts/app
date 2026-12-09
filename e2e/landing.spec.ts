@@ -249,7 +249,7 @@ test('Function: HomeShops table fits a 320px phone', async ({ page }) => {
   const table = page.locator('#shops table');
   await expect(table).toBeVisible();
   await expect(table.getByRole('link', { name: 'Sample', exact: true })).toBeVisible();
-  await expect(table.getByRole('columnheader')).toHaveCount(3);
+  await expect(table.getByRole('columnheader')).toHaveCount(2);
   await page.evaluate(() => document.fonts.ready);
   await expect
     .poll(() => table.evaluate((node) => node.getBoundingClientRect().right - window.innerWidth))
