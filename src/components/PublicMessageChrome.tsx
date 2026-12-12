@@ -15,8 +15,9 @@ import { useAuthStore } from '@/stores/auth-store';
  *
  * @param children - Page body: {@link PublicMessageLoader} from
  * {@link PublicMessagePage}, {@link ExternalAuthorProfile} from
- * {@link ExternalAuthorPage}, or {@link CreditLedger} from
- * {@link RepaymentListPage}, or the public shop screen.
+ * {@link ExternalAuthorPage}, {@link CreditLedger} from
+ * {@link RepaymentListPage}, {@link OpenLoansLoader} from
+ * {@link OpenLoansPage}, or the public shop screen.
  * @returns Fill `AppShell` (`align="center"`) with the matching top-left / top-right slots around `children`.
  */
 export function PublicMessageChrome({ children }: { children: ReactNode }): ReactElement {

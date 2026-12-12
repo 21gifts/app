@@ -387,7 +387,11 @@ describe('SignedInChrome', () => {
     expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings');
     const security = screen.getByRole('link', { name: 'Account security' });
     expect(security.getAttribute('href')).toBe('/security');
-    expect(screen.getByRole('link', { name: 'Grants' }).nextElementSibling).toBe(security);
+    const openLoans = screen.getByRole('link', { name: 'Open loans' });
+    expect(openLoans.getAttribute('href')).toBe('/loans');
+    expect(openLoans.querySelector('svg')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Grants' }).nextElementSibling).toBe(openLoans);
+    expect(openLoans.nextElementSibling).toBe(security);
     expect(security.nextElementSibling).toBe(screen.getByRole('link', { name: 'Settings' }));
     expect(screen.getByRole('link', { name: 'Home' }).nextElementSibling).toBe(
       screen.getByRole('link', { name: 'Balance' }),
@@ -796,6 +800,14 @@ describe('SignedInChrome', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
     expectMenuOpen();
     fireEvent.click(screen.getByRole('link', { name: 'Grants' }));
+    expectMenuClosed();
+  });
+
+  it('closes the menu when Open loans is clicked', () => {
+    renderWithLocale(<SignedInChrome />);
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    expectMenuOpen();
+    fireEvent.click(screen.getByRole('link', { name: 'Open loans' }));
     expectMenuClosed();
   });
 

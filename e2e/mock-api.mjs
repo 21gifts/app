@@ -195,6 +195,45 @@ const FOND_SUMMARY = {
 };
 
 /**
+ * Public `GET /loans/open` fixture for `/loans`: two overdue loans (PHP and
+ * BTC) and two on schedule (BTC and USD), in no particular order.
+ */
+const OPEN_LOANS = [
+  {
+    messageId: 'loan-ana',
+    accountId: 'acc-ana',
+    name: 'Ana',
+    currency: 'BTC',
+    outstanding: 9000,
+    overdue: true,
+  },
+  {
+    messageId: 'loan-ben',
+    accountId: 'acc-ben',
+    name: 'Ben',
+    currency: 'USD',
+    outstanding: '12.50',
+    overdue: false,
+  },
+  {
+    messageId: 'loan-maria',
+    accountId: 'acc-maria',
+    name: 'Maria',
+    currency: 'PHP',
+    outstanding: '1500.00',
+    overdue: true,
+  },
+  {
+    messageId: 'loan-jose',
+    accountId: 'acc-jose',
+    name: 'Jose',
+    currency: 'BTC',
+    outstanding: 42000,
+    overdue: false,
+  },
+];
+
+/**
  * Per-session Fond fixture state. Keeping it per bearer lets parallel tests
  * each invoice and settle their own fixture row.
  *
@@ -4592,6 +4631,11 @@ const server = http.createServer(async (req, res) => {
 
   if (method === 'GET' && pathName === '/fond/summary') {
     json(res, 200, FOND_SUMMARY, { 'cache-control': 'no-store' });
+    return;
+  }
+
+  if (method === 'GET' && pathName === '/loans/open') {
+    json(res, 200, OPEN_LOANS, { 'cache-control': 'no-store' });
     return;
   }
 

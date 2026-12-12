@@ -34,6 +34,7 @@ import {
   proxyFondDepositAddressPut,
   proxyFondPayoutsGet,
   proxyFondSummaryGet,
+  proxyOpenLoansGet,
   proxyMePreviousWalletDelete,
   proxyMePreviousWalletsGet,
   proxyMeRecoverySharePut,
@@ -478,6 +479,15 @@ describe('api proxy wrappers', () => {
     await proxyFondSummaryGet(new Request('http://localhost/fonds/tondo-fond/summary'));
     const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
     expect(url.pathname).toBe('/fond/summary');
+    expect(init.method).toBe('GET');
+    expect(new Headers(init.headers).get('authorization')).toBeNull();
+  });
+
+  it('proxyOpenLoansGet hits GET /loans/open without adding auth', async () => {
+    const fetchMock = stubApi();
+    await proxyOpenLoansGet(new Request('http://localhost/loans/open'));
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe('/loans/open');
     expect(init.method).toBe('GET');
     expect(new Headers(init.headers).get('authorization')).toBeNull();
   });

@@ -2240,3 +2240,44 @@ export const fondSummarySchema = z.object({
 
 /** Public Fond totals: received, paid out with fees, balance, and paid grant payouts. */
 export type FondSummary = z.infer<typeof fondSummarySchema>;
+
+/** Fields every row of `GET /loans/open` carries, whatever its currency. */
+const openLoanFields = {
+  messageId: z.string().min(1),
+  accountId: z.string().min(1),
+  name: z.string(),
+  overdue: z.boolean(),
+};
+
+/**
+ * Runtime schema for one row of the public `GET /loans/open` body.
+ *
+ * A bitcoin loan carries `outstanding` as whole sats (a number). A fiat loan
+ * carries it as the decimal string in the loan currency, as the api stores it;
+ * that string is shown as it is and is never derived from sats.
+ */
+export const openLoanSchema = z.union([
+  z.object({
+    ...openLoanFields,
+    currency: z.literal('BTC'),
+    outstanding: z.number().int().nonnegative(),
+  }),
+  z.object({
+    ...openLoanFields,
+    currency: z.enum(['USD', 'CHF', 'EUR', 'PHP']),
+    outstanding: z.string().regex(/^\d+(\.\d{1,8})?$/),
+  }),
+]);
+
+/** One open loan: who owes it, how much is still open in the loan currency, and whether it is overdue. */
+export type OpenLoan = z.infer<typeof openLoanSchema>;
+
+/**
+ * Runtime schema for the public `GET /loans/open` body: a list of
+ * {@link openLoanSchema} rows. A `{ loans: [...] }` envelope reads as the same
+ * list.
+ */
+export const openLoansSchema = z.union([
+  z.array(openLoanSchema),
+  z.object({ loans: z.array(openLoanSchema) }).transform((body) => body.loans),
+]);

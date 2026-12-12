@@ -46,6 +46,8 @@ import {
   fondPayoutInvoiceSchema,
   fondPayoutListSchema,
   fondSummarySchema,
+  openLoanSchema,
+  openLoansSchema,
   fondDepositAddressSchema,
   trustActionResultSchema,
   trustChainSchema,
@@ -2996,6 +2998,65 @@ describe('fondSummarySchema', () => {
   it('rejects a non-string USD figure and an empty synced time', () => {
     expect(() => fondSummarySchema.parse({ ...summary, payoutsPaidUsd: 3 })).toThrow();
     expect(() => fondSummarySchema.parse({ ...summary, balanceSyncedAt: '' })).toThrow();
+  });
+});
+
+describe('openLoanSchema', () => {
+  const btc = {
+    messageId: 'loan-ana',
+    accountId: 'acc-ana',
+    name: 'Ana',
+    currency: 'BTC',
+    outstanding: 9000,
+    overdue: true,
+  };
+  const fiat = { ...btc, currency: 'PHP', outstanding: '1500.00', overdue: false };
+
+  it('parses a bitcoin row with whole sats and a fiat row with a decimal string', () => {
+    expect(openLoanSchema.parse(btc)).toEqual(btc);
+    expect(openLoanSchema.parse(fiat)).toEqual(fiat);
+    expect(openLoanSchema.parse({ ...fiat, outstanding: '12' })).toEqual({
+      ...fiat,
+      outstanding: '12',
+    });
+  });
+
+  it('rejects bitcoin as a string, fractional or negative sats, and fiat as a number', () => {
+    expect(() => openLoanSchema.parse({ ...btc, outstanding: '9000' })).toThrow();
+    expect(() => openLoanSchema.parse({ ...btc, outstanding: 1.5 })).toThrow();
+    expect(() => openLoanSchema.parse({ ...btc, outstanding: -1 })).toThrow();
+    expect(() => openLoanSchema.parse({ ...fiat, outstanding: 1500 })).toThrow();
+  });
+
+  it('rejects a malformed fiat figure, an unknown currency, and missing ids', () => {
+    expect(() => openLoanSchema.parse({ ...fiat, outstanding: '1,500.00' })).toThrow();
+    expect(() => openLoanSchema.parse({ ...fiat, outstanding: '-3.00' })).toThrow();
+    expect(() => openLoanSchema.parse({ ...fiat, currency: 'GBP' })).toThrow();
+    expect(() => openLoanSchema.parse({ ...btc, messageId: '' })).toThrow();
+    expect(() => openLoanSchema.parse({ ...btc, accountId: '' })).toThrow();
+    expect(() => openLoanSchema.parse({ ...btc, overdue: 'yes' })).toThrow();
+  });
+});
+
+describe('openLoansSchema', () => {
+  const row = {
+    messageId: 'loan-ana',
+    accountId: 'acc-ana',
+    name: 'Ana',
+    currency: 'BTC',
+    outstanding: 9000,
+    overdue: true,
+  };
+
+  it('reads a bare list and a { loans } envelope as the same list', () => {
+    expect(openLoansSchema.parse([row])).toEqual([row]);
+    expect(openLoansSchema.parse({ loans: [row] })).toEqual([row]);
+    expect(openLoansSchema.parse([])).toEqual([]);
+  });
+
+  it('rejects any other body', () => {
+    expect(() => openLoansSchema.parse({ items: [row] })).toThrow();
+    expect(() => openLoansSchema.parse(null)).toThrow();
   });
 });
 
