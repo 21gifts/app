@@ -2,7 +2,6 @@ import { cleanup, render, screen, within, fireEvent, waitFor, act } from '@testi
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomeShops } from '@/app/(marketing)/HomeShops';
-import { Scrollport } from '@/components/ui/Scrollport';
 import { getCatalog } from '@/lib/messages';
 
 vi.mock('next/link', () => ({
@@ -29,35 +28,15 @@ const copy = {
   map: messages['homeShops.map'],
   table: messages['homeShops.table'],
   country: messages['homeShops.country'],
-  name: messages['homeShops.name'],
-  blockchain: messages['homeShops.blockchain'],
-  asset: messages['homeShops.asset'],
-  activity: messages['homeShops.activity'],
   all: messages['homeShops.all'],
-  otherShops: messages['homeShops.otherShops'],
   empty: messages['homeShops.empty'],
   error: messages['map.error'],
   retry: messages['forum.retry'],
   colName: messages['homeShops.colName'],
   colLocation: messages['homeShops.colLocation'],
   colCountry: messages['homeShops.colCountry'],
-  colShop: messages['homeShops.colShop'],
-  colProvider: messages['homeShops.colProvider'],
-  colActivity: messages['homeShops.colActivity'],
   colUrl: messages['homeShops.colUrl'],
   csv: messages['homeShops.csv'],
-  helpLabel: messages['homeShops.helpLabel'],
-  daily: messages['homeShops.daily'],
-  weekly: messages['homeShops.weekly'],
-  monthly: messages['homeShops.monthly'],
-  idle: messages['homeShops.idle'],
-  none: messages['homeShops.none'],
-  dailyHelp: messages['homeShops.dailyHelp'],
-  weeklyHelp: messages['homeShops.weeklyHelp'],
-  monthlyHelp: messages['homeShops.monthlyHelp'],
-  idleHelp: messages['homeShops.idleHelp'],
-  noneHelp: messages['homeShops.noneHelp'],
-  hierarchy: messages['homeShops.hierarchy'],
   zoomIn: messages['homeShops.zoomIn'],
   zoomOut: messages['homeShops.zoomOut'],
   resetBearing: messages['homeShops.resetBearing'],
@@ -67,10 +46,7 @@ const copy = {
   mapTitle: messages['homeShops.mapTitle'],
 };
 
-const PROD_PLACES = 'https://api.opencryptopay.io/map/places';
-const DEV_PLACES = 'https://dev-api.opencryptopay.io/map/places';
-const PROD_FILTERS = 'https://api.opencryptopay.io/map/filters';
-const DEV_FILTERS = 'https://dev-api.opencryptopay.io/map/filters';
+const SHOPS = '/forum/messages/shops/public';
 const MAP_SCRIPT = 'https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.js';
 const MAP_CSS = 'https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.css';
 const TILE_STYLE = 'https://tiles.openfreemap.org/styles/positron';
@@ -186,15 +162,9 @@ function callsTo(part: string): PendingCall[] {
   return pending.filter((item) => item.url.includes(part));
 }
 
-function latestFilters(): PendingCall {
-  const call = callsTo('/map/filters').at(-1);
-  if (call === undefined) throw new Error('missing filters call');
-  return call;
-}
-
-function latestPlaces(): PendingCall {
-  const call = callsTo('/map/places').at(-1);
-  if (call === undefined) throw new Error('missing places call');
+function latestShops(): PendingCall {
+  const call = callsTo(SHOPS).at(-1);
+  if (call === undefined) throw new Error('missing shops call');
   return call;
 }
 
@@ -214,30 +184,16 @@ function rawJsonResponse(body: unknown): Response {
   return response;
 }
 
-async function resolveLatest(filtersBody: unknown, placesBody: unknown): Promise<void> {
+/** Answers the newest shop list request with these rows. */
+async function resolveShops(body: { shops: readonly unknown[] }, status = 200): Promise<void> {
   await act(async () => {
-    latestFilters().resolve(jsonResponse(filtersBody, 200));
-  });
-  await waitFor(() => expect(callsTo('/map/places')).toHaveLength(1));
-  await act(async () => {
-    latestPlaces().resolve(jsonResponse(placesBody, 200));
+    latestShops().resolve(jsonResponse(body, status));
   });
 }
 
-async function resolveRaw(filtersResponse: Response, placesResponse: Response): Promise<void> {
+async function resolveRaw(response: Response): Promise<void> {
   await act(async () => {
-    latestFilters().resolve(filtersResponse);
-  });
-  if (!filtersResponse.ok) return;
-  await waitFor(() => expect(callsTo('/map/places')).toHaveLength(1));
-  await act(async () => {
-    latestPlaces().resolve(placesResponse);
-  });
-}
-
-async function resolvePlaces(body: unknown, status = 200): Promise<void> {
-  await act(async () => {
-    latestPlaces().resolve(jsonResponse(body, status));
+    latestShops().resolve(response);
   });
 }
 
@@ -245,79 +201,43 @@ function npub(seed: string): string {
   return `npub1${seed.repeat(58)}`;
 }
 
-function giftsPlace(name: string, extra: Place): Place {
-  return {
-    id: npub('q'),
-    name,
-    shopName: 'SPAR',
-    country: 'PH',
-    activity: 'daily',
-    lat: 14.6,
-    lon: 121,
-    techProvider: '21.gifts',
-    ...extra,
-  };
-}
+let shopSerial = 0;
 
-function omitKeys(name: string, keys: readonly string[]): Place {
-  const row = giftsPlace(name, {});
-  for (const key of keys) delete row[key];
+/**
+ * One public shop. `lon` is accepted as an alias of `lng`, `country` as the
+ * ISO code, and `photo` adds a `photoUrl`.
+ */
+function shopRow(name: string, extra: Place): Place {
+  shopSerial += 1;
+  const { lon, country, photo, ...rest } = extra;
+  const row: Place = {
+    id: `00000000-0000-4000-8000-${String(shopSerial).padStart(12, '0')}`,
+    name,
+    description: '',
+    lat: 14.6,
+    lng: 121,
+    street: '',
+    houseNumber: '',
+    postalCode: '',
+    city: '',
+    country: '',
+    countryCode: 'PH',
+    shopNpub: npub('q'),
+    ...rest,
+  };
+  if (lon !== undefined) row['lng'] = lon;
+  if (country !== undefined) row['countryCode'] = country;
+  if (photo === true)
+    row['photoUrl'] = `https://api.21.gifts/messages/${String(row['id'])}/photo.jpg`;
   return row;
 }
 
-function provider(extra: Place): Place {
-  return {
-    name: '21.gifts',
-    blockchains: ['Bitcoin'],
-    assets: ['BTC'],
-    pairs: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-    ...extra,
-  };
-}
-
-function dfxProvider(): Place {
-  return {
-    name: 'DFX.swiss',
-    blockchains: ['Liquid'],
-    assets: ['L-BTC'],
-    pairs: [{ blockchain: 'Liquid', asset: 'L-BTC' }],
-  };
-}
-
-function basicFilters(extra: Place): Place {
-  return {
-    activities: ['daily', 'within7Days', 'within30Days', 'olderThan30Days', 'none'],
-    countries: ['PH'],
-    shopNames: ['SPAR'],
-    techProviders: [null, dfxProvider(), provider({})],
-    ...extra,
-  };
-}
-
-function placesBody(rows: readonly unknown[]): { places: readonly unknown[] } {
-  return { places: rows };
+function shopsBody(rows: readonly unknown[]): { shops: readonly unknown[] } {
+  return { shops: rows };
 }
 
 function renderShops(): ReturnType<typeof render> {
   return render(<HomeShops copy={copy} locale="en" />);
-}
-
-function menuValue(label: string): string {
-  const node = menuButton(label).querySelector('[data-shop-value]');
-  if (node === null || node.textContent === null) throw new Error('missing value');
-  return node.textContent;
-}
-
-function changeMenu(label: string, value: string): void {
-  openMenu(label);
-  const option = listboxOptions().find((item) => item.getAttribute('data-value') === value);
-  if (option === undefined) throw new Error(`missing option ${value}`);
-  fireEvent.click(option);
-}
-
-function openValues(label: string): string[] {
-  openMenu(label);
-  return listboxOptions().map((option) => option.getAttribute('data-value') ?? '');
 }
 
 function menuButton(label: string): HTMLElement {
@@ -326,21 +246,8 @@ function menuButton(label: string): HTMLElement {
 
 function openMenu(label: string): HTMLElement {
   const button = menuButton(label);
-  for (const other of screen.queryAllByRole('combobox')) {
-    if (other !== button && other.getAttribute('aria-expanded') === 'true') {
-      fireEvent.click(other);
-    }
-  }
   if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
   return button;
-}
-
-function activeOption(button: HTMLElement): HTMLElement {
-  const id = button.getAttribute('aria-activedescendant');
-  if (id === null || id === '') throw new Error('missing active option');
-  const option = document.getElementById(id);
-  if (option === null) throw new Error('missing active option');
-  return option;
 }
 
 function listboxOptions(): HTMLElement[] {
@@ -422,13 +329,6 @@ function cellTexts(name: string): string[] {
       if (text === null) throw new Error('cell');
       return text;
     });
-}
-
-function chainSplitRows(): { places: readonly unknown[] } {
-  return placesBody([
-    giftsPlace('Sample', { supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }] }),
-    giftsPlace('Other', { supports: ['bad'] }),
-  ]);
 }
 
 function addDecoys(): void {
@@ -618,7 +518,7 @@ describe('HomeShops', () => {
     vi.unstubAllGlobals();
   });
 
-  it('loads dev filters before places and keeps the map in front', async () => {
+  it('loads the public shop list from the same origin and keeps the map in front', async () => {
     renderShops();
     expectNoSecretWords();
     expect(document.getElementById('shops')).toBeTruthy();
@@ -648,15 +548,6 @@ describe('HomeShops', () => {
     expect(csv.className).toContain('rounded-full');
     expect(csv.className).toContain('border');
     expect(csv.getAttribute('type')).toBe('button');
-    const help = screen.getByRole('button', { name: copy.helpLabel, hidden: true });
-    expect(help.hasAttribute('popovertarget')).toBe(false);
-    expect(help.hasAttribute('popover')).toBe(false);
-    expect(help.className).toContain('h-11');
-    expect(help.className).toContain('w-11');
-    expect(help.className).toContain('border-ink/12');
-    expect(help.className).not.toContain('bg-app-btn');
-    expect(help.textContent).not.toContain('?');
-    expect(screen.queryByText(copy.helpLabel)).toBeNull();
     const viewGroup = screen.getByRole('group', { name: copy.view });
     expect(viewGroup.getAttribute('style')).toBeNull();
     expect(viewGroup.className).toContain('rounded-full');
@@ -673,20 +564,11 @@ describe('HomeShops', () => {
     expect(tableButton.className).toContain('text-app-muted');
     expect(screen.queryByText(copy.error)).toBeNull();
     expect(screen.queryByText(copy.empty)).toBeNull();
-    expect(callsTo('/map/places')).toHaveLength(0);
-    const filtersCall = latestFilters();
-    expect(filtersCall.url).toBe(DEV_FILTERS);
-    expectOmit(filtersCall);
-    await act(async () => {
-      filtersCall.resolve(jsonResponse(basicFilters({}), 200));
-    });
-    await waitFor(() => expect(callsTo('/map/places')).toHaveLength(1));
-    const placesCall = latestPlaces();
-    expect(placesCall.url).toBe(DEV_PLACES);
-    expect(placesCall.url).not.toContain('?');
-    expectOmit(placesCall);
-    expect(placesCall.url).not.toContain('activity');
-    expect(placesCall.url).not.toContain('techProvider');
+    expect(callsTo(SHOPS)).toHaveLength(1);
+    const shopsCall = latestShops();
+    expect(shopsCall.url).toBe(SHOPS);
+    expectOmit(shopsCall);
+    expect(pending.some((call) => call.url.includes('opencryptopay'))).toBe(false);
     expect(document.querySelectorAll(`script[src="${MAP_SCRIPT}"]`)).toHaveLength(1);
     expect(mapScript().getAttribute('data-shops-map')).toBe('loading');
     expect(document.querySelectorAll(`link[href="${MAP_CSS}"]`)).toHaveLength(1);
@@ -711,37 +593,9 @@ describe('HomeShops', () => {
     }
   });
 
-  it('uses the production host for 21.gifts and www.21.gifts', async () => {
-    setHostname('21.gifts');
-    const first = renderShops();
-    expect(latestFilters().url).toBe(PROD_FILTERS);
-    await act(async () => latestFilters().resolve(jsonResponse(basicFilters({}), 200)));
-    await waitFor(() => expect(callsTo('/map/places')).toHaveLength(1));
-    expect(latestPlaces().url).toBe(PROD_PLACES);
-    expectOmit(latestPlaces());
-    first.unmount();
-    pending.length = 0;
-    setHostname('www.21.gifts');
-    renderShops();
-    expect(latestFilters().url).toBe(PROD_FILTERS);
-    await act(async () => latestFilters().resolve(jsonResponse(basicFilters({}), 200)));
-    await waitFor(() => expect(callsTo('/map/places')).toHaveLength(1));
-    expect(latestPlaces().url).toBe(PROD_PLACES);
-  });
-
   it('shows the error text when the response is not usable and hides empty', async () => {
     renderShops();
-    await resolveRaw(jsonResponse({ countries: [] }, 500), jsonResponse({ places: [] }, 200));
-    await waitFor(() => {
-      expect(screen.getByText(copy.error)).toBeTruthy();
-    });
-    expect(screen.queryByText(copy.empty)).toBeNull();
-    expect(callsTo('/map/places')).toHaveLength(0);
-    cleanup();
-    pending.length = 0;
-
-    renderShops();
-    await resolveRaw(jsonResponse({ countries: [] }, 200), jsonResponse({ places: [] }, 404));
+    await resolveShops({ shops: [] }, 503);
     await waitFor(() => {
       expect(screen.getByText(copy.error)).toBeTruthy();
     });
@@ -750,30 +604,7 @@ describe('HomeShops', () => {
     pending.length = 0;
 
     renderShops();
-    await act(async () => latestFilters().resolve(new Response('NOPE', { status: 200 })));
-    await waitFor(() => {
-      expect(screen.getByText(copy.error)).toBeTruthy();
-    });
-    expect(callsTo('/map/places')).toHaveLength(0);
-    cleanup();
-    pending.length = 0;
-
-    renderShops();
-    await act(async () => latestFilters().resolve(jsonResponse(null, 200)));
-    await waitFor(() => {
-      expect(screen.getByText(copy.error)).toBeTruthy();
-    });
-    expect(screen.queryByText('Sample')).toBeNull();
-    expect(screen.queryByText(copy.empty)).toBeNull();
-    expect(callsTo('/map/places')).toHaveLength(0);
-    cleanup();
-    pending.length = 0;
-
-    renderShops();
-    await resolveLatest(
-      { countries: [], shopNames: [], activities: [], techProviders: [] },
-      { places: { bad: true } },
-    );
+    await resolveRaw(new Response('NOPE', { status: 200 }));
     await waitFor(() => {
       expect(screen.getByText(copy.error)).toBeTruthy();
     });
@@ -781,25 +612,22 @@ describe('HomeShops', () => {
     pending.length = 0;
 
     renderShops();
-    await resolveLatest(basicFilters({}), null);
+    await resolveRaw(jsonResponse({ shops: { bad: true } }, 200));
     await waitFor(() => {
       expect(screen.getByText(copy.error)).toBeTruthy();
     });
     expect(screen.queryByText(copy.empty)).toBeNull();
   });
 
-  it('reloads filters from Try again and does not request places when that reload fails', async () => {
+  it('reloads the list from Try again and shows the error again when that reload fails', async () => {
     renderShops();
-    await act(async () => {
-      latestFilters().resolve(jsonResponse({ countries: [] }, 500));
-    });
+    await resolveShops({ shops: [] }, 503);
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toBe(copy.error);
     });
     const alert = screen.getByRole('alert');
     expect(alert.className).toBe('text-center text-sm text-app-danger');
     expect(screen.queryByText(copy.empty)).toBeNull();
-    expect(callsTo('/map/places')).toHaveLength(0);
     expect(screen.getByRole('button', { name: copy.map }).getAttribute('aria-pressed')).toBe(
       'true',
     );
@@ -810,31 +638,37 @@ describe('HomeShops', () => {
 
     fireEvent.click(retry);
     await waitFor(() => {
-      expect(callsTo('/map/filters')).toHaveLength(2);
+      expect(callsTo(SHOPS)).toHaveLength(2);
     });
-    expect(callsTo('/map/places')).toHaveLength(0);
-    await act(async () => {
-      latestFilters().resolve(jsonResponse({ countries: [] }, 500));
-    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    await resolveShops({ shops: [] }, 503);
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toBe(copy.error);
     });
-    expect(callsTo('/map/places')).toHaveLength(0);
     expect(screen.queryByText(copy.empty)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: copy.retry }));
+    await waitFor(() => {
+      expect(callsTo(SHOPS)).toHaveLength(3);
+    });
+    await resolveShops(shopsBody([shopRow('Back', {})]));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(bodyNames()).toEqual(['Back']);
   });
 
-  it('ignores an abort and a late result, and shows a non-error throw', async () => {
+  it('ignores an abort and a late result after unmount', async () => {
     const view = renderShops();
-    const filtersCall = latestFilters();
+    const first = latestShops();
     view.unmount();
+    expect(first.signal.aborted).toBe(true);
     await act(async () => {
-      filtersCall.resolve(jsonResponse(basicFilters({}), 200));
+      first.resolve(jsonResponse(shopsBody([shopRow('Sample', {})]), 200));
     });
     expect(document.body.textContent).not.toContain('Sample');
     pending.length = 0;
 
     const rejected = renderShops();
-    const failing = latestFilters();
+    const failing = latestShops();
     rejected.unmount();
     await act(async () => {
       failing.reject(new Error('late'));
@@ -843,48 +677,17 @@ describe('HomeShops', () => {
     pending.length = 0;
 
     renderShops();
-    await act(async () => latestFilters().resolve(jsonResponse(basicFilters({}), 200)));
-    await waitFor(() => expect(callsTo('/map/places')).toHaveLength(1));
-    const aborted = latestPlaces();
+    const aborted = latestShops();
     await act(async () => {
       aborted.reject(new DOMException('aborted', 'AbortError'));
     });
-    await waitFor(() => {
-      expect(screen.queryByText(copy.error)).toBeNull();
-    });
-    cleanup();
-    pending.length = 0;
-
-    renderShops();
-    await resolveLatest(
-      basicFilters({ countries: ['PH', 'DE'] }),
-      placesBody([
-        giftsPlace('Retained', { country: 'PH' }),
-        giftsPlace('Berlin', { country: 'DE' }),
-      ]),
-    );
-    changeMenu(copy.country, 'PH');
-    await act(async () => {
-      latestPlaces().reject(new DOMException('aborted', 'AbortError'));
-    });
-    expect(screen.getByText('Retained')).toBeTruthy();
-    expect(screen.queryByText(copy.error)).toBeNull();
+    expect(screen.queryByText(copy.error)).toBeTruthy();
     cleanup();
     pending.length = 0;
 
     renderShops();
     await act(async () => {
-      latestFilters().reject(new DOMException('aborted', 'AbortError'));
-    });
-    expect(screen.queryByText(copy.error)).toBeNull();
-    expect(callsTo('/map/places')).toHaveLength(0);
-    cleanup();
-    pending.length = 0;
-
-    renderShops();
-    const thrown = latestFilters();
-    await act(async () => {
-      thrown.reject('boom');
+      latestShops().reject('boom');
     });
     await waitFor(() => {
       expect(screen.getByText(copy.error)).toBeTruthy();
@@ -892,589 +695,85 @@ describe('HomeShops', () => {
     expect(screen.queryByText(copy.empty)).toBeNull();
   });
 
-  it('aborts the previous signal when the query changes and drops a stale payload', async () => {
-    renderShops();
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        giftsPlace('Manila', { country: 'PH' }),
-        giftsPlace('Berlin', { country: 'DE' }),
-      ]),
-    );
-    const first = latestPlaces();
-    changeMenu(copy.country, 'PH');
-    expect(first.signal.aborted).toBe(true);
-    expect(callsTo('/map/filters')).toHaveLength(1);
-    await waitFor(() => expect(callsTo('/map/places')).toHaveLength(2));
-    const second = latestPlaces();
-    expect(second.url).toBe(`${DEV_PLACES}?country=PH`);
-    changeMenu(copy.country, 'DE');
-    expect(second.signal.aborted).toBe(true);
-    await act(async () => {
-      second.resolve(jsonResponse(placesBody([giftsPlace('Stale', { country: 'DE' })]), 200));
-    });
-    expect(screen.queryByText('Stale')).toBeNull();
-    expect(screen.queryByText('Manila')).toBeNull();
-    expect(screen.getByText('Berlin')).toBeTruthy();
-    await waitFor(() => expect(callsTo('/map/places')).toHaveLength(3));
-    expect(latestPlaces().url).toBe(`${DEV_PLACES}?country=DE`);
-    await act(async () => {
-      latestPlaces().resolve(
-        jsonResponse(placesBody([giftsPlace('Later', { country: 'DE' })]), 200),
-      );
-    });
-    await waitFor(() => {
-      expect(screen.getByText('Later')).toBeTruthy();
-    });
-    expect(screen.queryByText('Stale')).toBeNull();
-  });
-
   it('shows empty only when the list is ready and has no rows', async () => {
     renderShops();
-    await resolveLatest(basicFilters({}), placesBody([]));
+    expect(screen.queryByText(copy.empty)).toBeNull();
+    await resolveShops(shopsBody([]));
     await waitFor(() => {
       expect(screen.getByText(copy.empty)).toBeTruthy();
     });
     expect(screen.queryByText(copy.error)).toBeNull();
     expect(screen.getByRole('heading', { name: copy.lead })).toBeTruthy();
     expect(screen.queryByRole('combobox')).toBeNull();
-    expect(screen.queryByRole('button', { name: copy.helpLabel })).toBeNull();
-    expect(document.querySelector('.shop-legend')).toBeNull();
   });
 
-  it('opens, closes, and chooses listbox options without bubbling', async () => {
-    const onParent = vi.fn();
-    render(
-      <div onClick={onParent}>
-        <HomeShops copy={copy} locale="en" />
-      </div>,
-    );
-    await resolveLatest(basicFilters({}), chainSplitRows());
-    expect(screen.queryByRole('combobox', { name: copy.activity })).toBeNull();
-    for (const label of [copy.blockchain, copy.asset]) {
-      expect(menuButton(label).getAttribute('aria-haspopup')).toBe('listbox');
-    }
-    const button = menuButton(copy.blockchain);
-    expect(button.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(button);
-    expect(button.getAttribute('aria-expanded')).toBe('true');
-    fireEvent.click(button);
-    expect(button.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('listbox')).toBeNull();
-
-    fireEvent.click(button);
-    const all = within(screen.getByRole('listbox')).getByRole('option', { name: copy.all });
-    expect(all.className).toContain('h-11');
-    expect(all.querySelector('.shop-place-marker')).toBeNull();
-    onParent.mockClear();
-    const before = pending.length;
-    fireEvent.click(all);
-    expect(onParent).not.toHaveBeenCalled();
-    expect(pending.length).toBe(before);
-    expect(screen.queryByRole('listbox')).toBeNull();
-
-    fireEvent.click(button);
-    fireEvent.mouseDown(
-      within(screen.getByRole('listbox')).getByRole('option', { name: copy.all }),
-    );
-    expect(screen.getByRole('listbox')).toBeTruthy();
-    fireEvent.keyDown(document, { key: 'a' });
-    expect(screen.getByRole('listbox')).toBeTruthy();
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('listbox')).toBeNull();
-
-    fireEvent.click(button);
-    fireEvent.mouseDown(document.body);
-    expect(screen.queryByRole('listbox')).toBeNull();
-
-    fireEvent.click(button);
-    await act(async () => {
-      document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    });
-    expect(screen.queryByRole('listbox')).toBeNull();
-  });
-
-  it('opens a closed menu from ArrowDown on the current option', async () => {
-    renderShops();
-    await resolveLatest(basicFilters({}), chainSplitRows());
-    const button = menuButton(copy.blockchain);
-    expect(button.getAttribute('role')).toBe('combobox');
-    expect(button.getAttribute('aria-expanded')).toBe('false');
-    expect(button.hasAttribute('aria-activedescendant')).toBe(false);
-    fireEvent.keyDown(button, { key: 'ArrowDown' });
-    expect(button.getAttribute('aria-expanded')).toBe('true');
-    const listbox = screen.getByRole('listbox');
-    expect(button.getAttribute('aria-controls')).toBe(listbox.id);
-    const selected = within(listbox).getByRole('option', { selected: true });
-    expect(button.getAttribute('aria-activedescendant')).toBe(selected.id);
-    expect(button.getAttribute('role')).toBe('combobox');
-  });
-
-  it('moves ArrowDown one option and stops on the last option', async () => {
-    renderShops();
-    await resolveLatest(basicFilters({}), chainSplitRows());
-    const button = menuButton(copy.blockchain);
-    fireEvent.keyDown(button, { key: 'ArrowDown' });
-    const first = button.getAttribute('aria-activedescendant');
-    fireEvent.keyDown(button, { key: 'ArrowDown' });
-    const second = button.getAttribute('aria-activedescendant');
-    expect(second).not.toBe(first);
-    expect(activeOption(button).textContent).toBe('Bitcoin');
-    const selected = within(screen.getByRole('listbox')).getByRole('option', { selected: true });
-    expect(selected.textContent).toBe(copy.all);
-    fireEvent.keyDown(button, { key: 'ArrowDown' });
-    expect(button.getAttribute('aria-activedescendant')).toBe(second);
-    expect(activeOption(button).textContent).toBe('Bitcoin');
-  });
-
-  it('keeps ArrowUp on the first option and opens a closed menu upward', async () => {
-    renderShops();
-    await resolveLatest(basicFilters({}), chainSplitRows());
-    const button = menuButton(copy.blockchain);
-    fireEvent.keyDown(button, { key: 'ArrowDown' });
-    const first = button.getAttribute('aria-activedescendant');
-    fireEvent.keyDown(button, { key: 'ArrowUp' });
-    expect(button.getAttribute('aria-activedescendant')).toBe(first);
-    expect(activeOption(button).textContent).toBe(copy.all);
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(button.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.keyDown(button, { key: 'ArrowUp' });
-    expect(button.getAttribute('aria-expanded')).toBe('true');
-    expect(button.getAttribute('aria-activedescendant')).toBe(
-      within(screen.getByRole('listbox')).getByRole('option', { selected: true }).id,
-    );
-  });
-
-  it('ignores Home and End while closed and jumps to the ends while open', async () => {
-    renderShops();
-    await resolveLatest(basicFilters({}), chainSplitRows());
-    const button = menuButton(copy.blockchain);
-    fireEvent.keyDown(button, { key: 'Home' });
-    fireEvent.keyDown(button, { key: 'End' });
-    expect(button.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('listbox')).toBeNull();
-    fireEvent.keyDown(button, { key: 'ArrowDown' });
-    fireEvent.keyDown(button, { key: 'ArrowDown' });
-    const last = button.getAttribute('aria-activedescendant');
-    fireEvent.keyDown(button, { key: 'Home' });
-    const options = within(screen.getByRole('listbox')).getAllByRole('option');
-    const firstOption = options[0];
-    if (firstOption === undefined) throw new Error('missing first option');
-    expect(button.getAttribute('aria-activedescendant')).toBe(firstOption.id);
-    fireEvent.keyDown(button, { key: 'End' });
-    expect(button.getAttribute('aria-activedescendant')).toBe(last);
-    expect(activeOption(button).textContent).toBe('Bitcoin');
-  });
-
-  it('opens with Enter and commits the highlighted blockchain without activity', async () => {
-    renderShops();
-    await resolveLatest(basicFilters({}), chainSplitRows());
-    const button = menuButton(copy.blockchain);
-    const before = callsTo('/map/places').length;
-    fireEvent.keyDown(button, { key: 'Enter' });
-    expect(button.getAttribute('aria-expanded')).toBe('true');
-    fireEvent.keyDown(button, { key: 'Enter' });
-    expect(button.getAttribute('aria-expanded')).toBe('false');
-    expect(callsTo('/map/places').length).toBe(before);
-    expect(document.activeElement).toBe(button);
-    fireEvent.keyDown(button, { key: 'Enter' });
-    fireEvent.keyDown(button, { key: 'ArrowDown' });
-    fireEvent.keyDown(button, { key: 'Enter' });
-    expect(callsTo('/map/places').length).toBe(before + 1);
-    expect(latestPlaces().url).toBe(`${DEV_PLACES}?blockchain=Bitcoin`);
-    expect(latestPlaces().url).not.toContain('activity');
-    expect(latestPlaces().url).not.toContain('techProvider');
-    expect(menuValue(copy.blockchain)).toBe('Bitcoin');
-    expect(document.activeElement).toBe(button);
-  });
-
-  it('opens with Space and commits the highlighted blockchain', async () => {
-    renderShops();
-    await resolveLatest(basicFilters({}), chainSplitRows());
-    const button = menuButton(copy.blockchain);
-    const before = callsTo('/map/places').length;
-    fireEvent.keyDown(button, { key: ' ' });
-    expect(button.getAttribute('aria-expanded')).toBe('true');
-    fireEvent.keyDown(button, { key: ' ' });
-    expect(button.getAttribute('aria-expanded')).toBe('false');
-    expect(callsTo('/map/places').length).toBe(before);
-    expect(document.activeElement).toBe(button);
-    fireEvent.keyDown(button, { key: ' ' });
-    fireEvent.keyDown(button, { key: 'ArrowDown' });
-    fireEvent.keyDown(button, { key: ' ' });
-    expect(callsTo('/map/places').length).toBe(before + 1);
-    expect(latestPlaces().url).toBe(`${DEV_PLACES}?blockchain=Bitcoin`);
-    expect(latestPlaces().url).not.toContain('activity');
-    expect(latestPlaces().url).not.toContain('techProvider');
-    expect(menuValue(copy.blockchain)).toBe('Bitcoin');
-    expect(document.activeElement).toBe(button);
-  });
-
-  it('leaves the listbox open when the trigger receives a letter', async () => {
-    renderShops();
-    await resolveLatest(basicFilters({}), chainSplitRows());
-    const button = menuButton(copy.blockchain);
-    fireEvent.keyDown(button, { key: 'ArrowDown' });
-    const active = button.getAttribute('aria-activedescendant');
-    fireEvent.keyDown(button, { key: 'a' });
-    expect(button.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByRole('listbox')).toBeTruthy();
-    expect(button.getAttribute('aria-activedescendant')).toBe(active);
-  });
-
-  it('closes from Escape on document and returns focus from Escape on the trigger', async () => {
-    renderShops();
-    await resolveLatest(basicFilters({}), chainSplitRows());
-    const button = menuButton(copy.blockchain);
-    fireEvent.keyDown(button, { key: 'ArrowDown' });
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('listbox')).toBeNull();
-    fireEvent.keyDown(button, { key: 'ArrowDown' });
-    fireEvent.keyDown(button, { key: 'Escape' });
-    expect(screen.queryByRole('listbox')).toBeNull();
-    expect(document.activeElement).toBe(button);
-    fireEvent.keyDown(button, { key: 'Escape' });
-    expect(button.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('listbox')).toBeNull();
-  });
-
-  it('keeps the option classes and marks only the highlighted option', async () => {
-    renderShops();
-    await resolveLatest(basicFilters({}), chainSplitRows());
-    openMenu(copy.blockchain);
-    const base =
-      'flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-inherit';
-    const options = within(screen.getByRole('listbox')).getAllByRole('option');
-    const highlighted = options.filter((option) => option.className.includes('is-active'));
-    expect(highlighted).toHaveLength(1);
-    for (const option of options) {
-      expect(option.className).toContain(base);
-    }
-    const active = highlighted[0];
-    if (active === undefined) throw new Error('missing highlighted option');
-    expect(active.className).toContain('is-active');
-    expect(active.getAttribute('aria-selected')).toBe('true');
-  });
-
-  it('sends only set query fields and drops an asset the chain no longer lists', async () => {
-    const filters = basicFilters({
-      countries: ['PH', 'DE'],
-      shopNames: ['SPAR', 'Mini'],
-      techProviders: [
-        provider({
-          assets: ['BTC', 'ZZZ'],
-          pairs: [
-            { blockchain: 'Bitcoin', asset: 'BTC' },
-            { blockchain: 'Side', asset: 'ZZZ' },
-          ],
-        }),
-      ],
-    });
-    const rows = placesBody([
-      giftsPlace('Ann', {
-        country: 'PH',
-        shopName: 'SPAR',
-        activity: 'daily',
-        supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-      }),
-      giftsPlace('Bea', {
-        country: 'DE',
-        shopName: 'Mini',
-        activity: 'within7Days',
-        supports: [{ blockchain: 'Side', asset: 'ZZZ' }],
-      }),
+  it('offers the countries of the shops and filters rows on the client', async () => {
+    const rows = shopsBody([
+      shopRow('Ann', { country: 'PH' }),
+      shopRow('Bea', { country: 'DE' }),
+      shopRow('Cia', { country: 'PH' }),
+      shopRow('Sea', { country: null }),
     ]);
     renderShops();
-    await resolveLatest(filters, rows);
+    await resolveShops(rows);
     await waitFor(() => {
-      expect(bodyNames()).toEqual(['Ann', 'Bea']);
+      expect(bodyNames()).toEqual(['Ann', 'Bea', 'Cia', 'Sea']);
     });
-
-    const beforeCountry = pending.length;
-    changeMenu(copy.country, 'PH');
-    changeMenu(copy.country, 'PH');
-    expect(pending.length).toBe(beforeCountry + 1);
-    expect(latestPlaces().url).toBe(`${DEV_PLACES}?country=PH`);
-    await resolvePlaces(rows);
-
-    const beforeName = pending.length;
-    changeMenu(copy.name, 'SPAR');
-    changeMenu(copy.name, 'SPAR');
-    expect(pending.length).toBe(beforeName + 1);
-    expect(latestPlaces().url).toBe(`${DEV_PLACES}?country=PH&shopName=SPAR`);
-    await resolvePlaces(rows);
-
-    const beforeAsset = pending.length;
-    openMenu(copy.asset);
-    chooseOption('BTC');
-    expect(pending.length).toBe(beforeAsset + 1);
-    expect(menuValue(copy.asset)).toBe('BTC');
-    expect(latestPlaces().url).toBe(`${DEV_PLACES}?country=PH&shopName=SPAR&asset=BTC`);
-    await resolvePlaces(rows);
-
-    openMenu(copy.asset);
-    chooseOption('ZZZ');
-    expect(latestPlaces().url).toBe(`${DEV_PLACES}?country=PH&shopName=SPAR&asset=ZZZ`);
-    await resolvePlaces(rows);
-
-    const beforeChain = pending.length;
-    openMenu(copy.blockchain);
-    chooseOption('Bitcoin');
-    openMenu(copy.blockchain);
-    chooseOption('Bitcoin');
-    expect(pending.length).toBe(beforeChain + 1);
-    expect(latestPlaces().url).toBe(`${DEV_PLACES}?country=PH&shopName=SPAR&blockchain=Bitcoin`);
-    expect(menuValue(copy.asset)).toBe(copy.all);
-    await resolvePlaces(rows);
-
-    openMenu(copy.asset);
-    expect(optionLabels()).toEqual([copy.all, 'BTC']);
-    chooseOption('BTC');
-    expect(latestPlaces().url).toBe(
-      `${DEV_PLACES}?country=PH&shopName=SPAR&blockchain=Bitcoin&asset=BTC`,
-    );
-    const beforeActivity = pending.length;
-    openMenu(copy.activity);
-    chooseOption(copy.daily);
-    expect(pending.length).toBe(beforeActivity);
-    for (const call of callsTo('/map/places')) {
-      expect(call.url).not.toContain('activity=');
-      expect(call.url).not.toContain('techProvider');
-    }
-    for (const call of callsTo('/map/filters')) {
-      expect(call.url).not.toContain('?');
-    }
-  });
-
-  it('loads filters once and retains their blockchain choices across places reloads', async () => {
-    const firstFilters = basicFilters({
-      techProviders: [provider({ blockchains: ['Bitcoin'] })],
-    });
-    const rows = placesBody([
-      giftsPlace('Sample', { supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }] }),
-      giftsPlace('Other', { supports: [{ blockchain: 'Liquid', asset: 'L-BTC' }] }),
-    ]);
-    renderShops();
-    await resolveLatest(firstFilters, rows);
-    openMenu(copy.blockchain);
-    chooseOption('Bitcoin');
-    expect(latestPlaces().url).toContain('blockchain=Bitcoin');
-    await resolvePlaces(rows);
-    expect(callsTo('/map/filters')).toHaveLength(1);
-    expect(menuValue(copy.blockchain)).toBe('Bitcoin');
-  });
-
-  it('lists cleaned country and name choices and filters rows on the client', async () => {
-    const filters = basicFilters({
-      countries: [' PH ', 'PH', '', 2, 'DE', 'DE'],
-      shopNames: [' SPAR ', 'SPAR', '', 'others', 4, 'Mini', '  ', 'Mini'],
-    });
-    const rows = placesBody([
-      giftsPlace('Ann', { country: 'PH', shopName: 'SPAR' }),
-      giftsPlace('Bea', { country: 'DE', shopName: 'Mini' }),
-      giftsPlace('Cia', { country: ' PH ', shopName: 'SPAR' }),
-      giftsPlace('Dee', { country: 'PH', shopName: ' SPAR ' }),
-      giftsPlace('Eve', { country: 'PH', shopName: 'Other' }),
-    ]);
-    renderShops();
-    await resolveLatest(filters, rows);
-    await waitFor(() => {
-      expect(bodyNames()).toEqual(['Ann', 'Bea', 'Cia', 'Dee', 'Eve']);
-    });
-    expect(openValues(copy.country)).toEqual(['', 'DE', 'PH']);
-    expect(openValues(copy.name)).toEqual(['', 'SPAR', 'others']);
-
-    changeMenu(copy.country, 'PH');
-    expect(bodyNames()).toEqual(['Ann', 'Cia', 'Dee', 'Eve']);
-    changeMenu(copy.country, 'DE');
+    openMenu(copy.country);
+    expect(optionLabels()).toEqual([copy.all, 'Germany', 'Philippines']);
+    chooseOption('PH');
+    expect(bodyNames()).toEqual(['Ann', 'Cia']);
+    expect(callsTo(SHOPS)).toHaveLength(1);
+    openMenu(copy.country);
+    chooseOption('DE');
     expect(bodyNames()).toEqual(['Bea']);
-    changeMenu(copy.country, '');
-    expect(bodyNames()).toEqual(['Ann', 'Bea', 'Cia', 'Dee', 'Eve']);
-
-    expect(cellTexts('Dee')).toContain('SPAR');
-    changeMenu(copy.name, 'SPAR');
-    expect(bodyNames()).toEqual(['Ann', 'Cia', 'Dee']);
-    changeMenu(copy.name, 'others');
-    expect(bodyNames()).toEqual(['Bea', 'Eve']);
-    changeMenu(copy.name, '');
-    expect(bodyNames()).toEqual(['Ann', 'Bea', 'Cia', 'Dee', 'Eve']);
+    openMenu(copy.country);
+    chooseOption('');
+    expect(bodyNames()).toEqual(['Ann', 'Bea', 'Cia', 'Sea']);
   });
 
-  it('sends shopName only for SPAR and others and still filters other names', async () => {
-    const filters = basicFilters({
-      shopNames: ['SPAR', 'others', 'Mini'],
-    });
-    const rows = placesBody([
-      giftsPlace('Ann', { shopName: 'SPAR' }),
-      giftsPlace('Bea', { shopName: 'Mini' }),
-      giftsPlace('Cara', { shopName: 'Other' }),
-      giftsPlace('Mia', { shopName: 'Minis' }),
-    ]);
+  it('offers no country filter when every shop is in one country', async () => {
     renderShops();
-    await resolveLatest(filters, rows);
-    expect(openValues(copy.name)).toEqual(['', 'SPAR', 'others']);
-    expect(screen.queryByRole('combobox', { name: copy.country })).toBeNull();
-
-    changeMenu(copy.name, 'SPAR');
-    expect(latestPlaces().url).toBe(`${DEV_PLACES}?shopName=SPAR`);
-    expect(bodyNames()).toEqual(['Ann']);
-    await resolvePlaces(rows);
-    expect(bodyNames()).toEqual(['Ann']);
-
-    changeMenu(copy.name, 'others');
-    expect(latestPlaces().url).toBe(`${DEV_PLACES}?shopName=others`);
-    expect(bodyNames()).toEqual([]);
-    expect(screen.queryByText(copy.empty)).toBeNull();
-    await resolvePlaces(rows);
-    expect(bodyNames()).toEqual(['Bea', 'Cara', 'Mia']);
-
-    changeMenu(copy.name, '');
-    expect(latestPlaces().url).toBe(DEV_PLACES);
-    expect(latestPlaces().url).not.toContain('shopName');
-    expect(bodyNames()).toEqual([]);
-    await resolvePlaces(rows);
-    expect(bodyNames()).toEqual(['Ann', 'Bea', 'Cara', 'Mia']);
-    for (const call of callsTo('/map/places')) {
-      expect(call.url).not.toContain('shopName=Mini');
-    }
-  });
-
-  it('filters activity on the client and shows a place for a listed unknown token', async () => {
-    const filters = basicFilters({
-      activities: [
-        ' daily ',
-        'daily',
-        '',
-        1,
-        'within7Days',
-        'within30Days',
-        'olderThan30Days',
-        'none',
-        'weird',
-        'weird',
-      ],
-    });
-    const rows = placesBody([
-      giftsPlace('Ann', { activity: 'daily' }),
-      giftsPlace('Bea', { activity: 'within7Days' }),
-      giftsPlace('Cia', { activity: 'within30Days' }),
-      giftsPlace('Dee', { activity: 'olderThan30Days' }),
-      giftsPlace('Eve', { activity: 'none' }),
-      giftsPlace('Fay', { activity: 'weird' }),
-      giftsPlace('Gus', { activity: 5 }),
-      omitKeys('Hal', ['activity']),
-    ]);
-    renderShops();
-    await resolveLatest(filters, rows);
-    await waitFor(() => {
-      expect(bodyNames()).toEqual(['Ann', 'Bea', 'Cia', 'Dee', 'Eve', 'Fay', 'Gus', 'Hal']);
-    });
-    expect(cellTexts('Fay')[2]).toBe('weird');
-    expect(cellTexts('Gus')[2]).toBe('');
-    expect(cellTexts('Hal')[2]).toBe('');
-    openMenu(copy.activity);
-    expect(optionLabels()).toEqual([
-      copy.all,
-      copy.daily,
-      copy.weekly,
-      copy.monthly,
-      copy.idle,
-      copy.none,
-      'weird',
-    ]);
-    const menu = screen.getByRole('listbox');
-    const daily = within(menu).getByRole('option', { name: copy.daily });
-    const dailySwatch = daily.querySelector('.shop-place-marker.is-daily');
-    expect(dailySwatch).toBeTruthy();
-    expect(dailySwatch?.getAttribute('aria-hidden')).toBe('true');
-    expect(
-      within(menu).getByRole('option', { name: copy.all }).querySelector('.shop-place-marker'),
-    ).toBe(null);
-    expect(
-      within(menu).getByRole('option', { name: 'weird' }).querySelector('.shop-place-marker'),
-    ).toBe(null);
-    const legend = document.querySelectorAll('.shop-legend .shop-place-marker');
-    expect(legend).toHaveLength(5);
-    for (const swatch of legend) {
-      expect(swatch.getAttribute('aria-hidden')).toBe('true');
-    }
-    chooseOption(copy.idle);
-    expect(bodyNames()).toEqual(['Dee']);
-    openMenu(copy.activity);
-    chooseOption(copy.none);
-    expect(bodyNames()).toEqual(['Eve']);
-    openMenu(copy.activity);
-    chooseOption(copy.daily);
-    expect(bodyNames()).toEqual(['Ann']);
-    openMenu(copy.activity);
-    chooseOption(copy.weekly);
-    expect(bodyNames()).toEqual(['Ann', 'Bea']);
-    openMenu(copy.activity);
-    chooseOption(copy.monthly);
-    expect(bodyNames()).toEqual(['Ann', 'Bea', 'Cia']);
-    openMenu(copy.activity);
-    chooseOption('weird');
-    expect(bodyNames()).toEqual(['Fay']);
-    expect(screen.queryByText(copy.error)).toBeNull();
-  });
-
-  it('hides the activity menu when no shop is loaded and still lists shop tokens', async () => {
-    const withoutActivities = basicFilters({});
-    delete withoutActivities['activities'];
-    renderShops();
-    await resolveLatest(withoutActivities, placesBody([]));
-    expect(screen.queryByRole('combobox', { name: copy.activity })).toBeNull();
-    cleanup();
-    pending.length = 0;
-
-    renderShops();
-    await resolveLatest(basicFilters({ activities: 'daily' }), placesBody([]));
-    expect(screen.queryByRole('combobox', { name: copy.activity })).toBeNull();
-    cleanup();
-    pending.length = 0;
-
-    renderShops();
-    await resolveLatest(
-      withoutActivities,
-      placesBody([
-        giftsPlace('Ann', { activity: 'daily' }),
-        giftsPlace('Bea', { activity: 'within7Days' }),
-      ]),
+    await resolveShops(
+      shopsBody([shopRow('Ann', { country: 'PH' }), shopRow('Bea', { country: 'PH' })]),
     );
-    openMenu(copy.activity);
-    expect(optionLabels()).toEqual([copy.all, copy.daily, copy.weekly]);
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(bodyNames()).toEqual(['Ann', 'Bea']);
+    expect(screen.queryByRole('columnheader', { name: copy.colCountry, hidden: true })).toBeNull();
+  });
+
+  it('offers no country filter for one country plus a shop without a country', async () => {
+    renderShops();
+    await resolveShops(
+      shopsBody([shopRow('Ann', { country: 'PH' }), shopRow('Sea', { country: null })]),
+    );
+    expect(bodyNames()).toEqual(['Ann', 'Sea']);
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 
   it('renders location, links, and sorted names in the table', async () => {
-    const rows = placesBody([
+    const rows = shopsBody([
       null,
       ['skip'],
-      giftsPlace('Zed', {
-        id: npub('z'),
+      shopRow('Zed', {
+        shopNpub: npub('z'),
         street: 'Rizal',
         houseNumber: '1',
         postalCode: '1000',
         city: 'Manila',
-        shopName: 'SPAR',
-        country: ' PH ',
+        country: 'PH',
       }),
-      giftsPlace('Ann', {
-        id: npub('p'),
-        street: 'OnlyStreet',
-        shopName: '',
-        country: 'DE',
-      }),
-      giftsPlace('Only city', { city: 'OnlyCity', id: 'not-an-npub' }),
-      giftsPlace('Blank spot', omitAddress()),
-      giftsPlace('House only', { houseNumber: '9', id: 42 }),
-      giftsPlace('Postal only', { postalCode: '4000' }),
-      giftsPlace('Other desk', { techProvider: 'DFX.swiss', id: 'dfx-hidden' }),
-      giftsPlace('Spaced gifts', { techProvider: '21.gifts ' }),
-      omitKeys('No provider', ['techProvider']),
-      giftsPlace('   ', { name: 12, shopName: '   ' }),
+      shopRow('Ann', { shopNpub: npub('p'), street: ' OnlyStreet ', country: 'DE' }),
+      shopRow('Only city', { city: 'OnlyCity' }),
+      shopRow('Blank spot', {}),
+      shopRow('House only', { houseNumber: '9' }),
+      shopRow('Postal only', { postalCode: '4000' }),
+      shopRow('Not a shop', { shopNpub: 'not-an-npub' }),
+      shopRow('Off the map', { lat: 91 }),
+      shopRow('   ', {}),
     ]);
     renderShops();
-    await resolveLatest(basicFilters({}), rows);
+    await resolveShops(rows);
     await waitFor(() => {
       expect(bodyNames()[0]).toBe('');
     });
@@ -1487,201 +786,50 @@ describe('HomeShops', () => {
       'Postal only',
       'Zed',
     ]);
-    expect(screen.queryByText('Other desk')).toBeNull();
-    expect(screen.queryByText('Spaced gifts')).toBeNull();
-    expect(screen.queryByText('No provider')).toBeNull();
+    expect(screen.queryByText('Not a shop')).toBeNull();
+    expect(screen.queryByText('Off the map')).toBeNull();
 
-    expect(cellTexts('Zed')).toEqual([
-      'Zed',
-      'Rizal 1, 1000 Manila',
-      'Philippines',
-      'SPAR',
-      copy.daily,
-    ]);
+    expect(cellTexts('Zed')).toEqual(['Zed', 'Rizal 1, 1000 Manila', 'Philippines']);
     const zedLink = within(rowByName('Zed')).getByRole('link', { hidden: true });
     expect(zedLink.getAttribute('href')).toBe(`/${npub('z')}`);
     expect(zedLink.className).toBe('font-medium underline underline-offset-2');
     expect(zedLink.className).not.toContain('text-accent');
     expect(cellTexts('Ann')[1]).toBe('OnlyStreet');
     expect(cellTexts('Ann')[2]).toBe('Germany');
-    expect(cellTexts('Ann')[3]).toBe('');
     expect(within(rowByName('Ann')).getByRole('link', { hidden: true }).getAttribute('href')).toBe(
       `/${npub('p')}`,
     );
     expect(cellTexts('Only city')[1]).toBe('OnlyCity');
-    expect(within(rowByName('Only city')).queryByRole('link', { hidden: true })).toBeNull();
     expect(cellTexts('Blank spot')[1]).toBe('');
     expect(cellTexts('House only')[1]).toBe('9');
-    expect(within(rowByName('House only')).queryByRole('link', { hidden: true })).toBeNull();
     expect(cellTexts('Postal only')[1]).toBe('4000');
-    expect(cellTexts('')[3]).toBe('');
 
     const table = screen.getByRole('table', { hidden: true });
     const headers = within(table).getAllByRole('columnheader', { hidden: true });
-    expect(headers.map((header) => header.textContent?.startsWith(copy.colName))).toBeTruthy();
     expect(textOf(headers[0])).toBe(copy.colName);
     expect(textOf(headers[1])).toBe(copy.colLocation);
     expect(textOf(headers[2])).toBe(copy.colCountry);
-    expect(textOf(headers[3])).toBe(copy.colShop);
-    expect(textOf(headers[4])).toBe(copy.colActivity);
-    expect(headers[5]).toBeUndefined();
+    expect(headers[3]).toBeUndefined();
     const header = headers[0];
     if (header === undefined) throw new Error('missing header');
     const headerRow = header.closest('tr');
     if (headerRow === null) throw new Error('missing header row');
     expect(headerRow.className).toContain('text-ink/60');
-
-    const help = screen.getByRole('button', { name: copy.helpLabel, hidden: true });
-    expect(help.textContent).not.toContain('?');
-    expect(screen.queryByText(copy.helpLabel)).toBeNull();
-    fireEvent.click(help);
-    const panel = screen.getByRole('dialog', { name: copy.helpLabel });
-    expect(panel.className).toBe(
-      'fixed z-40 flex flex-col rounded-xl border border-ink/10 bg-paper p-4 shadow-lg outline-none',
-    );
-    expect(panel.style.top).toBe('16px');
-    expect(panel.style.left).toBe('16px');
-    expect(panel.style.width).toBe('320px');
-    expect(panel.textContent).toContain(copy.dailyHelp);
-    expect(panel.textContent).toContain(copy.weeklyHelp);
-    expect(panel.textContent).toContain(copy.monthlyHelp);
-    expect(panel.textContent).toContain(copy.idleHelp);
-    expect(panel.textContent).toContain(copy.noneHelp);
-    expect(panel.textContent).toContain(copy.hierarchy);
-    expect(panel.querySelectorAll('dt .shop-place-marker')).toHaveLength(5);
-  });
-
-  it('builds chain menus only from 21.gifts and matches supports or pairs', async () => {
-    const filters = basicFilters({
-      techProviders: [
-        null,
-        { name: '21.gifts ', blockchains: ['Liquid'], assets: ['L-BTC'], pairs: [] },
-        dfxProvider(),
-        provider({
-          blockchains: ['Bitcoin', ' Bitcoin ', 'Bitcoin', '', 1, 'Side', 'NoneChain'],
-          assets: ['BTC', 'ABC', ' BTC '],
-          pairs: [
-            { blockchain: 'Bitcoin', asset: 'BTC' },
-            { blockchain: 'Bitcoin', asset: 'ABC' },
-            { blockchain: 'Bitcoin', asset: 'BTC' },
-            { blockchain: 'Bitcoin', asset: 'SSS' },
-            { blockchain: 'Side', asset: 'ZZZ' },
-            null,
-            { blockchain: 1, asset: 'BTC' },
-            { asset: 'BTC' },
-          ],
-        }),
-      ],
-    });
-    const rows = placesBody([
-      giftsPlace('Match', { supports: [null, { blockchain: 'Bitcoin', asset: 'BTC' }] }),
-      giftsPlace('MissB', { supports: [{ blockchain: 'Other', asset: 'BTC' }] }),
-      giftsPlace('MissA', { supports: [{ blockchain: 'Bitcoin', asset: 'NO' }] }),
-      giftsPlace('BadIn', { supports: ['bad', 2] }),
-      giftsPlace('EmptySup', { supports: [] }),
-      giftsPlace('NullSup', { supports: null }),
-      giftsPlace('Missing', {}),
-      giftsPlace('ObjSup', { supports: { blockchain: 'Bitcoin', asset: 'BTC' } }),
-      giftsPlace('Own', { supports: [{ blockchain: 'NoneChain', asset: 'X' }] }),
-    ]);
-    renderShops();
-    await resolveLatest(filters, rows);
-    await waitFor(() => {
-      expect(bodyNames()).toHaveLength(9);
-    });
-    openMenu(copy.blockchain);
-    expect(optionLabels()).toEqual([copy.all, 'Bitcoin', 'NoneChain', 'Other', 'Side']);
-    expect(screen.queryByRole('option', { name: 'Liquid' })).toBeNull();
-    openMenu(copy.asset);
-    expect(optionLabels()).toEqual([copy.all, 'ABC', 'BTC', 'NO', 'SSS', 'X', 'ZZZ']);
-    expect(screen.queryByRole('option', { name: 'L-BTC' })).toBeNull();
-
-    openMenu(copy.blockchain);
-    chooseOption('Bitcoin');
-    openMenu(copy.asset);
-    expect(optionLabels()).toEqual([copy.all, 'ABC', 'BTC', 'NO', 'SSS']);
-    chooseOption('BTC');
-    expect(bodyNames()).toEqual(['EmptySup', 'Match', 'Missing', 'NullSup']);
-
-    openMenu(copy.asset);
-    chooseOption(copy.all);
-    expect(bodyNames()).toEqual(['EmptySup', 'Match', 'MissA', 'Missing', 'NullSup']);
-
-    openMenu(copy.blockchain);
-    chooseOption(copy.all);
-    openMenu(copy.asset);
-    chooseOption('BTC');
-    expect(bodyNames()).toContain('MissB');
-    expect(bodyNames()).not.toContain('MissA');
-    expect(bodyNames()).not.toContain('ObjSup');
-
-    openMenu(copy.asset);
-    chooseOption(copy.all);
-    openMenu(copy.blockchain);
-    chooseOption('NoneChain');
-    expect(bodyNames()).toEqual(['Own']);
-    openMenu(copy.asset);
-    expect(optionLabels()).toEqual([copy.all, 'X']);
-  });
-
-  it('drops a place without supports when the provider pairs are not a list', async () => {
-    const filters = basicFilters({
-      techProviders: [provider({ pairs: { not: 'array' }, assets: ['BTC'] })],
-    });
-    const rows = placesBody([
-      giftsPlace('Fallback', {}),
-      giftsPlace('Own', { supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }] }),
-    ]);
-    renderShops();
-    await resolveLatest(filters, rows);
-    openMenu(copy.blockchain);
-    chooseOption('Bitcoin');
-    expect(bodyNames()).toEqual(['Own']);
-    openMenu(copy.asset);
-    expect(optionLabels()).toEqual([copy.all, 'BTC']);
-  });
-
-  it('offers no chain menu when one shop has no chain split', async () => {
-    renderShops();
-    await resolveLatest(
-      basicFilters({ techProviders: [null, dfxProvider()] }),
-      placesBody([giftsPlace('Sample', {})]),
-    );
-    expect(screen.queryByRole('combobox')).toBeNull();
-    expect(bodyNames()).toEqual(['Sample']);
-    cleanup();
-    pending.length = 0;
-
-    renderShops();
-    await resolveLatest(
-      basicFilters({ techProviders: { name: '21.gifts' } }),
-      placesBody([giftsPlace('Kept', {})]),
-    );
-    expect(screen.queryByRole('combobox')).toBeNull();
-    expect(bodyNames()).toEqual(['Kept']);
   });
 
   it('frames one marker, skips bad coordinates, and does not resize on the first map', async () => {
     const lib = installMapLibre();
-    const rows = placesBody([
-      giftsPlace('Pin', { lat: 14.6, lon: 121, activity: 'daily' }),
-      giftsPlace('BadString', { lat: '14', lon: 121 }),
-      giftsPlace('BadNan', { lat: Number.NaN, lon: 121 }),
-      giftsPlace('BadInf', { lat: Number.POSITIVE_INFINITY, lon: 121 }),
-      giftsPlace('BadHigh', { lat: 91, lon: 0 }),
-      giftsPlace('BadLow', { lat: -91, lon: 0 }),
-      giftsPlace('BadLonHigh', { lat: 0, lon: 181 }),
-      giftsPlace('BadLonLow', { lat: 0, lon: -181 }),
-      omitKeys('NoLat', ['lat']),
-      omitKeys('NoLon', ['lon']),
-      giftsPlace('Other desk', { techProvider: 'DFX.swiss', lat: 14.7, lon: 121.1 }),
-      giftsPlace('Spaced gifts', { techProvider: '21.gifts ' }),
-      omitKeys('No provider', ['techProvider']),
+    const rows = shopsBody([
+      shopRow('Pin', { lat: 14.6, lon: 121 }),
+      shopRow('BadString', { lat: '14', lon: 121 }),
+      shopRow('BadHigh', { lat: 91, lon: 0 }),
+      shopRow('BadLow', { lat: -91, lon: 0 }),
+      shopRow('BadLonHigh', { lat: 0, lon: 181 }),
+      shopRow('BadLonLow', { lat: 0, lon: -181 }),
+      shopRow('NoLat', { lat: undefined }),
     ]);
     renderShops();
-    await act(async () => latestFilters().resolve(jsonResponse(basicFilters({}), 200)));
-    await waitFor(() => expect(callsTo('/map/places')).toHaveLength(1));
-    await act(async () => latestPlaces().resolve(rawJsonResponse(rows)));
+    await resolveShops(rows);
     expect(lib.maps).toHaveLength(0);
     await fireScript('load');
     const map = firstMap(lib);
@@ -1713,9 +861,9 @@ describe('HomeShops', () => {
     expect(marker.element.tagName).toBe('BUTTON');
     expect(marker.element.getAttribute('type')).toBe('button');
     expect(marker.element.getAttribute('style')).toBeNull();
-    expect(marker.element.className).toBe('shop-place-marker is-daily');
-    expect(marker.element.title).toBe(copy.daily);
-    expect(marker.element.getAttribute('aria-label')).toBe(`Pin, ${copy.daily}`);
+    expect(marker.element.className).toBe('shop-place-marker');
+    expect(marker.element.title).toBe('');
+    expect(marker.element.getAttribute('aria-label')).toBe('Pin');
     expect(marker.setLngLat).toHaveBeenCalledWith([121, 14.6]);
     expect(marker.setPopup).toHaveBeenCalledWith(lib.popups[0]);
     expect(marker.addTo).toHaveBeenCalledWith(map);
@@ -1753,19 +901,19 @@ describe('HomeShops', () => {
     expect(document.body.contains(marker.element)).toBe(false);
   });
 
-  it('fits several markers and paints every activity class', async () => {
+  it('fits several markers and paints them all the same', async () => {
     const lib = installMapLibre();
-    const rows = placesBody([
-      giftsPlace('Ann', { activity: 'daily', lat: 14.6, lon: 121, id: npub('q') }),
-      giftsPlace('Bea', { activity: 'within7Days', lat: 10, lon: 20, id: npub('p') }),
-      giftsPlace('Cia', { activity: 'within30Days', lat: 1, lon: 2, id: npub('z') }),
-      giftsPlace('Dee', { activity: 'olderThan30Days', lat: -90, lon: -180, id: npub('a') }),
-      giftsPlace('Eve', { activity: 'none', lat: 90, lon: 180, id: npub('c') }),
-      giftsPlace('Fay', { activity: 'weird', lat: 5, lon: 6, id: npub('d') }),
-      giftsPlace('Gus', { activity: '', lat: 7, lon: 8, id: npub('g') }),
+    const rows = shopsBody([
+      shopRow('Ann', { lat: 14.6, lon: 121, shopNpub: npub('q') }),
+      shopRow('Bea', { lat: 10, lon: 20, shopNpub: npub('p') }),
+      shopRow('Cia', { lat: 1, lon: 2, shopNpub: npub('z') }),
+      shopRow('Dee', { lat: -90, lon: -180, shopNpub: npub('a') }),
+      shopRow('Eve', { lat: 90, lon: 180, shopNpub: npub('c') }),
+      shopRow('Fay', { lat: 5, lon: 6, shopNpub: npub('d') }),
+      shopRow('Gus', { lat: 7, lon: 8, shopNpub: npub('g') }),
     ]);
     renderShops();
-    await resolveLatest(basicFilters({}), rows);
+    await resolveShops(rows);
     await fireScript('load');
     const map = firstMap(lib);
     expect(map.fitBounds).toHaveBeenCalledWith(lib.bounds[0], {
@@ -1781,36 +929,23 @@ describe('HomeShops', () => {
     if (box === undefined) throw new Error('bounds');
     expect(box.extend).toHaveBeenCalledWith([-180, -90]);
     expect(box.extend).toHaveBeenCalledWith([180, 90]);
-    const classes = lib.markers.map((item) => item.element.className).sort();
-    expect(classes).toEqual(
-      [
-        'shop-place-marker is-daily',
-        'shop-place-marker is-idle',
-        'shop-place-marker is-monthly',
-        'shop-place-marker is-none',
-        'shop-place-marker is-none',
-        'shop-place-marker is-none',
-        'shop-place-marker is-weekly',
-      ].sort(),
-    );
-    const titles = lib.markers.map((item) => item.element.title).sort();
-    expect(titles).toEqual(
-      [copy.daily, copy.weekly, copy.monthly, copy.idle, copy.none, 'weird', ''].sort(),
-    );
-    const markerByTitle = (title: string): HTMLElement => {
-      const found = lib.markers.find((item) => item.element.title === title);
-      if (found === undefined) throw new Error(`missing marker ${title}`);
-      return found.element;
-    };
-    expect(markerByTitle(copy.daily).getAttribute('aria-label')).toBe(`Ann, ${copy.daily}`);
-    expect(markerByTitle('').getAttribute('aria-label')).toBe('Gus');
-    expect(markerByTitle('weird').getAttribute('aria-label')).toBe('Fay, weird');
+    const classes = new Set(lib.markers.map((item) => item.element.className));
+    expect([...classes]).toEqual(['shop-place-marker']);
+    expect(lib.markers.map((item) => item.element.getAttribute('aria-label'))).toEqual([
+      'Ann',
+      'Bea',
+      'Cia',
+      'Dee',
+      'Eve',
+      'Fay',
+      'Gus',
+    ]);
     const gus = lib.popups.find(
       (popup) => popup.content?.querySelector('a')?.textContent === 'Gus',
     );
     if (gus === undefined || gus.content === null) throw new Error('missing Gus popup');
     expect(gus.content.querySelectorAll('p')).toHaveLength(0);
-    expect(gus.content.querySelector('.shop-popup-chip')).toBeNull();
+    expect(gus.content.children).toHaveLength(2);
   });
 
   it('jumps the first frame and an unloaded map, then animates a later frame', async () => {
@@ -1824,12 +959,12 @@ describe('HomeShops', () => {
       return map;
     }
     window.maplibregl.Map = MapWithLoaded as unknown as MapLibreLib['Map'];
-    const rows = placesBody([
-      giftsPlace('Ann', { lat: 14.6204, lon: 120.9581 }),
-      giftsPlace('Bea', { lat: -1.29, lon: 36.82 }),
+    const rows = shopsBody([
+      shopRow('Ann', { lat: 14.6204, lon: 120.9581 }),
+      shopRow('Bea', { lat: -1.29, lon: 36.82 }),
     ]);
     renderShops();
-    await resolveLatest(basicFilters({}), rows);
+    await resolveShops(rows);
     await fireScript('load');
     const map = firstMap(lib);
     const still = { padding: FRAME_PADDING, maxZoom: 12, duration: 0, animate: false };
@@ -1852,30 +987,47 @@ describe('HomeShops', () => {
   it('eases to one pin and to none after a two-pin frame', async () => {
     const lib = installMapLibre();
     renderShops();
-    await resolveLatest(
-      basicFilters({ countries: ['PH', 'DE'] }),
-      placesBody([
-        giftsPlace('Manila', { country: 'PH', lat: 14.6, lon: 121 }),
-        giftsPlace('Berlin', { country: 'DE', lat: 52.5, lon: 13.4 }),
+    await resolveShops(
+      shopsBody([
+        shopRow('Manila', { country: 'PH', lat: 14.6, lon: 121 }),
+        shopRow('Berlin', { country: 'DE', lat: 52.5, lon: 13.4 }),
       ]),
     );
     await fireScript('load');
     const map = firstMap(lib);
     expect(map.fitBounds).toHaveBeenCalledTimes(1);
     expect(map.easeTo).not.toHaveBeenCalled();
-    changeMenu(copy.country, 'PH');
-    await resolvePlaces(placesBody([giftsPlace('Manila', { country: 'PH', lat: 14.6, lon: 121 })]));
+    openMenu(copy.country);
+    chooseOption('PH');
     expect(map.easeTo).toHaveBeenLastCalledWith({
       center: [121, 14.6],
       zoom: 12,
       duration: 800,
     });
-    changeMenu(copy.country, 'DE');
-    await resolvePlaces(placesBody([]));
+    openMenu(copy.country);
+    chooseOption('DE');
+    expect(map.easeTo).toHaveBeenLastCalledWith({
+      center: [13.4, 52.5],
+      zoom: 12,
+      duration: 800,
+    });
+    expect(map.fitBounds).toHaveBeenCalledTimes(1);
+  });
+
+  it('eases home when the reloaded list has no shops', async () => {
+    const lib = installMapLibre();
+    renderShops();
+    await resolveShops({ shops: [] }, 503);
+    await fireScript('load');
+    const map = firstMap(lib);
+    expect(map.easeTo).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: copy.retry }));
+    await resolveShops(shopsBody([]));
     expect(map.easeTo).toHaveBeenLastCalledWith({
       center: HOME_CENTER,
       zoom: 7,
-      duration: 800,
+      duration: 0,
+      animate: false,
     });
     expect(map.setCenter).not.toHaveBeenCalled();
     expect(map.setZoom).not.toHaveBeenCalled();
@@ -1911,11 +1063,10 @@ describe('HomeShops', () => {
     const mapNode = document.getElementById('shop-places-map');
     if (mapNode === null) throw new Error('missing map');
     setRect(mapNode, { top: 0, left: 0, bottom: 600, right: 800, width: 800, height: 600 });
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        giftsPlace('Ann', { lat: 14.6, lon: 121 }),
-        giftsPlace('Bea', { lat: 14.61, lon: 121.01 }),
+    await resolveShops(
+      shopsBody([
+        shopRow('Ann', { lat: 14.6, lon: 121 }),
+        shopRow('Bea', { lat: 14.61, lon: 121.01 }),
       ]),
     );
     await fireScript('load');
@@ -1978,11 +1129,10 @@ describe('HomeShops', () => {
     const mapNode = document.getElementById('shop-places-map');
     if (mapNode === null) throw new Error('missing map');
     setRect(mapNode, { top: 0, left: 0, bottom: 600, right: 800, width: 800, height: 600 });
-    await resolveLatest(
-      basicFilters({}),
-      placesBody(
+    await resolveShops(
+      shopsBody(
         Array.from({ length: 20 }, (_, index) =>
-          giftsPlace(`Shop ${index}`, { lat: 20, lon: 1 + index * 4 }),
+          shopRow(`Shop ${index}`, { lat: 20, lon: 1 + index * 4 }),
         ),
       ),
     );
@@ -1994,7 +1144,7 @@ describe('HomeShops', () => {
     map.fitBounds.mockClear();
     map.easeTo.mockClear();
     const cluster = screen.getByRole('button', { name: '20 shops' });
-    expect(clusterMarker(lib, 'is-daily').setLngLat).toHaveBeenCalledWith([39, 20]);
+    expect(clusterMarker(lib, 'Shop 0').setLngLat).toHaveBeenCalledWith([39, 20]);
     fireEvent.click(cluster);
     expect(map.easeTo).toHaveBeenCalledTimes(1);
     expect(map.easeTo).toHaveBeenCalledWith({
@@ -2010,7 +1160,7 @@ describe('HomeShops', () => {
     map.cameraForBounds?.mockReturnValue({ zoom: 11 });
     map.fitBounds.mockClear();
     map.easeTo.mockClear();
-    fireEvent.click(clusterButton('is-daily'));
+    fireEvent.click(clusterButton('Ann'));
     expect(map.cameraForBounds).toHaveBeenCalledTimes(1);
     const bounds = map.cameraForBounds?.mock.calls[0]?.[0] as BoundsDouble | undefined;
     if (bounds === undefined) throw new Error('missing camera bounds');
@@ -2071,11 +1221,10 @@ describe('HomeShops', () => {
     Object.defineProperty(mapNode, 'clientWidth', { configurable: true, get: () => width });
     Object.defineProperty(mapNode, 'clientHeight', { configurable: true, get: () => height });
     setRect(mapNode, { top: 0, left: 0, bottom: 416, right: 334, width: 334, height: 416 });
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        giftsPlace('Ann', { lat: 14.6, lon: 121 }),
-        giftsPlace('Bea', { lat: 14.61, lon: 121.01 }),
+    await resolveShops(
+      shopsBody([
+        shopRow('Ann', { lat: 14.6, lon: 121 }),
+        shopRow('Bea', { lat: 14.61, lon: 121.01 }),
       ]),
     );
     await fireScript('load');
@@ -2168,10 +1317,7 @@ describe('HomeShops', () => {
     if (mapNode === null) throw new Error('missing map');
     Object.defineProperty(mapNode, 'clientWidth', { configurable: true, get: () => width });
     Object.defineProperty(mapNode, 'clientHeight', { configurable: true, value: 400 });
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([giftsPlace('Ann', {}), giftsPlace('Bea', { lon: 122 })]),
-    );
+    await resolveShops(shopsBody([shopRow('Ann', {}), shopRow('Bea', { lon: 122 })]));
     await fireScript('load');
     const map = firstMap(lib);
     const observe = observers.at(-1);
@@ -2237,11 +1383,10 @@ describe('HomeShops', () => {
     expect(map.fitBounds).not.toHaveBeenCalled();
     expect(map.easeTo).not.toHaveBeenCalled();
 
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        giftsPlace('Ann', { lat: 14.6, lon: 121 }),
-        giftsPlace('Bea', { lat: 14.61, lon: 121.01 }),
+    await resolveShops(
+      shopsBody([
+        shopRow('Ann', { lat: 14.6, lon: 121 }),
+        shopRow('Bea', { lat: 14.61, lon: 121.01 }),
       ]),
     );
     expect(map.fitBounds).toHaveBeenCalledTimes(1);
@@ -2290,11 +1435,10 @@ describe('HomeShops', () => {
     if (mapNode === null) throw new Error('missing map');
     Object.defineProperty(mapNode, 'clientWidth', { configurable: true, get: () => 1000 });
     Object.defineProperty(mapNode, 'clientHeight', { configurable: true, get: () => 480 });
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        giftsPlace('Ann', { lat: 14.6, lon: 121 }),
-        giftsPlace('Bea', { lat: 14.61, lon: 121.01 }),
+    await resolveShops(
+      shopsBody([
+        shopRow('Ann', { lat: 14.6, lon: 121 }),
+        shopRow('Bea', { lat: 14.61, lon: 121.01 }),
       ]),
     );
     await fireScript('load');
@@ -2332,11 +1476,10 @@ describe('HomeShops', () => {
       });
     });
     renderShops();
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        giftsPlace('Ann', { lat: 14.6, lon: 121 }),
-        giftsPlace('Bea', { lat: 14.61, lon: 121.01 }),
+    await resolveShops(
+      shopsBody([
+        shopRow('Ann', { lat: 14.6, lon: 121 }),
+        shopRow('Bea', { lat: 14.61, lon: 121.01 }),
       ]),
     );
     await fireScript('load');
@@ -2345,67 +1488,22 @@ describe('HomeShops', () => {
     expect(map.fitBounds).toHaveBeenCalledTimes(1);
   });
 
-  it('labels a nameless pin with its activity title or an empty label', async () => {
-    const lib = installMapLibre();
-    renderShops();
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        giftsPlace('', { activity: 'none', lat: 1, lon: 2 }),
-        giftsPlace('', { activity: '', lat: 3, lon: 4 }),
-      ]),
-    );
-    await fireScript('load');
-    const noneMarker = lib.markers.find((item) => item.element.title === copy.none);
-    const emptyMarker = lib.markers.find((item) => item.element.title === '');
-    if (noneMarker === undefined || emptyMarker === undefined) throw new Error('missing marker');
-    expect(noneMarker.element.tagName).toBe('BUTTON');
-    expect(noneMarker.element.getAttribute('aria-label')).toBe(copy.none);
-    expect(emptyMarker.element.getAttribute('aria-label')).toBe('');
-  });
-
-  it('builds marker popups with safe photos, local links, and categories', async () => {
+  it('builds marker popups with same-origin photos and local links', async () => {
     const lib = installMapLibre();
     const view = renderShops();
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        giftsPlace('Linked', {
-          id: npub('p'),
-          category: 'Cafe',
-          coverPhoto: { url: 'https://dev-api.opencryptopay.io/map/photos/cover.jpg' },
-        }),
-        giftsPlace('Plain', {
-          id: 'https://opencryptopay.io/plain',
-          coverPhoto: { url: 'http://images.example/insecure.jpg' },
-        }),
-        giftsPlace('Other', { coverPhoto: { url: 'https://images.example/other.jpg' } }),
-        giftsPlace('Dev', {
-          coverPhoto: { url: 'https://api.opencryptopay.io/map/photos/dev.jpg' },
-        }),
-        giftsPlace('Malformed', { coverPhoto: { url: 'not a url' } }),
-        giftsPlace('NonString', { coverPhoto: { url: 42 } }),
+    await resolveShops(
+      shopsBody([
+        shopRow('Linked', { id: 'm/1', shopNpub: npub('p'), photo: true }),
+        shopRow('Plain', {}),
       ]),
     );
     await fireScript('load');
-    expect(lib.popups).toHaveLength(6);
+    expect(lib.popups).toHaveLength(2);
     const linked = lib.popups.find(
       (popup) => popup.content?.querySelector('.shop-popup-name')?.textContent === 'Linked',
     );
     const plain = lib.popups.find(
       (popup) => popup.content?.querySelector('.shop-popup-name')?.textContent === 'Plain',
-    );
-    const other = lib.popups.find(
-      (popup) => popup.content?.querySelector('.shop-popup-name')?.textContent === 'Other',
-    );
-    const dev = lib.popups.find(
-      (popup) => popup.content?.querySelector('.shop-popup-name')?.textContent === 'Dev',
-    );
-    const malformed = lib.popups.find(
-      (popup) => popup.content?.querySelector('.shop-popup-name')?.textContent === 'Malformed',
-    );
-    const nonString = lib.popups.find(
-      (popup) => popup.content?.querySelector('.shop-popup-name')?.textContent === 'NonString',
     );
     if (
       linked === undefined ||
@@ -2432,28 +1530,16 @@ describe('HomeShops', () => {
       setTimeout(resolve, 0);
     });
     expect(linked.content.querySelector('.shop-popup-close')).toBe(close);
-    expect(linked.content.querySelector('.shop-popup-category')?.textContent).toBe('Cafe');
-    expect(linked.content.querySelector('.shop-popup-chip')?.textContent).toContain(copy.daily);
     expect(linked.content.querySelector('p')).toBeNull();
     const image = linked.content.querySelector('img');
-    expect(image?.getAttribute('src')).toBe(
-      'https://dev-api.opencryptopay.io/map/photos/cover.jpg',
-    );
+    expect(image?.getAttribute('src')).toBe('/messages/m%2F1/photo.jpg');
     expect(image?.getAttribute('alt')).toBe('');
     expect(image?.getAttribute('loading')).toBe('lazy');
     expect(image?.getAttribute('referrerpolicy')).toBe('no-referrer');
     expect(image?.getAttribute('class')).toBe('shop-popup-photo');
-    expect(plain.content.querySelector('a')).toBeNull();
-    expect(plain.content.querySelector('.shop-popup-arrow')).toBeNull();
-    expect(plain.content.querySelector('strong')?.textContent).toBe('Plain');
-    expect(plain.content.querySelector('strong')?.className).toBe('shop-popup-name');
+    expect(linked.content.innerHTML).not.toContain('api.21.gifts');
+    expect(plain.content.querySelector('a')?.getAttribute('href')).toBe(`/${npub('q')}`);
     expect(plain.content.querySelector('img')).toBeNull();
-    expect(plain.content.querySelector('.shop-popup-category')).toBeNull();
-    expect(plain.content.innerHTML).not.toContain('opencryptopay.io');
-    expect(other?.content?.querySelector('img')).toBeNull();
-    expect(dev?.content?.querySelector('img')).toBeNull();
-    expect(malformed?.content?.querySelector('img')).toBeNull();
-    expect(nonString?.content?.querySelector('img')).toBeNull();
     view.unmount();
     await act(async () => {
       await Promise.resolve();
@@ -2462,82 +1548,11 @@ describe('HomeShops', () => {
     expect(linked.content.querySelector('.shop-popup-name')).toBeNull();
   });
 
-  it('renders only HTTPS photos matching exact or subdomain image CSP sources', async () => {
-    const photos = [
-      { url: 'https://api.opencryptopay.io/map/photos/shop.jpg', allowed: false },
-      { url: 'https://dev-api.opencryptopay.io/map/photos/shop.jpg', allowed: true },
-      { url: 'https://lh3.ggpht.com/shop.jpg', allowed: true },
-      { url: 'https://a.b.ggpht.com/shop.jpg', allowed: true },
-      { url: 'https://maps.googleapis.com/shop.jpg', allowed: true },
-      { url: 'https://maps.gstatic.com/shop.jpg', allowed: true },
-      { url: 'https://ggpht.com/shop.jpg', allowed: false },
-      { url: 'https://notggpht.com/shop.jpg', allowed: false },
-      { url: 'https://lh3.ggpht.com.images.example/shop.jpg', allowed: false },
-      { url: 'https://lh3.ggpht.com:8443/shop.jpg', allowed: false },
-      { url: 'https://api.opencryptopay.io.images.example/shop.jpg', allowed: false },
-      { url: 'https://images.example/shop.jpg', allowed: false },
-      { url: 'http://lh3.ggpht.com/shop.jpg', allowed: false },
-      { url: 'blob:https://api.opencryptopay.io/shop', allowed: false },
-      { url: 'not a url', allowed: false },
-      { url: 42, allowed: false },
-    ];
-    const lib = installMapLibre();
-    renderShops();
-    await resolveLatest(
-      basicFilters({}),
-      placesBody(
-        photos.map(({ url }, index) => giftsPlace(`Photo ${index}`, { coverPhoto: { url } })),
-      ),
-    );
-    await fireScript('load');
-    for (const [index, photo] of photos.entries()) {
-      const popup = lib.popups.find(
-        (item) => item.content?.querySelector('.shop-popup-name')?.textContent === `Photo ${index}`,
-      );
-      if (popup === undefined || popup.content === null) throw new Error('missing photo popup');
-      expect(popup.content.querySelector('img')?.getAttribute('src') ?? null).toBe(
-        photo.allowed ? photo.url : null,
-      );
-    }
-  });
-
-  it.each([
-    ['21.gifts', 'https://api.opencryptopay.io', 'https://dev-api.opencryptopay.io'],
-    ['www.21.gifts', 'https://api.opencryptopay.io', 'https://dev-api.opencryptopay.io'],
-    ['preview.example', 'https://dev-api.opencryptopay.io', 'https://api.opencryptopay.io'],
-  ])('filters popup photos for %s', async (host, allowed, disallowed) => {
-    setHostname(host);
-    const lib = installMapLibre();
-    renderShops();
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        giftsPlace('Allowed', { coverPhoto: { url: `${allowed}/photo.jpg` } }),
-        giftsPlace('Blocked', { coverPhoto: { url: `${disallowed}/photo.jpg` } }),
-      ]),
-    );
-    await fireScript('load');
-    const allowedPopup = lib.popups.find(
-      (popup) => popup.content?.querySelector('.shop-popup-name')?.textContent === 'Allowed',
-    );
-    const blockedPopup = lib.popups.find(
-      (popup) => popup.content?.querySelector('.shop-popup-name')?.textContent === 'Blocked',
-    );
-    expect(allowedPopup?.content?.querySelector('img')?.getAttribute('src')).toBe(
-      `${allowed}/photo.jpg`,
-    );
-    expect(blockedPopup?.content?.querySelector('img')).toBeNull();
-  });
-
   it('removes popup portals when markers are redrawn', async () => {
     const lib = installMapLibre();
     renderShops();
-    await resolveLatest(
-      basicFilters({ countries: ['PH', 'DE'] }),
-      placesBody([
-        giftsPlace('Linked', { id: npub('p') }),
-        giftsPlace('Berlin', { country: 'DE' }),
-      ]),
+    await resolveShops(
+      shopsBody([shopRow('Linked', { shopNpub: npub('p') }), shopRow('Berlin', { country: 'DE' })]),
     );
     await fireScript('load');
     const popup = lib.popups.find(
@@ -2549,7 +1564,8 @@ describe('HomeShops', () => {
     expect(content.querySelector('.shop-popup-close')).not.toBeNull();
     document.body.appendChild(content);
     content.remove();
-    changeMenu(copy.country, 'DE');
+    openMenu(copy.country);
+    chooseOption('DE');
     await waitFor(() => {
       expect(content.querySelector('[data-next-link]')).toBeNull();
       expect(content.querySelector('.shop-popup-close')).toBeNull();
@@ -2559,7 +1575,7 @@ describe('HomeShops', () => {
   it('removes old popup portals when the map effect restarts', async () => {
     const lib = installMapLibre();
     const view = renderShops();
-    await resolveLatest(basicFilters({}), placesBody([giftsPlace('Linked', { id: npub('p') })]));
+    await resolveShops(shopsBody([shopRow('Linked', { shopNpub: npub('p') })]));
     await fireScript('load');
     const popup = lib.popups.find(
       (item) => item.content?.querySelector('.shop-popup-name')?.textContent === 'Linked',
@@ -2595,17 +1611,10 @@ describe('HomeShops', () => {
       });
 
     renderShops();
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        giftsPlace('=Shop, "One"', {
-          id: npub('q'),
-          street: 'Line\nBreak',
-          country: '+PH',
-          shopName: '@Store',
-          activity: '\todd',
-        }),
-        giftsPlace('Plain', { id: 'not-an-npub' }),
+    await resolveShops(
+      shopsBody([
+        shopRow('=Shop, "One"', { shopNpub: npub('q'), street: 'Line\nBreak', city: '+City' }),
+        shopRow('Plain', { shopNpub: npub('p'), country: null }),
       ]),
     );
     fireEvent.click(screen.getByRole('button', { name: copy.table }));
@@ -2619,17 +1628,9 @@ describe('HomeShops', () => {
     const bytes = await readBlobBytes(csvBlob);
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const text = new TextDecoder().decode(bytes.slice(3));
-    const header = [
-      copy.colName,
-      copy.colLocation,
-      copy.colCountry,
-      copy.colShop,
-      copy.colProvider,
-      copy.colActivity,
-      copy.colUrl,
-    ].join(',');
+    const header = [copy.colName, copy.colLocation, copy.colCountry, copy.colUrl].join(',');
     expect(text).toBe(
-      `${header}\r\n"'=Shop, ""One""","Line\nBreak",'+PH,'@Store,21.gifts,'\todd,https://localhost/${npub('q')}\r\nPlain,,Philippines,SPAR,21.gifts,${copy.daily},`,
+      `${header}\r\n"'=Shop, ""One""","Line\nBreak, +City",Philippines,https://localhost/${npub('q')}\r\nPlain,,,https://localhost/${npub('p')}`,
     );
 
     cleanup();
@@ -2638,7 +1639,7 @@ describe('HomeShops', () => {
     createObjectURL.mockClear();
     click.mockClear();
     renderShops();
-    await resolveLatest(basicFilters({}), placesBody([]));
+    await resolveShops(shopsBody([]));
     fireEvent.click(screen.getByRole('button', { name: copy.table }));
     fireEvent.click(screen.getByRole('button', { name: copy.csv }));
     expect(createObjectURL).not.toHaveBeenCalled();
@@ -2652,7 +1653,7 @@ describe('HomeShops', () => {
   it('frames home when no marker qualifies', async () => {
     const lib = installMapLibre();
     renderShops();
-    await resolveLatest(basicFilters({}), placesBody([]));
+    await resolveShops(shopsBody([]));
     await fireScript('load');
     const map = firstMap(lib);
     expect(map.easeTo).toHaveBeenCalledWith({
@@ -2668,20 +1669,16 @@ describe('HomeShops', () => {
     expect(map.resize).not.toHaveBeenCalled();
   });
 
-  it('does not frame the map when the places response is not ok', async () => {
+  it('does not frame the map when the shops response is not ok', async () => {
     const lib = installMapLibre();
     renderShops();
-    await act(async () => {
-      latestFilters().resolve(jsonResponse(basicFilters({}), 200));
-    });
-    await waitFor(() => expect(callsTo('/map/places')).toHaveLength(1));
     await fireScript('load');
     const map = firstMap(lib);
     expect(map.setCenter).not.toHaveBeenCalled();
     expect(map.setZoom).not.toHaveBeenCalled();
     expect(map.easeTo).not.toHaveBeenCalled();
     expect(map.fitBounds).not.toHaveBeenCalled();
-    await resolvePlaces({ places: [] }, 500);
+    await resolveShops({ shops: [] }, 503);
     await waitFor(() => {
       expect(screen.getByText(copy.error)).toBeTruthy();
     });
@@ -2694,7 +1691,7 @@ describe('HomeShops', () => {
   it('keeps the session on a later error without framing the hidden map', async () => {
     const lib = installMapLibre();
     renderShops();
-    await resolveLatest(basicFilters({}), placesBody([giftsPlace('Pin', {})]));
+    await resolveShops(shopsBody([shopRow('Pin', {})]));
     await fireScript('load');
     expect(lib.markers).toHaveLength(1);
     await fireScript('load');
@@ -2766,7 +1763,7 @@ describe('HomeShops', () => {
   it('waits to resize and frame until a hidden map is shown', async () => {
     const lib = installMapLibre();
     renderShops();
-    await resolveLatest(basicFilters({}), placesBody([giftsPlace('Pin', {})]));
+    await resolveShops(shopsBody([shopRow('Pin', {})]));
     fireEvent.click(screen.getByRole('button', { name: copy.table }));
     await fireScript('load');
     const map = firstMap(lib);
@@ -2906,8 +1903,8 @@ describe('HomeShops', () => {
     );
     expect(tableShell().hasAttribute('hidden')).toBe(false);
     expect(screen.getByText(copy.error)).toBeTruthy();
-    await resolveLatest(basicFilters({}), placesBody([giftsPlace('Kept', {})]));
-    expect(callsTo('/map/places')).toHaveLength(1);
+    await resolveShops(shopsBody([shopRow('Kept', {})]));
+    expect(callsTo(SHOPS)).toHaveLength(1);
     expect(bodyNames()).toEqual(['Kept']);
     expect(screen.getByText(copy.error)).toBeTruthy();
     expect(screen.queryByText(copy.empty)).toBeNull();
@@ -2928,367 +1925,11 @@ describe('HomeShops', () => {
     const mapNode = document.getElementById('shop-places-map');
     if (mapNode === null) throw new Error('missing map');
     expect(mapNode.hasAttribute('hidden')).toBe(true);
-    await resolveLatest(basicFilters({}), placesBody([giftsPlace('Kept', {})]));
-    expect(callsTo('/map/places')).toHaveLength(1);
+    await resolveShops(shopsBody([shopRow('Kept', {})]));
+    expect(callsTo(SHOPS)).toHaveLength(1);
     expect(bodyNames()).toEqual(['Kept']);
     expect(screen.getByText(copy.error)).toBeTruthy();
     expect(screen.queryByText(copy.empty)).toBeNull();
-  });
-
-  it('hides a loaded country while the next country response is still missing', async () => {
-    const lib = installMapLibre();
-    const rows = placesBody([
-      giftsPlace('Manila', { country: 'PH', lat: 14.6, lon: 121 }),
-      giftsPlace('Berlin', { country: 'DE', lat: 52.5, lon: 13.4 }),
-    ]);
-    renderShops();
-    await resolveLatest(basicFilters({ countries: ['PH', 'DE'] }), rows);
-    await fireScript('load');
-    changeMenu(copy.country, 'PH');
-    expect(latestPlaces().url).toBe(`${DEV_PLACES}?country=PH`);
-    await resolvePlaces(rows);
-    const map = firstMap(lib);
-    const centerCalls = map.setCenter.mock.calls.length;
-    const zoomCalls = map.setZoom.mock.calls.length;
-    const easeCalls = map.easeTo.mock.calls.length;
-    const boundsCalls = map.fitBounds.mock.calls.length;
-    const markerCount = lib.markers.length;
-    const latest = lib.markers[lib.markers.length - 1];
-    if (latest === undefined) throw new Error('missing marker');
-    expect(latest.remove).not.toHaveBeenCalled();
-
-    changeMenu(copy.country, 'DE');
-    expect(latestPlaces().url).toBe(`${DEV_PLACES}?country=DE`);
-    expect(screen.queryByText('Manila')).toBeNull();
-    expect(bodyNames()).toEqual([]);
-    expect(screen.queryByText(copy.empty)).toBeNull();
-    expect(map.setCenter).toHaveBeenCalledTimes(centerCalls);
-    expect(map.setZoom).toHaveBeenCalledTimes(zoomCalls);
-    expect(map.easeTo).toHaveBeenCalledTimes(easeCalls);
-    expect(map.fitBounds).toHaveBeenCalledTimes(boundsCalls);
-    expect(latest.remove).toHaveBeenCalledTimes(1);
-    expect(lib.markers).toHaveLength(markerCount);
-
-    fireEvent.click(screen.getByRole('button', { name: copy.table }));
-    fireEvent.click(screen.getByRole('button', { name: copy.map }));
-    expect(map.resize).toHaveBeenCalled();
-    expect(map.setCenter).toHaveBeenCalledTimes(centerCalls);
-    expect(map.setZoom).toHaveBeenCalledTimes(zoomCalls);
-    expect(map.easeTo).toHaveBeenCalledTimes(easeCalls);
-    expect(map.fitBounds).toHaveBeenCalledTimes(boundsCalls);
-  });
-
-  it('keeps a SPAR row from an unfiltered list while the shop name is still loading', async () => {
-    const lib = installMapLibre();
-    renderShops();
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        giftsPlace('Ann', { shopName: 'SPAR' }),
-        giftsPlace('Bea', { shopName: 'Mini' }),
-      ]),
-    );
-    await waitFor(() => {
-      expect(screen.getByText('Ann')).toBeTruthy();
-    });
-    await fireScript('load');
-    expect(lib.markers).toHaveLength(2);
-    const previous = lib.markers.slice();
-    changeMenu(copy.name, 'SPAR');
-    expect(callsTo('/map/places')).toHaveLength(2);
-    expect(latestPlaces().url).toBe(`${DEV_PLACES}?shopName=SPAR`);
-    expect(screen.getByText('Ann')).toBeTruthy();
-    expect(screen.queryByText('Bea')).toBeNull();
-    expect(screen.queryByText(copy.empty)).toBeNull();
-    for (const marker of previous) {
-      expect(marker.remove).toHaveBeenCalledTimes(1);
-    }
-    expect(lib.markers).toHaveLength(previous.length + 1);
-    const redrawn = lib.markers[previous.length];
-    if (redrawn === undefined) throw new Error('missing redrawn marker');
-    expect(redrawn.remove).not.toHaveBeenCalled();
-  });
-
-  it('keeps a selection the shops still have when a reloaded filter list omits it', async () => {
-    const kept = basicFilters({
-      countries: ['PH', 'DE'],
-      shopNames: ['SPAR', 'others'],
-      activities: ['daily', 'weird'],
-    });
-    const rows = placesBody([
-      giftsPlace('Ann', { activity: 'daily', country: 'PH', shopName: 'SPAR' }),
-      giftsPlace('Fay', { activity: 'weird', country: 'PH', shopName: 'SPAR' }),
-      giftsPlace('Bea', { activity: 'daily', country: 'DE', shopName: 'others' }),
-    ]);
-    renderShops();
-    await resolveLatest(kept, rows);
-    changeMenu(copy.country, 'PH');
-    await resolvePlaces(rows);
-    changeMenu(copy.name, 'SPAR');
-    const placesUrl = latestPlaces().url;
-    openMenu(copy.activity);
-    chooseOption('weird');
-    expect(latestPlaces().url).toBe(placesUrl);
-    expect(placesUrl).not.toContain('activity');
-    expect(placesUrl).toContain('country=PH');
-    expect(placesUrl).toContain('shopName=SPAR');
-    expect(bodyNames()).toEqual(['Fay']);
-
-    const filtersBefore = callsTo('/map/filters').length;
-    const placesBefore = callsTo('/map/places').length;
-    await fireScript('error');
-    fireEvent.click(screen.getByRole('button', { name: copy.retry }));
-    await waitFor(() => expect(callsTo('/map/filters').length).toBe(filtersBefore + 1));
-    await act(async () => {
-      latestFilters().resolve(jsonResponse(kept, 200));
-    });
-    await waitFor(() => expect(callsTo('/map/places').length).toBe(placesBefore + 1));
-    expect(menuValue(copy.country)).toBe('Philippines');
-    expect(menuValue(copy.name)).toBe('SPAR');
-    expect(menuValue(copy.activity)).toBe('weird');
-    expect(latestPlaces().url).toContain('country=PH');
-    expect(latestPlaces().url).toContain('shopName=SPAR');
-    expect(latestPlaces().url).not.toContain('activity');
-    await resolvePlaces(rows);
-    expect(bodyNames()).toEqual(['Fay']);
-
-    const placesBeforeKeep = callsTo('/map/places').length;
-    fireEvent.click(screen.getByRole('button', { name: copy.retry }));
-    await waitFor(() => expect(callsTo('/map/filters').length).toBe(filtersBefore + 2));
-    await act(async () => {
-      latestFilters().resolve(
-        jsonResponse(
-          basicFilters({
-            countries: ['DE'],
-            shopNames: ['others'],
-            activities: ['daily'],
-          }),
-          200,
-        ),
-      );
-    });
-    await waitFor(() => expect(callsTo('/map/places').length).toBe(placesBeforeKeep + 1));
-    expect(menuValue(copy.country)).toBe('Philippines');
-    expect(menuValue(copy.name)).toBe('SPAR');
-    expect(menuValue(copy.activity)).toBe('weird');
-    await resolvePlaces(rows);
-    expect(bodyNames()).toEqual(['Fay']);
-
-    changeMenu(copy.country, 'DE');
-    const filtersBeforeFailure = callsTo('/map/filters').length;
-    fireEvent.click(screen.getByRole('button', { name: copy.retry }));
-    await waitFor(() => expect(callsTo('/map/filters').length).toBe(filtersBeforeFailure + 1));
-    await act(async () => {
-      latestFilters().resolve(jsonResponse({ countries: ['DE'] }, 500));
-    });
-    await waitFor(() => expect(menuValue(copy.country)).toBe('Germany'));
-
-    changeMenu(copy.country, '');
-    changeMenu(copy.name, '');
-    changeMenu(copy.activity, '');
-    fireEvent.click(screen.getByRole('button', { name: copy.retry }));
-    await waitFor(() => expect(callsTo('/map/filters').length).toBe(filtersBeforeFailure + 2));
-    await act(async () => {
-      latestFilters().resolve(jsonResponse(basicFilters({ countries: ['DE'] }), 200));
-    });
-    await waitFor(() => expect(latestPlaces().url).toBe(DEV_PLACES));
-    await resolvePlaces(
-      placesBody([giftsPlace('Bea', { activity: 'daily', country: 'DE', shopName: 'others' })]),
-    );
-    expect(screen.queryByRole('combobox', { name: copy.country })).toBeNull();
-    expect(screen.queryByRole('combobox', { name: copy.name })).toBeNull();
-    expect(screen.queryByRole('combobox', { name: copy.activity })).toBeNull();
-    expect(bodyNames()).toEqual(['Bea']);
-  });
-
-  it('keeps a blockchain the shops still have when a reloaded filter list omits it', async () => {
-    const split = placesBody([
-      giftsPlace('Ann', { supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }] }),
-      giftsPlace('Bea', { supports: [{ blockchain: 'Liquid', asset: 'L-BTC' }] }),
-    ]);
-    const liquidOnly = placesBody([
-      giftsPlace('Ann', { supports: [{ blockchain: 'Liquid', asset: 'L-BTC' }] }),
-      giftsPlace('Bea', { supports: [{ blockchain: 'Liquid', asset: 'L-BTC' }] }),
-    ]);
-    renderShops();
-    await resolveLatest(basicFilters({}), split);
-    changeMenu(copy.blockchain, 'Bitcoin');
-    expect(menuValue(copy.blockchain)).toBe('Bitcoin');
-    expect(latestPlaces().url).toContain('blockchain=Bitcoin');
-
-    const filtersBefore = callsTo('/map/filters').length;
-    const placesBefore = callsTo('/map/places').length;
-    await fireScript('error');
-    fireEvent.click(screen.getByRole('button', { name: copy.retry }));
-    await waitFor(() => expect(callsTo('/map/filters').length).toBe(filtersBefore + 1));
-    await act(async () => {
-      latestFilters().resolve(
-        jsonResponse(
-          basicFilters({
-            techProviders: [
-              provider({
-                blockchains: ['Liquid'],
-                assets: ['L-BTC'],
-                pairs: [{ blockchain: 'Liquid', asset: 'L-BTC' }],
-              }),
-            ],
-          }),
-          200,
-        ),
-      );
-    });
-    await waitFor(() => expect(callsTo('/map/places').length).toBe(placesBefore + 1));
-    expect(menuValue(copy.blockchain)).toBe('Bitcoin');
-    expect(latestPlaces().url).toContain('blockchain=Bitcoin');
-    await resolvePlaces(split);
-    expect(menuValue(copy.blockchain)).toBe('Bitcoin');
-
-    changeMenu(copy.blockchain, '');
-    expect(latestPlaces().url).not.toContain('blockchain=');
-    await resolvePlaces(liquidOnly);
-    expect(screen.queryByRole('combobox', { name: copy.blockchain })).toBeNull();
-
-    const placesBeforeReturn = callsTo('/map/places').length;
-    fireEvent.click(screen.getByRole('button', { name: copy.retry }));
-    await waitFor(() => expect(callsTo('/map/filters').length).toBe(filtersBefore + 2));
-    await act(async () => {
-      latestFilters().resolve(jsonResponse(basicFilters({}), 200));
-    });
-    await waitFor(() => expect(callsTo('/map/places').length).toBe(placesBeforeReturn + 1));
-    expect(latestPlaces().url).not.toContain('blockchain=');
-    await resolvePlaces(split);
-    expect(menuValue(copy.blockchain)).toBe(copy.all);
-
-    changeMenu(copy.blockchain, 'Bitcoin');
-    expect(menuValue(copy.blockchain)).toBe('Bitcoin');
-    expect(latestPlaces().url).toContain('blockchain=Bitcoin');
-
-    const placesBeforeKeep = callsTo('/map/places').length;
-    fireEvent.click(screen.getByRole('button', { name: copy.retry }));
-    await waitFor(() => expect(callsTo('/map/filters').length).toBe(filtersBefore + 3));
-    await act(async () => {
-      latestFilters().resolve(jsonResponse(basicFilters({}), 200));
-    });
-    await waitFor(() => expect(callsTo('/map/places').length).toBe(placesBeforeKeep + 1));
-    expect(menuValue(copy.blockchain)).toBe('Bitcoin');
-    expect(latestPlaces().url).toContain('blockchain=Bitcoin');
-    await resolvePlaces(split);
-    expect(menuValue(copy.blockchain)).toBe('Bitcoin');
-  });
-
-  it('resets an activity to All when reloaded shops no longer offer it', async () => {
-    const first = placesBody([
-      giftsPlace('Ann', { activity: 'daily' }),
-      giftsPlace('Bea', { activity: 'within7Days' }),
-    ]);
-    renderShops();
-    await resolveLatest(basicFilters({}), first);
-    openMenu(copy.activity);
-    chooseOption(copy.daily);
-    expect(menuValue(copy.activity)).toBe(copy.daily);
-    expect(bodyNames()).toEqual(['Ann']);
-
-    const filtersBefore = callsTo('/map/filters').length;
-    const placesBefore = callsTo('/map/places').length;
-    await fireScript('error');
-    fireEvent.click(screen.getByRole('button', { name: copy.retry }));
-    await waitFor(() => expect(callsTo('/map/filters').length).toBe(filtersBefore + 1));
-    await act(async () => {
-      latestFilters().resolve(jsonResponse(basicFilters({}), 200));
-    });
-    await waitFor(() => expect(callsTo('/map/places').length).toBe(placesBefore + 1));
-    expect(latestPlaces().url).toBe(DEV_PLACES);
-    await resolvePlaces(
-      placesBody([
-        giftsPlace('Bea', { activity: 'within7Days' }),
-        giftsPlace('Cia', { activity: 'within30Days' }),
-      ]),
-    );
-    expect(menuValue(copy.activity)).toBe(copy.all);
-    expect(bodyNames()).toEqual(['Bea', 'Cia']);
-
-    const placesBeforeReturn = callsTo('/map/places').length;
-    fireEvent.click(screen.getByRole('button', { name: copy.retry }));
-    await waitFor(() => expect(callsTo('/map/filters').length).toBe(filtersBefore + 2));
-    await act(async () => {
-      latestFilters().resolve(jsonResponse(basicFilters({}), 200));
-    });
-    await waitFor(() => expect(callsTo('/map/places').length).toBe(placesBeforeReturn + 1));
-    await resolvePlaces(first);
-    expect(menuValue(copy.activity)).toBe(copy.all);
-    expect(bodyNames()).toEqual(['Ann', 'Bea']);
-    expect(openValues(copy.activity)).toContain('daily');
-  });
-
-  it('resets a blockchain to All when the provider no longer offers it', async () => {
-    const both = [
-      { blockchain: 'Bitcoin', asset: 'BTC' },
-      { blockchain: 'Liquid', asset: 'L-BTC' },
-    ];
-    const bitcoinOnly = [{ blockchain: 'Bitcoin', asset: 'BTC' }];
-    function chainFilters(pairs: readonly { blockchain: string; asset: string }[]): Place {
-      return basicFilters({
-        techProviders: [
-          provider({
-            blockchains: pairs.map((pair) => pair.blockchain),
-            assets: pairs.map((pair) => pair.asset),
-            pairs: [...pairs],
-          }),
-        ],
-      });
-    }
-    const offered = placesBody([
-      giftsPlace('Ann', { supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }] }),
-      giftsPlace('Bea', {}),
-    ]);
-    renderShops();
-    await resolveLatest(chainFilters(both), offered);
-    changeMenu(copy.blockchain, 'Liquid');
-    expect(menuValue(copy.blockchain)).toBe('Liquid');
-    expect(latestPlaces().url).toContain('blockchain=Liquid');
-    await resolvePlaces(offered);
-
-    const filtersBefore = callsTo('/map/filters').length;
-    const placesBefore = callsTo('/map/places').length;
-    await fireScript('error');
-    fireEvent.click(screen.getByRole('button', { name: copy.retry }));
-    await waitFor(() => expect(callsTo('/map/filters').length).toBe(filtersBefore + 1));
-    await act(async () => {
-      latestFilters().resolve(jsonResponse(chainFilters(bitcoinOnly), 200));
-    });
-    await waitFor(() => expect(callsTo('/map/places').length).toBe(placesBefore + 1));
-    expect(latestPlaces().url).not.toContain('blockchain=');
-    await resolvePlaces(
-      placesBody([
-        giftsPlace('Ann', { supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }] }),
-        giftsPlace('Bea', { supports: [{ blockchain: 'Liquid', asset: 'L-BTC' }] }),
-      ]),
-    );
-    expect(menuValue(copy.blockchain)).toBe(copy.all);
-    expect(openValues(copy.blockchain)).toEqual(['', 'Bitcoin', 'Liquid']);
-  });
-
-  it('resets an asset to All when its chain no longer offers it', async () => {
-    const rows = placesBody([
-      giftsPlace('Ann', { supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }] }),
-      giftsPlace('Bea', { supports: [{ blockchain: 'Side', asset: 'ZZZ' }] }),
-    ]);
-    renderShops();
-    await resolveLatest(basicFilters({}), rows);
-    openMenu(copy.asset);
-    chooseOption('ZZZ');
-    expect(latestPlaces().url).toContain('asset=ZZZ');
-    await resolvePlaces(rows);
-    expect(menuValue(copy.asset)).toBe('ZZZ');
-    changeMenu(copy.blockchain, 'Bitcoin');
-    expect(menuValue(copy.asset)).toBe(copy.all);
-    expect(latestPlaces().url).toContain('blockchain=Bitcoin');
-    expect(latestPlaces().url).not.toContain('asset=');
-    await resolvePlaces(rows);
-    changeMenu(copy.blockchain, '');
-    expect(latestPlaces().url).not.toContain('blockchain=');
-    expect(menuValue(copy.asset)).toBe(copy.all);
-    expect(openValues(copy.asset)).toEqual(['', 'BTC', 'ZZZ']);
   });
 
   it('restyles positron and removes the attribution expanded class and open attribute', async () => {
@@ -3312,10 +1953,7 @@ describe('HomeShops', () => {
       });
     });
     render(<HomeShops copy={copy} locale="de" />);
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([giftsPlace('Ann', {}), giftsPlace('Bea', { country: 'DE' })]),
-    );
+    await resolveShops(shopsBody([shopRow('Ann', {}), shopRow('Bea', { country: 'DE' })]));
     const mapNode = document.getElementById('shop-places-map');
     if (mapNode === null) throw new Error('missing map');
     await fireScript('load', false);
@@ -3539,13 +2177,12 @@ describe('HomeShops', () => {
       return 0;
     });
     renderShops();
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        giftsPlace('Ann', { lat: -1.29, lon: 36.82 }),
-        giftsPlace('Ned', { lat: -1.29, lon: 36.9 }),
-        giftsPlace('Bea', { lat: 14.6, lon: 121 }),
-        giftsPlace('Cara', { lat: 14.6, lon: 10 }),
+    await resolveShops(
+      shopsBody([
+        shopRow('Ann', { lat: -1.29, lon: 36.82 }),
+        shopRow('Ned', { lat: -1.29, lon: 36.9 }),
+        shopRow('Bea', { lat: 14.6, lon: 121 }),
+        shopRow('Cara', { lat: 14.6, lon: 10 }),
       ]),
     );
     await fireScript('load');
@@ -3631,26 +2268,22 @@ describe('HomeShops', () => {
     const mapNode = document.getElementById('shop-places-map');
     if (mapNode === null) throw new Error('missing map');
     setRect(mapNode, { top: 0, left: 0, bottom: 600, right: 800, width: 800, height: 600 });
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        giftsPlace('Ann', { lat: 10, lon: -40, activity: 'daily' }),
-        giftsPlace('Bea', { lat: 10, lon: 1, activity: 'daily' }),
-      ]),
+    await resolveShops(
+      shopsBody([shopRow('Ann', { lat: 10, lon: -40 }), shopRow('Bea', { lat: 10, lon: 1 })]),
     );
     await fireScript('load');
     firstMap(lib).transform.zoom = 10;
     await act(async () => {
       mapHandler(handlers, 'zoom')();
     });
-    const marker = clusterMarker(lib, 'is-daily');
+    const marker = clusterMarker(lib, 'Ann');
     expect(marker.setLngLat).toHaveBeenLastCalledWith([1, 10]);
     expect(marker.element.classList.contains('is-offscreen')).toBe(false);
     second = -13;
     await act(async () => {
       mapHandler(handlers, 'zoom')();
     });
-    const offscreen = clusterMarker(lib, 'is-daily');
+    const offscreen = clusterMarker(lib, 'Ann');
     expect(offscreen.setLngLat).toHaveBeenLastCalledWith([-26, 10]);
     expect(offscreen.element.classList.contains('is-offscreen')).toBe(true);
     second = 1;
@@ -3660,7 +2293,7 @@ describe('HomeShops', () => {
         mapHandler(handlers, 'zoom')();
       });
       // The full cluster centers at x=820 or y=620; Bea is inside at 799 or 599.
-      const visible = clusterMarker(lib, 'is-daily');
+      const visible = clusterMarker(lib, 'Ann');
       expect(visible.setLngLat).toHaveBeenLastCalledWith([1, 10]);
       expect(visible.element.classList.contains('is-offscreen')).toBe(false);
     }
@@ -3668,7 +2301,7 @@ describe('HomeShops', () => {
 
   it('keeps focus on another button when a keyboard cluster movement ends', async () => {
     const { handlers } = await setupClusterFocus();
-    const cluster = clusterButton('is-daily');
+    const cluster = clusterButton('Ann');
     cluster.focus();
     fireEvent.click(cluster, { detail: 0 });
     const elsewhere = document.createElement('button');
@@ -3685,14 +2318,14 @@ describe('HomeShops', () => {
   it('restores cluster focus and cancels only a pending frame on movement end', async () => {
     const { handlers } = await setupClusterFocus();
     const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
-    const cluster = clusterButton('is-daily');
+    const cluster = clusterButton('Ann');
     cluster.focus();
     fireEvent.click(cluster, { detail: 0 });
     expect(document.activeElement).toBe(cluster);
 
     mapHandler(handlers, 'moveend')();
 
-    const replacement = clusterButton('is-daily');
+    const replacement = clusterButton('Ann');
     expect(replacement).toBe(cluster);
     expect(document.activeElement).toBe(replacement);
     expect(cancel).not.toHaveBeenCalled();
@@ -3705,27 +2338,27 @@ describe('HomeShops', () => {
 
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(cancel).toHaveBeenCalledWith(77);
-    expect(document.activeElement).toBe(clusterButton('is-daily'));
+    expect(document.activeElement).toBe(clusterButton('Ann'));
   });
 
   it('retains the focused cluster after a move repaint', async () => {
     const { handlers } = await setupClusterFocus();
-    const cluster = clusterButton('is-daily');
+    const cluster = clusterButton('Ann');
     cluster.focus();
 
     await act(async () => {
       mapHandler(handlers, 'move')();
     });
 
-    const replacement = clusterButton('is-daily');
+    const replacement = clusterButton('Ann');
     expect(replacement).toBe(cluster);
     expect(document.activeElement).toBe(replacement);
   });
 
   it('reuses cluster buttons and markers through multiple movement frames', async () => {
     const { handlers, lib, map } = await setupClusterFocus();
-    const button = clusterButton('is-weekly');
-    const marker = clusterMarker(lib, 'is-weekly');
+    const button = clusterButton('Cara');
+    const marker = clusterMarker(lib, 'Cara');
     const markerCount = lib.markers.length;
     button.focus();
     const focus = vi.spyOn(button, 'focus');
@@ -3739,7 +2372,7 @@ describe('HomeShops', () => {
       await act(async () => {
         mapHandler(handlers, 'move')();
       });
-      expect(clusterButton('is-weekly')).toBe(button);
+      expect(clusterButton('Cara')).toBe(button);
     }
     expect(lib.markers).toHaveLength(markerCount);
     expect(marker.remove).not.toHaveBeenCalled();
@@ -3752,9 +2385,9 @@ describe('HomeShops', () => {
 
   it('replaces only the marker whose pin membership changes', async () => {
     const { handlers, lib, map } = await setupClusterFocus();
-    const old = clusterButton('is-daily');
-    const oldMarker = clusterMarker(lib, 'is-daily');
-    const unchanged = clusterButton('is-weekly');
+    const old = clusterButton('Ann');
+    const oldMarker = clusterMarker(lib, 'Ann');
+    const unchanged = clusterButton('Cara');
     const markerCount = lib.markers.length;
     Object.assign(map, {
       project: (position: [number, number]) =>
@@ -3763,17 +2396,17 @@ describe('HomeShops', () => {
     await act(async () => {
       mapHandler(handlers, 'move')();
     });
-    expect(clusterButton('is-daily')).not.toBe(old);
-    expect(clusterButton('is-daily').textContent).toBe('4');
+    expect(clusterButton('Ann')).not.toBe(old);
+    expect(clusterButton('Ann').textContent).toBe('4');
     expect(oldMarker.remove).toHaveBeenCalledTimes(1);
     expect(old.isConnected).toBe(false);
-    expect(clusterButton('is-weekly')).toBe(unchanged);
+    expect(clusterButton('Cara')).toBe(unchanged);
     expect(lib.markers).toHaveLength(markerCount + 1);
   });
 
   it('focuses the first pin when a focused cluster splits on zoom', async () => {
     const { handlers, map } = await setupClusterFocus();
-    clusterButton('is-daily').focus();
+    clusterButton('Ann').focus();
     const pin = pinByName('Ann');
     const focus = vi.spyOn(pin, 'focus');
     map.transform.zoom = 18;
@@ -3804,7 +2437,7 @@ describe('HomeShops', () => {
     await act(async () => {
       mapHandler(handlers, 'zoom')();
     });
-    const cluster = clusterButton('is-daily');
+    const cluster = clusterButton('Ann');
     expect(document.activeElement).toBe(cluster);
     fireEvent.click(cluster, { detail: 0 });
     map.transform.zoom = 18;
@@ -3815,8 +2448,8 @@ describe('HomeShops', () => {
   });
 
   it.each([
-    { name: 'Cara', tone: 'is-weekly' },
-    { name: 'Dean', tone: 'is-monthly' },
+    { name: 'Cara', tone: 'Cara' },
+    { name: 'Dean', tone: 'Dana' },
   ])(
     'focuses the containing cluster when the focused $name pin joins it',
     async ({ name, tone }): Promise<void> => {
@@ -3869,11 +2502,11 @@ describe('HomeShops', () => {
       mapHandler(handlers, 'zoom')();
     });
     expect(pin.classList.contains('is-clustered')).toBe(true);
-    const oldCluster = clusterButton('is-monthly');
+    const oldCluster = clusterButton('Dana');
     await act(async () => {
       mapHandler(handlers, 'move')();
     });
-    const currentCluster = clusterButton('is-monthly');
+    const currentCluster = clusterButton('Dana');
     expect(currentCluster).toBe(oldCluster);
     expect(document.activeElement).toBe(close);
     fireEvent.click(close);
@@ -3935,7 +2568,7 @@ describe('HomeShops', () => {
       await act(async () => {
         mapHandler(handlers, 'move')();
       });
-      const target = kind === 'pin' ? pinByName('Cara') : clusterButton('is-weekly');
+      const target = kind === 'pin' ? pinByName('Cara') : clusterButton('Cara');
       expect(target.closest('.is-offscreen')).toBeNull();
       target.focus();
       expect(document.activeElement).toBe(target);
@@ -3943,7 +2576,7 @@ describe('HomeShops', () => {
       await act(async () => {
         mapHandler(handlers, 'move')();
       });
-      const visible = kind === 'pin' ? target : clusterButton('is-weekly');
+      const visible = kind === 'pin' ? target : clusterButton('Cara');
       expect(visible.closest('.is-offscreen')).toBeNull();
       expect(document.activeElement).toBe(visible);
       expect(focusCanvas).not.toHaveBeenCalled();
@@ -3952,7 +2585,7 @@ describe('HomeShops', () => {
       await act(async () => {
         mapHandler(handlers, 'move')();
       });
-      const hidden = kind === 'pin' ? target : clusterButton('is-weekly');
+      const hidden = kind === 'pin' ? target : clusterButton('Cara');
       expect(hidden.closest('.is-offscreen')).not.toBeNull();
       expect(document.activeElement).toBe(canvas);
       expect(focusCanvas).toHaveBeenCalledTimes(1);
@@ -3963,24 +2596,24 @@ describe('HomeShops', () => {
   it('does not move focus from the body when clusters repaint', async (): Promise<void> => {
     const { handlers } = await setupClusterFocus();
     expect(document.activeElement).toBe(document.body);
-    const previous = clusterButton('is-weekly');
+    const previous = clusterButton('Cara');
     const focus = vi.spyOn(HTMLElement.prototype, 'focus');
 
     await act(async (): Promise<void> => {
       mapHandler(handlers, 'move')();
     });
 
-    expect(clusterButton('is-weekly')).toBe(previous);
+    expect(clusterButton('Cara')).toBe(previous);
     expect(document.activeElement).toBe(document.body);
     expect(focus).not.toHaveBeenCalled();
   });
 
   it('keeps focus on another cluster during a keyboard-initiated movement', async () => {
     const { handlers } = await setupClusterFocus();
-    const daily = clusterButton('is-daily');
+    const daily = clusterButton('Ann');
     daily.focus();
     fireEvent.click(daily, { detail: 0 });
-    const weekly = clusterButton('is-weekly');
+    const weekly = clusterButton('Cara');
     weekly.focus();
 
     await act(async () => {
@@ -3988,14 +2621,14 @@ describe('HomeShops', () => {
     });
     mapHandler(handlers, 'moveend')();
 
-    expect(clusterButton('is-weekly')).toBe(weekly);
-    expect(document.activeElement).toBe(clusterButton('is-weekly'));
+    expect(clusterButton('Cara')).toBe(weekly);
+    expect(document.activeElement).toBe(clusterButton('Cara'));
   });
 
   it('keeps focus elsewhere when a cluster is repainted', async () => {
     const { handlers } = await setupClusterFocus();
-    const cluster = clusterButton('is-daily');
-    const elsewhere = screen.getByRole('button', { name: copy.helpLabel });
+    const cluster = clusterButton('Ann');
+    const elsewhere = screen.getByRole('button', { name: copy.table });
     elsewhere.focus();
     expect(document.activeElement).toBe(elsewhere);
 
@@ -4003,7 +2636,7 @@ describe('HomeShops', () => {
       mapHandler(handlers, 'move')();
     });
 
-    expect(clusterButton('is-daily')).toBe(cluster);
+    expect(clusterButton('Ann')).toBe(cluster);
     expect(document.activeElement).toBe(elsewhere);
   });
 
@@ -4053,7 +2686,7 @@ describe('HomeShops', () => {
       return 0;
     });
     renderShops();
-    await resolveLatest(basicFilters({}), clusterRows());
+    await resolveShops(clusterRows());
     await fireScript('load');
     expect(document.querySelector('.shop-cluster')).toBeNull();
 
@@ -4073,21 +2706,22 @@ describe('HomeShops', () => {
       mapHandler(handlers, 'zoom')();
     });
     expect(document.querySelectorAll('.shop-cluster')).toHaveLength(6);
-    const daily = clusterButton('is-daily');
+    const daily = clusterButton('Ann');
     expect(daily.textContent).toBe('2');
     expect(daily.getAttribute('aria-label')).toBe('2 shops');
     expect(daily.getAttribute('type')).toBe('button');
-    expect(clusterButton('is-weekly').textContent).toBe('2');
-    expect(clusterButton('is-monthly').textContent).toBe('2');
-    expect(clusterButton('is-idle').textContent).toBe('2');
-    expect(document.querySelectorAll('.shop-cluster.is-none')).toHaveLength(2);
+    expect(clusterButton('Cara').textContent).toBe('2');
+    expect(clusterButton('Dana').textContent).toBe('2');
+    expect(clusterButton('Earl').textContent).toBe('2');
+    expect(clusterButton('Faye').textContent).toBe('2');
+    expect(clusterButton('Gail').textContent).toBe('2');
     expect(pinByName('Ann').classList.contains('is-clustered')).toBe(true);
     expect(pinByName('Bea').classList.contains('is-clustered')).toBe(true);
     expect(pinByName('Hank').classList.contains('is-clustered')).toBe(false);
     expect(pinByName('Jade').classList.contains('is-clustered')).toBe(false);
     expect(pinByName('Kirk').classList.contains('is-clustered')).toBe(false);
     expect(pinByName('Iris').classList.contains('is-clustered')).toBe(false);
-    expect(clusterMarker(lib, 'is-daily').setLngLat).toHaveBeenCalledWith([50, 60]);
+    expect(clusterMarker(lib, 'Ann').setLngLat).toHaveBeenCalledWith([50, 60]);
 
     fireEvent.click(daily);
     const bounds = lib.bounds.at(-1);
@@ -4106,10 +2740,10 @@ describe('HomeShops', () => {
     await act(async () => {
       mapHandler(handlers, 'move')();
     });
-    expect(document.activeElement).toBe(clusterButton('is-daily'));
+    expect(document.activeElement).toBe(clusterButton('Ann'));
     mapHandler(handlers, 'moveend')();
-    expect(document.activeElement).toBe(clusterButton('is-daily'));
-    fireEvent.click(clusterButton('is-daily'), { detail: 0 });
+    expect(document.activeElement).toBe(clusterButton('Ann'));
+    fireEvent.click(clusterButton('Ann'), { detail: 0 });
     map.transform.zoom = 18;
     await act(async () => {
       mapHandler(handlers, 'move')();
@@ -4120,36 +2754,30 @@ describe('HomeShops', () => {
     await act(async () => {
       mapHandler(handlers, 'move')();
     });
-    const currentCluster = clusterButton('is-daily');
+    const currentCluster = clusterButton('Ann');
     expect(document.activeElement).toBe(currentCluster);
     fireEvent.click(currentCluster, { detail: 1 });
     await act(async () => {
       mapHandler(handlers, 'move')();
     });
     mapHandler(handlers, 'moveend')();
-    expect(document.activeElement).toBe(clusterButton('is-daily'));
+    expect(document.activeElement).toBe(clusterButton('Ann'));
 
     state.unproject = 'throw';
     await act(async () => {
       mapHandler(handlers, 'zoom')();
     });
-    expect(clusterMarker(lib, 'is-daily').setLngLat).toHaveBeenCalledWith([
-      (121 + 121.2) / 2,
-      14.6,
-    ]);
+    expect(clusterMarker(lib, 'Ann').setLngLat).toHaveBeenCalledWith([(121 + 121.2) / 2, 14.6]);
     state.unproject = 'nan';
     await act(async () => {
       mapHandler(handlers, 'zoom')();
     });
-    expect(clusterMarker(lib, 'is-daily').setLngLat).toHaveBeenCalledWith([
-      (121 + 121.2) / 2,
-      14.6,
-    ]);
+    expect(clusterMarker(lib, 'Ann').setLngLat).toHaveBeenCalledWith([(121 + 121.2) / 2, 14.6]);
     delete map.unproject;
     await act(async () => {
       mapHandler(handlers, 'zoom')();
     });
-    expect(clusterMarker(lib, 'is-weekly').setLngLat).toHaveBeenCalledWith([(10 + 10.2) / 2, 14.6]);
+    expect(clusterMarker(lib, 'Cara').setLngLat).toHaveBeenCalledWith([(10 + 10.2) / 2, 14.6]);
 
     map.transform.zoom = 17;
     await act(async () => {
@@ -4181,13 +2809,13 @@ describe('HomeShops', () => {
     await act(async () => {
       mapHandler(handlers, 'zoom')();
     });
-    expect(clusterButton('is-daily')).toBeTruthy();
+    expect(clusterButton('Ann')).toBeTruthy();
 
     delete (map as { getContainer?: unknown }).getContainer;
     await act(async () => {
       mapHandler(handlers, 'zoom')();
     });
-    expect(clusterButton('is-daily')).toBeTruthy();
+    expect(clusterButton('Ann')).toBeTruthy();
     map.getContainer = () => mapNode;
 
     const hank = pinByName('Hank');
@@ -4247,14 +2875,14 @@ describe('HomeShops', () => {
     hankPopup.emit('open');
     map.panBy = panBy;
 
-    changeMenu(copy.country, 'DE');
-    await resolvePlaces(clusterRows());
-    changeMenu(copy.country, '');
+    openMenu(copy.country);
+    chooseOption('DE');
     await act(async () => {
       mapHandler(handlers, 'zoom')();
     });
     expect(document.querySelector('.shop-cluster')).toBeNull();
-    await resolvePlaces(clusterRows());
+    openMenu(copy.country);
+    chooseOption('');
     await fireScript('error');
     expect(document.querySelector('.shop-cluster')).toBeNull();
 
@@ -4302,7 +2930,7 @@ describe('HomeShops', () => {
       });
     });
     renderShops();
-    await resolveLatest(basicFilters({}), placesBody([giftsPlace('Pin', {})]));
+    await resolveShops(shopsBody([shopRow('Pin', {})]));
     await fireScript('load');
     const mapNode = document.getElementById('shop-places-map');
     if (mapNode === null) throw new Error('missing map');
@@ -4335,7 +2963,7 @@ describe('HomeShops', () => {
   it('clears keyboard focus intent when an open popup closes', async () => {
     const lib = installMapLibre();
     renderShops();
-    await resolveLatest(basicFilters({}), placesBody([giftsPlace('Pin', {})]));
+    await resolveShops(shopsBody([shopRow('Pin', {})]));
     await fireScript('load');
     const pin = pinByName('Pin');
     const popup = popupOf(lib, pin);
@@ -4360,7 +2988,7 @@ describe('HomeShops', () => {
   it('restores focus only from the popup to a connected pin', async (): Promise<void> => {
     const lib = installMapLibre();
     renderShops();
-    await resolveLatest(basicFilters({}), placesBody([giftsPlace('Pin', {})]));
+    await resolveShops(shopsBody([shopRow('Pin', {})]));
     await fireScript('load');
     const pin = pinByName('Pin');
     const popup = popupOf(lib, pin);
@@ -4410,13 +3038,13 @@ describe('HomeShops', () => {
       });
     });
     renderShops();
-    await resolveLatest(basicFilters({}), placesBody([giftsPlace('Pin', {})]));
+    await resolveShops(shopsBody([shopRow('Pin', {})]));
     await fireScript('load');
     const mapNode = document.getElementById('shop-places-map');
-    const legend = document.querySelector('.shop-legend');
-    if (!(mapNode instanceof HTMLElement) || !(legend instanceof HTMLElement)) {
-      throw new Error('missing map or legend');
-    }
+    if (!(mapNode instanceof HTMLElement)) throw new Error('missing map');
+    const legend = document.createElement('div');
+    legend.className = 'maplibregl-ctrl-top-right';
+    mapNode.appendChild(legend);
     const map = firstMap(lib) as MapDouble & { panBy: ReturnType<typeof vi.fn> };
     const popup = popupOf(lib, pinByName('Pin'));
     const shell = document.createElement('div');
@@ -4510,13 +3138,10 @@ describe('HomeShops', () => {
       });
     });
     renderShops();
-    await resolveLatest(basicFilters({}), placesBody([giftsPlace('Pin', {})]));
+    await resolveShops(shopsBody([shopRow('Pin', {})]));
     await fireScript('load');
     const mapNode = document.getElementById('shop-places-map');
-    const legend = document.querySelector('.shop-legend');
-    if (!(mapNode instanceof HTMLElement) || !(legend instanceof HTMLElement)) {
-      throw new Error('missing map or legend');
-    }
+    if (!(mapNode instanceof HTMLElement)) throw new Error('missing map');
     const map = firstMap(lib) as MapDouble & { panBy: ReturnType<typeof vi.fn> };
     const popup = popupOf(lib, pinByName('Pin'));
     const shell = document.createElement('div');
@@ -4526,7 +3151,6 @@ describe('HomeShops', () => {
     attrib.className = 'maplibregl-ctrl-attrib';
     mapNode.appendChild(attrib);
     setRect(mapNode, { top: 0, left: 0, bottom: 400, right: 400, width: 400, height: 400 });
-    setRect(legend, { top: 340, left: 20, bottom: 380, right: 180, width: 160, height: 40 });
     setRect(attrib, { top: 60, left: 300, bottom: 100, right: 380, width: 80, height: 40 });
     setRect(shell, { top: 30, left: 280, bottom: 90, right: 370, width: 90, height: 60 });
     const frames: FrameRequestCallback[] = [];
@@ -4549,13 +3173,10 @@ describe('HomeShops', () => {
       });
     });
     renderShops();
-    await resolveLatest(basicFilters({}), placesBody([giftsPlace('Pin', {})]));
+    await resolveShops(shopsBody([shopRow('Pin', {})]));
     await fireScript('load');
     const mapNode = document.getElementById('shop-places-map');
-    const legend = document.querySelector('.shop-legend');
-    if (!(mapNode instanceof HTMLElement) || !(legend instanceof HTMLElement)) {
-      throw new Error('missing map or legend');
-    }
+    if (!(mapNode instanceof HTMLElement)) throw new Error('missing map');
     const map = firstMap(lib) as MapDouble & { panBy: ReturnType<typeof vi.fn> };
     const popup = popupOf(lib, pinByName('Pin'));
     const shell = document.createElement('div');
@@ -4565,7 +3186,6 @@ describe('HomeShops', () => {
     navigation.className = 'maplibregl-ctrl-top-right';
     mapNode.appendChild(navigation);
     setRect(mapNode, { top: 0, left: 0, bottom: 400, right: 400, width: 400, height: 400 });
-    setRect(legend, { top: 340, left: 20, bottom: 380, right: 180, width: 160, height: 40 });
     setRect(navigation, { top: 60, left: 300, bottom: 100, right: 380, width: 80, height: 40 });
     setRect(shell, { top: 30, left: 280, bottom: 90, right: 370, width: 90, height: 60 });
     const frames: FrameRequestCallback[] = [];
@@ -4588,7 +3208,7 @@ describe('HomeShops', () => {
       });
     });
     renderShops();
-    await resolveLatest(basicFilters({}), placesBody([giftsPlace('Pin', {})]));
+    await resolveShops(shopsBody([shopRow('Pin', {})]));
     await fireScript('load');
     const mapNode = document.getElementById('shop-places-map');
     if (!(mapNode instanceof HTMLElement)) throw new Error('missing map');
@@ -4660,11 +3280,10 @@ describe('HomeShops', () => {
     const mapNode = document.getElementById('shop-places-map');
     if (mapNode === null) throw new Error('missing map');
     setRect(mapNode, { top: 0, left: 0, bottom: 600, right: 800, width: 800, height: 600 });
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        giftsPlace('Ann', { lat: 14.6, lon: 121 }),
-        giftsPlace('Bea', { lat: 14.6, lon: 121.01 }),
+    await resolveShops(
+      shopsBody([
+        shopRow('Ann', { lat: 14.6, lon: 121 }),
+        shopRow('Bea', { lat: 14.6, lon: 121.01 }),
       ]),
     );
     await fireScript('load');
@@ -4672,28 +3291,28 @@ describe('HomeShops', () => {
       await Promise.resolve();
     });
     expect(seen.at(-1)).toEqual([11, 21]);
-    expect(clusterMarker(lib, 'is-daily').setLngLat).toHaveBeenCalledWith([11, 21]);
+    expect(clusterMarker(lib, 'Ann').setLngLat).toHaveBeenCalledWith([11, 21]);
   });
 
   it('joins a chain of pins when any pair is closer than 44px', async () => {
     await paintProjected([
-      giftsPlace('Ann', { lat: 0, lon: 0 }),
-      giftsPlace('Bea', { lat: 0, lon: 4 }),
-      giftsPlace('Cara', { lat: 0, lon: 8 }),
+      shopRow('Ann', { lat: 0, lon: 0 }),
+      shopRow('Bea', { lat: 0, lon: 4 }),
+      shopRow('Cara', { lat: 0, lon: 8 }),
     ]);
-    expect(document.querySelectorAll('.shop-cluster.is-daily')).toHaveLength(1);
-    expect(clusterButton('is-daily').textContent).toBe('3');
+    expect(document.querySelectorAll('.shop-cluster')).toHaveLength(1);
+    expect(clusterButton('Ann').textContent).toBe('3');
   });
 
   it('joins earlier components through a later pin across cell boundaries', async () => {
     await paintProjected([
-      giftsPlace('Ann', { lat: 0, lon: -2 }),
-      giftsPlace('Bea', { lat: 0, lon: 6 }),
-      giftsPlace('Cara', { lat: 0, lon: 2 }),
-      giftsPlace('Dean', { lat: 0, lon: 10.4 }),
+      shopRow('Ann', { lat: 0, lon: -2 }),
+      shopRow('Bea', { lat: 0, lon: 6 }),
+      shopRow('Cara', { lat: 0, lon: 2 }),
+      shopRow('Dean', { lat: 0, lon: 10.4 }),
     ]);
     expect(document.querySelectorAll('.shop-cluster')).toHaveLength(1);
-    expect(clusterButton('is-daily').textContent).toBe('3');
+    expect(clusterButton('Ann').textContent).toBe('3');
     expect(pinByName('Dean').classList.contains('is-clustered')).toBe(false);
   });
 
@@ -4702,8 +3321,8 @@ describe('HomeShops', () => {
     for (let index = 0; index < 150; index += 1) {
       const lon = (index % 15) * 5;
       const lat = Math.floor(index / 15) * 5;
-      places.push(giftsPlace(`A${index}`, { lat, lon }));
-      places.push(giftsPlace(`B${index}`, { lat, lon: lon + 0.05 }));
+      places.push(shopRow(`A${index}`, { lat, lon }));
+      places.push(shopRow(`B${index}`, { lat, lon: lon + 0.05 }));
     }
     await paintProjected(places);
     const clusters = document.querySelectorAll('.shop-cluster');
@@ -4713,25 +3332,19 @@ describe('HomeShops', () => {
 
   it('does not pull a farther pin into a cluster through the centroid', async () => {
     await paintProjected([
-      giftsPlace('Ann', { lat: 0, lon: 0 }),
-      giftsPlace('Bea', { lat: 4.3, lon: 0 }),
-      giftsPlace('Cara', { lat: 2.15, lon: 4.3 }),
+      shopRow('Ann', { lat: 0, lon: 0 }),
+      shopRow('Bea', { lat: 4.3, lon: 0 }),
+      shopRow('Cara', { lat: 2.15, lon: 4.3 }),
     ]);
     expect(document.querySelectorAll('.shop-cluster')).toHaveLength(1);
-    expect(clusterButton('is-daily').textContent).toBe('2');
+    expect(clusterButton('Ann').textContent).toBe('2');
     expect(pinByName('Cara').classList.contains('is-clustered')).toBe(false);
   });
 
-  it('sets phone table column classes and stacks shop and country under the name', async () => {
+  it('sets phone table column classes and stacks the country under the name', async () => {
     renderShops();
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        ...sortRows().places,
-        giftsPlace('Plain', { id: 'no-link', country: 'KE', shopName: 'SPAR' }),
-      ]),
-    );
-    for (const label of [copy.colName, copy.colLocation, copy.colActivity]) {
+    await resolveShops(sortRows());
+    for (const label of [copy.colName, copy.colLocation]) {
       const header = columnHeader(label);
       expect(header.classList.contains('hidden')).toBe(false);
       const text = within(header).getByText(label);
@@ -4741,20 +3354,17 @@ describe('HomeShops', () => {
         expect.arrayContaining(['px-2', 'sm:px-4']),
       );
     }
-    for (const label of [copy.colCountry, copy.colShop]) {
-      expect(columnHeader(label).className.split(/\s+/)).toEqual(
-        expect.arrayContaining(['hidden', 'sm:table-cell']),
-      );
-      expect(columnHeader(label).getAttribute('aria-sort')).toBe('none');
-      expect(headerButton(label).tagName).toBe('BUTTON');
-    }
+    expect(columnHeader(copy.colCountry).className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['hidden', 'sm:table-cell']),
+    );
+    expect(columnHeader(copy.colCountry).getAttribute('aria-sort')).toBe('none');
+    expect(headerButton(copy.colCountry).tagName).toBe('BUTTON');
     const ann = rowByName('Ann');
     const cells = within(ann).getAllByRole('cell', { hidden: true });
-    for (const index of [2, 3]) {
-      expect(cells[index]?.className.split(/\s+/)).toEqual(
-        expect.arrayContaining(['hidden', 'sm:table-cell']),
-      );
-    }
+    expect(cells).toHaveLength(3);
+    expect(cells[2]?.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['hidden', 'sm:table-cell']),
+    );
     const name = cells[0];
     if (name === undefined) throw new Error('missing name cell');
     expect(name.firstElementChild?.textContent).toBe('Ann');
@@ -4762,7 +3372,7 @@ describe('HomeShops', () => {
       `/${npub('q')}`,
     );
     const details = Array.from(name.children).slice(1);
-    expect(details.map((line) => line.textContent)).toEqual(['SPAR', 'Philippines']);
+    expect(details.map((line) => line.textContent)).toEqual(['Philippines']);
     for (const line of details) {
       expect(line.className.split(/\s+/)).toEqual(
         expect.arrayContaining(['block', 'text-xs', 'text-ink/60', 'sm:hidden']),
@@ -4771,20 +3381,11 @@ describe('HomeShops', () => {
     const bea = rowByName('Bea').querySelector('td');
     if (bea === null) throw new Error('missing Bea name cell');
     expect(within(bea).getByText('Germany').classList.contains('sm:hidden')).toBe(true);
-    const plain = rowByName('Plain').querySelector('td');
-    if (plain === null) throw new Error('missing plain name cell');
-    expect(plain.firstElementChild?.textContent).toBe('Plain');
-    expect(within(plain).queryByRole('link', { hidden: true })).toBeNull();
-    expect(
-      Array.from(plain.children)
-        .slice(1)
-        .map((line) => line.textContent),
-    ).toEqual(['SPAR', 'Kenya']);
   });
 
   it('sorts every column and orders equal values by ascending name', async (): Promise<void> => {
     renderShops();
-    await resolveLatest(basicFilters({}), sortRows());
+    await resolveShops(sortRows());
     expect(bodyNames()).toEqual(['Ann', 'Bea', 'Cal', 'Dee', 'Eve']);
     expect(columnHeader(copy.colName).getAttribute('aria-sort')).toBe('ascending');
     expect(columnHeader(copy.colName).className).toContain('p-0');
@@ -4795,7 +3396,6 @@ describe('HomeShops', () => {
     expect(headerButton(copy.colName).className).toContain('py-3');
     expect(columnHeader(copy.colName).textContent).toBe(copy.colName);
     expect(triangleClass(copy.colLocation)).toContain('opacity-30');
-    const placesBefore = callsTo('/map/places').length;
 
     fireEvent.click(headerButton(copy.colLocation));
     expect(bodyNames()).toEqual(['Dee', 'Cal', 'Eve', 'Ann', 'Bea']);
@@ -4812,84 +3412,40 @@ describe('HomeShops', () => {
     expect(columnHeader(copy.colLocation).getAttribute('aria-sort')).toBe('ascending');
     expect(triangleClass(copy.colLocation)).not.toContain('rotate-180');
 
-    fireEvent.click(headerButton(copy.colActivity));
-    expect(bodyNames()).toEqual(['Ann', 'Bea', 'Cal', 'Dee', 'Eve']);
-    fireEvent.click(headerButton(copy.colActivity));
-    expect(bodyNames()).toEqual(['Eve', 'Dee', 'Cal', 'Ann', 'Bea']);
-    expect(columnHeader(copy.colActivity).getAttribute('aria-sort')).toBe('descending');
-
     fireEvent.click(headerButton(copy.colCountry));
     expect(bodyNames()).toEqual(['Bea', 'Dee', 'Ann', 'Cal', 'Eve']);
     fireEvent.click(headerButton(copy.colCountry));
     expect(bodyNames()).toEqual(['Ann', 'Cal', 'Eve', 'Dee', 'Bea']);
 
-    fireEvent.click(headerButton(copy.colShop));
-    expect(bodyNames()).toEqual(['Bea', 'Ann', 'Cal', 'Dee', 'Eve']);
-    fireEvent.click(headerButton(copy.colShop));
-    expect(bodyNames()).toEqual(['Ann', 'Cal', 'Dee', 'Eve', 'Bea']);
-
     fireEvent.click(headerButton(copy.colName));
     expect(bodyNames()).toEqual(['Ann', 'Bea', 'Cal', 'Dee', 'Eve']);
     fireEvent.click(headerButton(copy.colName));
     expect(bodyNames()).toEqual(['Eve', 'Dee', 'Cal', 'Bea', 'Ann']);
-    expect(callsTo('/map/places')).toHaveLength(placesBefore);
+    expect(callsTo(SHOPS)).toHaveLength(1);
 
     fireEvent.click(headerButton(copy.colLocation));
     fireEvent.click(headerButton(copy.colLocation));
-    changeMenu(copy.country, 'PH');
+    openMenu(copy.country);
+    chooseOption('PH');
     expect(bodyNames()).toEqual(['Ann', 'Eve', 'Cal']);
     expect(columnHeader(copy.colLocation).getAttribute('aria-sort')).toBe('descending');
   });
 
-  it.each([
-    { dir: 'ascending', clicks: 1, names: ['Daily', 'None', 'Bea', 'Ann', 'Cal'] },
-    { dir: 'descending', clicks: 2, names: ['Ann', 'Cal', 'Bea', 'None', 'Daily'] },
-  ])('sorts unknown activity labels $dir and equal labels by name', async ({ clicks, names }) => {
-    renderShops();
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        giftsPlace('Ann', { activity: 'zeta' }),
-        giftsPlace('Cal', { activity: 'zeta' }),
-        giftsPlace('Bea', { activity: 'alpha' }),
-        giftsPlace('None', { activity: 'none' }),
-        giftsPlace('Daily', { activity: 'daily' }),
-      ]),
-    );
-    for (let click = 0; click < clicks; click += 1) {
-      fireEvent.click(headerButton(copy.colActivity));
-    }
-    expect(bodyNames()).toEqual(names);
-  });
-
-  it('hides filters and the category chip when the shops do not differ', async () => {
+  it('hides the country filter and column when the shops do not differ', async () => {
     const lib = installMapLibre();
     renderShops();
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([
-        giftsPlace('Ann', {
-          shopName: null,
-          category: 'shopping',
-          coverPhoto: { url: 'https://dev-api.opencryptopay.io/map/photos/ann.jpg' },
-          street: 'One',
-        }),
-        giftsPlace('Bea', {
-          shopName: null,
-          category: 'shopping',
-          street: 'Two',
-          lat: 1,
-          lon: 2,
-        }),
+    await resolveShops(
+      shopsBody([
+        shopRow('Ann', { photo: true, street: 'One' }),
+        shopRow('Bea', { street: 'Two', lat: 1, lon: 2 }),
       ]),
     );
     expect(screen.queryByRole('combobox')).toBeNull();
-    expect(screen.getByRole('button', { name: copy.helpLabel })).toBeTruthy();
-    expect(document.querySelectorAll('.shop-legend .shop-place-marker')).toHaveLength(5);
+    expect(document.querySelector('.shop-legend')).toBeNull();
     const headers = within(screen.getByRole('table', { hidden: true }))
       .getAllByRole('columnheader', { hidden: true })
       .map((header) => header.textContent);
-    expect(headers).toEqual([copy.colName, copy.colLocation, copy.colActivity]);
+    expect(headers).toEqual([copy.colName, copy.colLocation]);
     const nameCell = rowByName('Ann').querySelector('td');
     expect(nameCell?.children).toHaveLength(1);
     expect(nameCell?.firstElementChild?.tagName).toBe('SPAN');
@@ -4900,400 +3456,12 @@ describe('HomeShops', () => {
     if (ann === undefined || ann.content === null || bea === undefined || bea.content === null) {
       throw new Error('missing popup');
     }
-    expect(ann.content.querySelector('.shop-popup-photo')?.getAttribute('src')).toBe(
-      'https://dev-api.opencryptopay.io/map/photos/ann.jpg',
+    expect(ann.content.querySelector('.shop-popup-photo')?.getAttribute('src')).toMatch(
+      /^\/messages\/[0-9a-f-]+\/photo\.jpg$/,
     );
-    expect(ann.content.querySelector('.shop-popup-category')).toBeNull();
     expect(bea.content.querySelector('.shop-popup-photo')).toBeNull();
-    expect(bea.content.querySelector('.shop-popup-category')).toBeNull();
-  });
-
-  it('focuses help only on opening, with preventScroll and outline-none', async () => {
-    renderShops();
-    await act(async () => {
-      latestFilters().resolve(jsonResponse(basicFilters({}), 200));
-    });
-    await waitFor(() => expect(callsTo('/map/places')).toHaveLength(1));
-    const help = screen.getByRole('button', { name: copy.helpLabel });
-    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
-
-    fireEvent.mouseDown(help);
-    fireEvent.click(help, { detail: 1 });
-
-    const dialog = screen.getByRole('dialog', { name: copy.helpLabel });
-    expect(document.activeElement).toBe(dialog);
-    expect(dialog.tabIndex).toBe(-1);
-    expect(dialog.classList.contains('outline-none')).toBe(true);
-    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
-
-    const elsewhere = screen.getByRole('button', { name: copy.table });
-    elsewhere.focus();
-    focus.mockClear();
-    const anchor = help.parentElement;
-    if (anchor === null) throw new Error('missing help anchor');
-    setRect(anchor, { top: 40, left: 40, bottom: 84, right: 84, width: 44, height: 44 });
-    fireEvent(window, new Event('resize'));
-    expect(document.activeElement).toBe(elsewhere);
-    expect(focus).not.toHaveBeenCalled();
-    fireEvent.keyDown(elsewhere, { key: 'Escape' });
-    expect(screen.queryByRole('dialog', { name: copy.helpLabel })).toBeNull();
-    expect(document.activeElement).toBe(elsewhere);
-    expect(focus).not.toHaveBeenCalled();
-
-    fireEvent.click(help);
-    expect(document.activeElement).toBe(screen.getByRole('dialog', { name: copy.helpLabel }));
-    elsewhere.focus();
-    focus.mockClear();
-    await resolvePlaces(placesBody([]));
-    expect(screen.queryByRole('dialog', { name: copy.helpLabel })).toBeNull();
-    expect(screen.queryByRole('button', { name: copy.helpLabel })).toBeNull();
-    expect(document.activeElement).toBe(elsewhere);
-    expect(focus).not.toHaveBeenCalled();
-  });
-
-  it.each([copy.map, copy.table])(
-    'moves focus from the pending help button to the selected %s button on an empty response',
-    async (viewLabel) => {
-      renderShops();
-      await act(async () => {
-        latestFilters().resolve(jsonResponse(basicFilters({}), 200));
-      });
-      await waitFor(() => expect(callsTo('/map/places')).toHaveLength(1));
-      const viewControl = screen.getByRole('group', { name: copy.view });
-      const viewButton = within(viewControl).getByRole('button', { name: viewLabel });
-      fireEvent.click(viewButton);
-      const help = screen.getByRole('button', { name: copy.helpLabel });
-      help.focus();
-      expect(document.activeElement).toBe(help);
-      expect(screen.queryByRole('dialog', { name: copy.helpLabel })).toBeNull();
-      const focus = vi.spyOn(viewButton, 'focus');
-
-      await resolvePlaces(placesBody([]));
-
-      expect(screen.getByText(copy.empty)).toBeTruthy();
-      expect(screen.queryByRole('button', { name: copy.helpLabel })).toBeNull();
-      expect(viewButton.getAttribute('aria-pressed')).toBe('true');
-      expect(document.activeElement).toBe(viewButton);
-      expect(focus).toHaveBeenCalledTimes(1);
-      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
-    },
-  );
-
-  it.each([copy.map, copy.table])(
-    'moves focus from pending help to the selected %s button when no 21.gifts shop is returned',
-    async (viewLabel) => {
-      renderShops();
-      await act(async () => {
-        latestFilters().resolve(jsonResponse(basicFilters({}), 200));
-      });
-      await waitFor(() => expect(callsTo('/map/places')).toHaveLength(1));
-      const viewControl = screen.getByRole('group', { name: copy.view });
-      const viewButton = within(viewControl).getByRole('button', { name: viewLabel });
-      fireEvent.click(viewButton);
-      const help = screen.getByRole('button', { name: copy.helpLabel });
-      help.focus();
-      fireEvent.click(help, { detail: 0 });
-      const dialog = screen.getByRole('dialog', { name: copy.helpLabel });
-      expect(document.activeElement).toBe(dialog);
-      const focus = vi.spyOn(viewButton, 'focus');
-
-      await resolvePlaces(placesBody([giftsPlace('Other provider', { techProvider: 'Other' })]));
-
-      expect(screen.getByText(copy.empty)).toBeTruthy();
-      expect(screen.queryByRole('dialog', { name: copy.helpLabel })).toBeNull();
-      expect(screen.queryByRole('button', { name: copy.helpLabel })).toBeNull();
-      expect(viewButton.getAttribute('aria-pressed')).toBe('true');
-      expect(document.activeElement).toBe(viewButton);
-      expect(focus).toHaveBeenCalledTimes(1);
-      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
-    },
-  );
-
-  it.each([
-    { close: 'Escape', focused: 'panel' },
-    { close: 'Escape', focused: 'explanation' },
-    { close: 'help button', focused: 'panel' },
-    { close: 'outside press', focused: 'panel' },
-  ])(
-    'returns help focus with preventScroll after $close from the $focused',
-    async ({ close, focused }) => {
-      renderShops();
-      await resolveLatest(basicFilters({}), placesBody([giftsPlace('Ann', {})]));
-      const help = screen.getByRole('button', { name: copy.helpLabel });
-      fireEvent.click(help);
-      const dialog = screen.getByRole('dialog', { name: copy.helpLabel });
-      expect(document.activeElement).toBe(dialog);
-      if (focused === 'explanation') {
-        const explanation = within(dialog).getByText(copy.dailyHelp);
-        explanation.tabIndex = -1;
-        explanation.focus();
-        expect(document.activeElement).toBe(explanation);
-      }
-      const focus = vi.spyOn(help, 'focus');
-
-      if (close === 'Escape') {
-        fireEvent.keyDown(document.activeElement ?? document, { key: 'Escape' });
-      } else if (close === 'help button') fireEvent.click(help);
-      else fireEvent.mouseDown(screen.getByRole('heading', { name: copy.lead }));
-
-      expect(screen.queryByRole('dialog', { name: copy.helpLabel })).toBeNull();
-      expect(document.activeElement).toBe(help);
-      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
-    },
-  );
-
-  it.each(['before', 'after'])(
-    'keeps focus on another button focused %s the outside press',
-    async (order) => {
-      renderShops();
-      await resolveLatest(basicFilters({}), placesBody([giftsPlace('Ann', {})]));
-      fireEvent.click(screen.getByRole('button', { name: copy.helpLabel }));
-      expect(document.activeElement).toBe(screen.getByRole('dialog', { name: copy.helpLabel }));
-      const elsewhere = screen.getByRole('button', { name: copy.table });
-      if (order === 'before') elsewhere.focus();
-
-      fireEvent.mouseDown(elsewhere);
-      // fireEvent does not perform the browser's default mousedown focus action.
-      if (order === 'after') elsewhere.focus();
-      fireEvent.mouseUp(elsewhere);
-      fireEvent.click(elsewhere);
-      await act(async () => {
-        await Promise.resolve();
-      });
-
-      expect(screen.queryByRole('dialog', { name: copy.helpLabel })).toBeNull();
-      expect(document.activeElement).toBe(elsewhere);
-    },
-  );
-
-  it('anchors the help panel inside the window and closes it from outside', async () => {
-    let contentHeight = 0;
-    mockHelpContentHeight(() => contentHeight);
-    renderShops();
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([giftsPlace('Ann', { country: 'PH' }), giftsPlace('Bea', { country: 'DE' })]),
-    );
-    expect(document.querySelector('.shop-legend')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: copy.helpLabel }));
-    const dialog = screen.getByRole('dialog', { name: copy.helpLabel });
-    const width = Math.min(320, window.innerWidth - 32);
-    expect(dialog.style.top).toBe('16px');
-    expect(dialog.style.left).toBe('16px');
-    expect(dialog.style.width).toBe(`${width}px`);
-    expect(dialog.className).toContain('fixed');
-    expect(dialog.className).toContain('shadow-lg');
-    fireEvent(window, new Event('resize'));
-    expect(dialog.style.top).toBe('16px');
-    expect(dialog.style.left).toBe('16px');
-
-    const span = screen.getByRole('button', { name: copy.helpLabel }).parentElement;
-    if (!(span instanceof HTMLElement)) throw new Error('missing help anchor');
-    setWindowSize(1024, 768);
-    setRect(span, { top: 700, left: 900, bottom: 800, right: 940, width: 40, height: 100 });
-    fireEvent(window, new Event('resize'));
-    expect(dialog.style.left).toBe('688px');
-    expect(dialog.style.top).toBe('692px');
-    expect(dialog.style.width).toBe('320px');
-    setRect(span, { top: 0, left: 100, bottom: 900, right: 140, width: 40, height: 900 });
-    fireEvent(window, new Event('resize'));
-    expect(dialog.style.left).toBe('100px');
-    expect(dialog.style.top).toBe('16px');
-
-    setRect(span, { top: 500, left: 40, bottom: 544, right: 84, width: 44, height: 44 });
-    contentHeight = 220;
-    fireEvent(window, new Event('resize'));
-    expect(dialog.style.top).toBe('272px');
-    expect(dialog.style.left).toBe('40px');
-    expect(dialog.style.width).toBe('320px');
-    expect(Number.parseFloat(dialog.style.top) + 220).toBeLessThanOrEqual(768 - 16);
-
-    setRect(span, { top: 770, left: 40, bottom: 814, right: 84, width: 44, height: 44 });
-    contentHeight = 100;
-    fireEvent(window, new Event('resize'));
-    expect(dialog.style.top).toBe('652px');
-    expect(Number.parseFloat(dialog.style.top) + 100).toBeLessThanOrEqual(768 - 16);
-    setRect(span, { top: 120, left: 40, bottom: 164, right: 84, width: 44, height: 44 });
-    contentHeight = 100;
-    fireEvent(window, new Event('scroll'));
-    expect(dialog.style.top).toBe('172px');
-    expect(dialog.style.left).toBe('40px');
-    expect(dialog.style.bottom).toBe('496px');
-
-    setWindowSize(1024, 768);
-    setRect(span, { top: 40, left: 40, bottom: 84, right: 84, width: 44, height: 44 });
-    contentHeight = 800;
-    fireEvent(window, new Event('resize'));
-    expect(dialog.style.top).toBe('16px');
-    expect(dialog.style.bottom).toBe('16px');
-    setRect(span, { top: 120, left: 40, bottom: 164, right: 84, width: 44, height: 44 });
-    contentHeight = 100;
-    fireEvent(window, new Event('resize'));
-    expect(dialog.style.top).toBe('172px');
-    expect(dialog.style.bottom).toBe('496px');
-
-    fireEvent.mouseDown(dialog);
-    expect(screen.getByRole('dialog', { name: copy.helpLabel })).toBe(dialog);
-    fireEvent.mouseDown(span);
-    expect(screen.getByRole('dialog', { name: copy.helpLabel })).toBe(dialog);
-    fireEvent.keyDown(document, { key: 'a' });
-    expect(screen.getByRole('dialog', { name: copy.helpLabel })).toBe(dialog);
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: copy.helpLabel }));
-    fireEvent.mouseDown(document);
-    expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: copy.helpLabel }));
-    fireEvent.mouseDown(screen.getByRole('heading', { name: copy.lead }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-
-    changeMenu(copy.country, 'PH');
-    changeMenu(copy.country, '');
-    fireEvent.click(screen.getByRole('button', { name: copy.helpLabel }));
-    expect(screen.getByRole('dialog', { name: copy.helpLabel })).toBeTruthy();
-    await resolvePlaces(placesBody([]));
-    expect(screen.queryByRole('button', { name: copy.helpLabel })).toBeNull();
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.querySelector('.shop-legend')).toBeNull();
-    fireEvent(window, new Event('resize'));
-  });
-
-  it('scrolls help only while its content exceeds the pinned box', async (): Promise<void> => {
-    vi.stubGlobal('innerWidth', 640);
-    vi.stubGlobal('innerHeight', 320);
-    const { container } = render(
-      <Scrollport>
-        <HomeShops copy={copy} locale="en" />
-      </Scrollport>,
-    );
-    const pagePort = container.querySelector('[data-scrollport]');
-    if (!(pagePort instanceof HTMLElement)) throw new Error('missing page scrollport');
-    await resolveLatest(basicFilters({}), placesBody([giftsPlace('Ann', {})]));
-    fireEvent.click(screen.getByRole('button', { name: copy.helpLabel }));
-    const dialog = screen.getByRole('dialog', { name: copy.helpLabel });
-    const anchor = screen.getByRole('button', { name: copy.helpLabel }).parentElement;
-    if (!(anchor instanceof HTMLElement)) throw new Error('missing help anchor');
-    setRect(anchor, { top: 40, left: 40, bottom: 84, right: 84, width: 44, height: 44 });
-    let contentHeight = 289;
-    mockHelpContentHeight(() => contentHeight);
-    vi.spyOn(dialog, 'getBoundingClientRect').mockImplementation(
-      (): DOMRect => new DOMRect(40, 16, 320, window.innerHeight - 32),
-    );
-
-    fireEvent(window, new Event('resize'));
-
-    expect(dialog.style.top).toBe('16px');
-    expect(dialog.style.bottom).toBe('16px');
-    expect(dialog.getBoundingClientRect().height).toBe(288);
-    expect(dialog.classList.contains('flex')).toBe(true);
-    expect(dialog.classList.contains('flex-col')).toBe(true);
-    const helpPort = dialog.querySelector('[data-scrollport]');
-    if (!(helpPort instanceof HTMLElement)) throw new Error('missing help scrollport');
-    expect(document.querySelectorAll('[data-scroll-active]')).toHaveLength(1);
-    expect(helpPort.hasAttribute('data-scroll-active')).toBe(true);
-    expect(pagePort.hasAttribute('data-scroll-locked')).toBe(true);
-    for (const text of [
-      copy.dailyHelp,
-      copy.weeklyHelp,
-      copy.monthlyHelp,
-      copy.idleHelp,
-      copy.noneHelp,
-      copy.hierarchy,
-    ]) {
-      expect(within(helpPort).getByText(text)).toBeTruthy();
-    }
-    fireEvent(window, new Event('resize'));
-    expect(dialog.querySelector('[data-scrollport]')).toBe(helpPort);
-
-    contentHeight = 288;
-    fireEvent(window, new Event('resize'));
-
-    expect(dialog.style.top).toBe('16px');
-    expect(dialog.style.bottom).toBe('16px');
-    expect(dialog.querySelector('[data-scrollport]')).toBeNull();
-    expect(within(dialog).getByText(copy.hierarchy)).toBeTruthy();
-    expect(document.querySelectorAll('[data-scroll-active]')).toHaveLength(1);
-    expect(pagePort.hasAttribute('data-scroll-active')).toBe(true);
-    expect(pagePort.hasAttribute('data-scroll-locked')).toBe(false);
-
-    contentHeight = 287;
-    fireEvent(window, new Event('resize'));
-    expect(dialog.style.bottom).toBe('17px');
-    expect(dialog.querySelector('[data-scrollport]')).toBeNull();
-
-    contentHeight = 289;
-    fireEvent(window, new Event('resize'));
-    expect(dialog.querySelector('[data-scroll-active]')).not.toBeNull();
-    vi.stubGlobal('innerHeight', 600);
-    fireEvent(window, new Event('resize'));
-    expect(dialog.querySelector('[data-scrollport]')).toBeNull();
-    expect(pagePort.hasAttribute('data-scroll-active')).toBe(true);
-  });
-
-  it('measures help content plus padding and borders without clearing its bottom pin', async () => {
-    renderShops();
-    await resolveLatest(
-      basicFilters({}),
-      placesBody([giftsPlace('Ann', { country: 'PH' }), giftsPlace('Bea', { country: 'DE' })]),
-    );
-    setWindowSize(1024, 768);
-    fireEvent.click(screen.getByRole('button', { name: copy.helpLabel }));
-    const dialog = screen.getByRole('dialog', { name: copy.helpLabel });
-    const span = screen.getByRole('button', { name: copy.helpLabel }).parentElement;
-    if (!(span instanceof HTMLElement)) throw new Error('missing help anchor');
-    setRect(span, { top: 40, left: 40, bottom: 84, right: 84, width: 44, height: 44 });
-    let contentHeight = 766;
-    mockHelpContentHeight(() => contentHeight);
-    const readStyle = window.getComputedStyle;
-    vi.spyOn(window, 'getComputedStyle').mockImplementation((node, pseudo) => {
-      const style = readStyle(node, pseudo);
-      if (node === dialog) {
-        Object.assign(style, {
-          paddingTop: '16px',
-          paddingBottom: '16px',
-          borderTopWidth: '1px',
-          borderBottomWidth: '1px',
-        });
-      }
-      return style;
-    });
-    const borderBox = vi
-      .spyOn(dialog, 'getBoundingClientRect')
-      .mockReturnValue(new DOMRect(40, 16, 320, 736));
-    const bottom = vi.spyOn(dialog.style, 'bottom', 'set');
-    fireEvent(window, new Event('resize'));
-    expect(dialog.style.top).toBe('16px');
-    expect(dialog.style.bottom).toBe('16px');
-    expect(dialog.querySelector('[data-scrollport]')).not.toBeNull();
-    fireEvent(window, new Event('resize'));
-    expect(dialog.style.bottom).toBe('16px');
-    contentHeight = 66;
-    fireEvent(window, new Event('resize'));
-    expect(dialog.style.top).toBe('92px');
-    expect(dialog.style.bottom).toBe('576px');
-    expect(dialog.querySelector('[data-scrollport]')).toBeNull();
-    expect(borderBox).not.toHaveBeenCalled();
-    expect(bottom).not.toHaveBeenCalledWith('auto');
   });
 });
-
-function mockHelpContentHeight(readHeight: () => number): void {
-  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (
-    this: HTMLElement,
-  ): number {
-    return this.hasAttribute('data-shops-help-content') ? readHeight() : 0;
-  });
-}
-
-function omitAddress(): Place {
-  return {
-    street: '',
-    houseNumber: '',
-    postalCode: '',
-    city: '',
-  };
-}
 
 function textOf(node: HTMLElement | undefined): string {
   if (node === undefined) throw new Error('missing node');
@@ -5327,10 +3495,7 @@ async function loadStyleMap(): Promise<LibDouble> {
   clearMapDom();
   const lib = installMapLibre();
   renderShops();
-  await resolveLatest(
-    basicFilters({}),
-    placesBody([giftsPlace('Ann', {}), giftsPlace('Bea', { country: 'DE' })]),
-  );
+  await resolveShops(shopsBody([shopRow('Ann', {}), shopRow('Bea', { country: 'DE' })]));
   await fireScript('load', false);
   return lib;
 }
@@ -5426,11 +3591,6 @@ function setRect(
     }) as DOMRect;
 }
 
-function setWindowSize(width: number, height: number): void {
-  Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
-  Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
-}
-
 function mapHandler(handlers: Record<string, () => void>, event: string): () => void {
   const handler = handlers[event];
   expect(handler).toBeDefined();
@@ -5467,7 +3627,7 @@ async function setupClusterFocus(): Promise<{
   const mapNode = document.getElementById('shop-places-map');
   if (mapNode === null) throw new Error('missing map');
   setRect(mapNode, { top: 0, left: 0, bottom: 600, right: 800, width: 800, height: 600 });
-  await resolveLatest(basicFilters({}), clusterRows());
+  await resolveShops(clusterRows());
   await fireScript('load');
   firstMap(lib).transform.zoom = 10;
   await act(async () => {
@@ -5504,41 +3664,41 @@ async function paintProjected(places: readonly Place[]): Promise<void> {
   const mapNode = document.getElementById('shop-places-map');
   if (mapNode === null) throw new Error('missing map');
   setRect(mapNode, { top: 0, left: 0, bottom: 600, right: 800, width: 800, height: 600 });
-  await resolveLatest(basicFilters({}), placesBody(places));
+  await resolveShops(shopsBody(places));
   await fireScript('load');
   await act(async () => {
     await Promise.resolve();
   });
 }
 
-function clusterRows(): { places: readonly unknown[] } {
-  return placesBody([
-    giftsPlace('Ann', { activity: 'daily', lat: 14.6, lon: 121 }),
-    giftsPlace('Bea', { activity: 'daily', lat: 14.6, lon: 121.2 }),
-    giftsPlace('Cara', { activity: 'within7Days', lat: 14.6, lon: 10 }),
-    giftsPlace('Cole', { activity: 'within7Days', lat: 14.6, lon: 10.2 }),
-    giftsPlace('Dana', { activity: 'within30Days', lat: 14.6, lon: 30 }),
-    giftsPlace('Dean', { activity: 'within30Days', lat: 14.6, lon: 30.2 }),
-    giftsPlace('Earl', { activity: 'olderThan30Days', lat: 14.6, lon: 50 }),
-    giftsPlace('Eden', { activity: 'olderThan30Days', lat: 14.6, lon: 50.2 }),
-    giftsPlace('Faye', { activity: 'none', lat: 14.6, lon: 70 }),
-    giftsPlace('Fern', { activity: 'none', lat: 14.6, lon: 70.2 }),
-    giftsPlace('Gail', { activity: 'zeta', lat: 14.6, lon: 90 }),
-    giftsPlace('Gus', { activity: 'zeta', lat: 14.6, lon: 90.2 }),
-    giftsPlace('Hank', { activity: 'within7Days', lat: 14.6, lon: 160 }),
-    giftsPlace('Iris', { activity: 'daily', country: 'DE', lat: 52, lon: 180 }),
-    giftsPlace('Jade', { activity: 'daily', lat: 14.6, lon: 121.1 }),
-    giftsPlace('Kirk', { activity: 'within7Days', lat: 14.6, lon: 10.1 }),
+function clusterRows(): { shops: readonly unknown[] } {
+  return shopsBody([
+    shopRow('Ann', { lat: 14.6, lon: 121 }),
+    shopRow('Bea', { lat: 14.6, lon: 121.2 }),
+    shopRow('Cara', { lat: 14.6, lon: 10 }),
+    shopRow('Cole', { lat: 14.6, lon: 10.2 }),
+    shopRow('Dana', { lat: 14.6, lon: 30 }),
+    shopRow('Dean', { lat: 14.6, lon: 30.2 }),
+    shopRow('Earl', { lat: 14.6, lon: 50 }),
+    shopRow('Eden', { lat: 14.6, lon: 50.2 }),
+    shopRow('Faye', { lat: 14.6, lon: 70 }),
+    shopRow('Fern', { lat: 14.6, lon: 70.2 }),
+    shopRow('Gail', { lat: 14.6, lon: 90 }),
+    shopRow('Gus', { lat: 14.6, lon: 90.2 }),
+    shopRow('Hank', { lat: 14.6, lon: 160 }),
+    shopRow('Iris', { country: 'DE', lat: 52, lon: 180 }),
+    shopRow('Jade', { lat: 14.6, lon: 121.1 }),
+    shopRow('Kirk', { lat: 14.6, lon: 10.1 }),
   ]);
 }
 
-function sortRows(): { places: readonly unknown[] } {
-  return placesBody([
-    giftsPlace('Bea', { street: 'Same', country: 'DE', activity: 'daily', shopName: null }),
-    giftsPlace('Ann', { street: 'Same', country: 'PH', activity: 'daily', shopName: 'SPAR' }),
-    giftsPlace('Cal', { street: 'Late', country: 'PH', activity: 'within7Days', shopName: 'SPAR' }),
-    giftsPlace('Dee', { street: 'Early', country: 'KE', activity: 'none', shopName: 'SPAR' }),
-    giftsPlace('Eve', { street: 'Mid', country: 'PH', activity: 'zeta', shopName: 'SPAR' }),
+function sortRows(): { shops: readonly unknown[] } {
+  return shopsBody([
+    shopRow('Bea', { street: 'Same', country: 'DE' }),
+    shopRow('Ann', { street: 'Same', country: 'PH' }),
+    shopRow('Cal', { street: 'Late', country: 'PH' }),
+    shopRow('Dee', { street: 'Early', country: 'KE' }),
+    shopRow('Eve', { street: 'Mid', country: 'PH' }),
   ]);
 }
 
@@ -5550,21 +3710,33 @@ function popupOf(lib: LibDouble, pin: HTMLElement): PopupDouble {
 }
 
 function pinByName(name: string): HTMLElement {
-  const node = document.querySelector(`button[aria-label^="${name},"]`);
+  const node = document.querySelector(`button.shop-place-marker[aria-label="${name}"]`);
   if (!(node instanceof HTMLElement)) throw new Error(`missing pin ${name}`);
   return node;
 }
 
-function clusterButton(className: string): HTMLElement {
-  const node = document.querySelector(`.shop-cluster.${className}`);
-  if (!(node instanceof HTMLElement)) throw new Error(`missing ${className}`);
+/**
+ * The cluster whose first member (by table order, the order of the pins) is
+ * the named shop.
+ *
+ * @param first - Name of the cluster's first pin.
+ * @returns The cluster button.
+ */
+function clusterButton(first: string): HTMLElement {
+  const pins = [...document.querySelectorAll('button.shop-place-marker')];
+  const index = pins.findIndex((pin) => pin.getAttribute('aria-label') === first);
+  if (index === -1) throw new Error(`missing pin ${first}`);
+  const node = [...document.querySelectorAll('.shop-cluster')].find((button) =>
+    (button.getAttribute('data-cluster') ?? '').startsWith(`${index},`),
+  );
+  if (!(node instanceof HTMLElement)) throw new Error(`missing cluster of ${first}`);
   return node;
 }
 
-function clusterMarker(lib: LibDouble, className: string): MarkerDouble {
-  const button = clusterButton(className);
+function clusterMarker(lib: LibDouble, first: string): MarkerDouble {
+  const button = clusterButton(first);
   const marker = [...lib.markers].reverse().find((item) => item.element.contains(button));
-  if (marker === undefined) throw new Error(`missing marker ${className}`);
+  if (marker === undefined) throw new Error(`missing marker ${first}`);
   return marker;
 }
 

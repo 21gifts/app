@@ -3,10 +3,6 @@ import { LOCALES } from '@/lib/locale';
 import { catalogs, getCatalog } from '@/lib/messages';
 
 describe('getCatalog', () => {
-  it('capitalizes the English shop filter label', () => {
-    expect(getCatalog('en')['homeShops.otherShops']).toBe('Others');
-  });
-
   it('calls a Filipino forum note a nota in the daily payout instruction', () => {
     expect(getCatalog('fil')['funding.payoutToday.mediaPost']).toBe(
       'Kailangan kang mag-post ng kahit isang nota na may larawan ngayong araw.',
