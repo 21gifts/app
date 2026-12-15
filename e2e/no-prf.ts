@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 /** The one message wherever a passkey cannot hold a 21.gifts wallet (no PRF output). */
 export const PRF_UNSUPPORTED_MESSAGE =
-  'This phone or browser cannot hold a 21.gifts wallet. Please use an up-to-date phone or browser that supports passkeys.';
+  'This browser or passkey cannot open a 21.gifts wallet. Use a current browser and a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update). Dashlane and NordPass do not work, Bitwarden only on some devices.';
 
 /** Register begin options for a new passkey whose authenticator has no PRF. */
 export const NO_PRF_REGISTER_BEGIN = {
@@ -65,6 +65,23 @@ export async function installNoPrfWebAuthn(page: Page): Promise<void> {
           return credential;
         },
       },
+    });
+  });
+}
+
+/**
+ * A browser that says up front it does not pass PRF on:
+ * `PublicKeyCredential.getClientCapabilities()` answers `extension:prf: false`.
+ */
+export async function stubNoPrfCapability(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const pk = globalThis.PublicKeyCredential as unknown as object | undefined;
+    if (pk === undefined) {
+      return;
+    }
+    Object.defineProperty(pk, 'getClientCapabilities', {
+      configurable: true,
+      value: async () => ({ 'extension:prf': false }),
     });
   });
 }

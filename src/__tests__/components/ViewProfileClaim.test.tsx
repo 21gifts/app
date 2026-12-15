@@ -411,7 +411,7 @@ describe('ViewProfileClaim', () => {
     renderWithLocale(<ViewProfileClaim viewKey={VIEW_KEY} hasPasskey={false} />);
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toBe(
-      'This phone or browser cannot hold a 21.gifts wallet. Please use an up-to-date phone or browser that supports passkeys.',
+      'This browser or passkey cannot open a 21.gifts wallet. Use a current browser and a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update). Dashlane and NordPass do not work, Bitwarden only on some devices.',
     );
     expect(screen.queryByText('Could not set up a passkey. Please try again.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));

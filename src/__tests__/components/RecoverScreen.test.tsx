@@ -226,7 +226,7 @@ describe('RecoverScreen', () => {
     ['timeout', 'The device prompt timed out before you finished. Try again.'],
     [
       'prf',
-      'This phone or browser cannot hold a 21.gifts wallet. Please use an up-to-date phone or browser that supports passkeys.',
+      'This browser or passkey cannot open a 21.gifts wallet. Use a current browser and a passkey in Google Password Manager (in the Chrome dialog, not the Chrome profile), in iCloud Keychain (macOS 15 or iOS 18 and later) or in Windows Hello (Windows 11 with the February 2026 update). Dashlane and NordPass do not work, Bitwarden only on some devices.',
     ],
     ['wallet', 'Your wallet could not be opened. Please try again.'],
   ] as const)('found error %s says %s', (error, text) => {
