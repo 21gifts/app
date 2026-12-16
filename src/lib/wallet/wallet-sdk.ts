@@ -606,11 +606,12 @@ export interface WalletConnection {
   /**
    * A Lightning invoice (BOLT11) to this wallet with no amount, so the paying
    * wallet asks how much to send (the SDK's `receivePayment` for a BOLT11
-   * invoice without `amountSats`), and when it expires (the SDK's `parse` of
-   * that invoice: its `timestamp` plus its `expiry`).
+   * invoice without `amountSats`), when it was created and when it expires
+   * (the SDK's `parse` of that invoice: its `timestamp`, and that plus its
+   * `expiry`).
    *
    * @param description - The note the paying wallet shows with the request.
-   * @returns The invoice and its expiry.
+   * @returns The invoice, its creation time, and its expiry.
    * @throws Error `Not a Lightning invoice` when the SDK does not read back a
    *   BOLT11 invoice; otherwise the SDK's error.
    */
@@ -660,10 +661,12 @@ export interface WalletConnection {
   disconnect(): Promise<void>;
 }
 
-/** A Lightning invoice this wallet issued, and when it expires. */
+/** A Lightning invoice this wallet issued, when it was created, and when it expires. */
 export interface WalletInvoice {
   /** The BOLT11 invoice. */
   invoice: string;
+  /** When the invoice was created (its BOLT11 `timestamp`), in epoch milliseconds. */
+  createdAtMs: number;
   /** When the invoice expires, in epoch milliseconds. */
   expiresAtMs: number;
 }
@@ -1283,6 +1286,7 @@ export async function loadWalletSdk(): Promise<WalletSdk> {
           const bolt11 = parsed as Extract<ParsedInput, { type: 'bolt11Invoice' }>;
           return {
             invoice: response.paymentRequest,
+            createdAtMs: bolt11.timestamp * 1000,
             expiresAtMs: (bolt11.timestamp + bolt11.expiry) * 1000,
           };
         },

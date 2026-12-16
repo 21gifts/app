@@ -64,7 +64,7 @@ const receivedUnsubscribe = vi.fn();
 
 /** An invoice that is valid for an hour from now. */
 function minted(invoice: string): WalletInvoice {
-  return { invoice, expiresAtMs: Date.now() + 3_600_000 };
+  return { invoice, createdAtMs: Date.now(), expiresAtMs: Date.now() + 3_600_000 };
 }
 
 function wallet(status: UseWalletResult['status'], balanceSats: number | null): void {
@@ -682,7 +682,11 @@ describe('MoveFundsSheet', () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
     const fresh = deferred<WalletInvoice>();
     vi.mocked(receiveWalletInvoice)
-      .mockResolvedValueOnce({ invoice: 'lnbc1pold', expiresAtMs: now + 600_000 })
+      .mockResolvedValueOnce({
+        invoice: 'lnbc1pold',
+        createdAtMs: now,
+        expiresAtMs: now + 600_000,
+      })
       .mockReturnValueOnce(fresh.promise);
     try {
       renderWithLocale(<MoveFundsSheet />);
@@ -703,7 +707,11 @@ describe('MoveFundsSheet', () => {
             .disabled,
         ).toBe(true);
         await act(async () => {
-          fresh.resolve({ invoice: 'lnbc1pnew', expiresAtMs: now + 900_000 });
+          fresh.resolve({
+            invoice: 'lnbc1pnew',
+            createdAtMs: now + 300_000,
+            expiresAtMs: now + 900_000,
+          });
           await fresh.promise;
         });
         // The fresh invoice is not handed over late.
@@ -724,6 +732,7 @@ describe('MoveFundsSheet', () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
     vi.mocked(receiveWalletInvoice).mockResolvedValueOnce({
       invoice: 'lnbc1pshort',
+      createdAtMs: now,
       expiresAtMs: now + 120_000,
     });
     try {
@@ -741,6 +750,37 @@ describe('MoveFundsSheet', () => {
         restore();
       }
       expect(hrefs).toEqual(['lightning:lnbc1pshort']);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('measures half the lifetime from when the invoice was created, not from when its answer arrived', async () => {
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    // A two-minute invoice whose answer took a minute: half its lifetime is already gone.
+    vi.mocked(receiveWalletInvoice)
+      .mockResolvedValueOnce({
+        invoice: 'lnbc1pdelayed',
+        createdAtMs: now - 60_000,
+        expiresAtMs: now + 60_000,
+      })
+      .mockReturnValueOnce(new Promise<WalletInvoice>(() => undefined));
+    try {
+      renderWithLocale(<MoveFundsSheet />);
+      openByRequest();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+        await Promise.resolve();
+      });
+      const { hrefs, restore } = recordHrefs();
+      try {
+        fireEvent.click(screen.getByRole('button', { name: 'Open my other wallet' }));
+      } finally {
+        restore();
+      }
+      expect(hrefs).toEqual([]);
+      expect(receiveWalletInvoice).toHaveBeenCalledTimes(2);
     } finally {
       clock.mockRestore();
     }
@@ -888,9 +928,11 @@ describe('MoveFundsSheet', () => {
     expect(receivedUnsubscribe).toHaveBeenCalled();
   });
 
-  it('takes a received payment from since step 2 opened, not an older one, also on a desktop', () => {
+  it('takes a received payment from the second step 2 opened in, not an older one, also on a desktop', () => {
     userAgent(DESKTOP);
-    const now = Date.now();
+    // Payment timestamps are whole seconds: step 2 opens 400 ms into a second.
+    const second = Math.floor(Date.now() / 1000) * 1000;
+    const now = second + 400;
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
     try {
       renderWithLocale(<MoveFundsSheet />);
@@ -898,12 +940,13 @@ describe('MoveFundsSheet', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Start' }));
       expect(receiveWalletInvoice).not.toHaveBeenCalled();
       act(() => {
-        told({ ...received(100), timestamp: now - 1 });
-        told({ ...received(100), timestamp: now - 1, info: { invoice: 'lnbc1pother' } });
+        told({ ...received(100), timestamp: second - 1000 });
+        told({ ...received(100), timestamp: second - 1000, info: { invoice: 'lnbc1pother' } });
       });
       expect(screen.getByRole('dialog', { name: 'Send to your 21.gifts address' })).toBeTruthy();
       act(() => {
-        told({ ...received(900), timestamp: now });
+        // Received in the same second step 2 opened, so its timestamp is before `now`.
+        told({ ...received(900), timestamp: second });
       });
       expect(screen.getByRole('dialog', { name: '₿900 arrived' })).toBeTruthy();
     } finally {

@@ -946,7 +946,7 @@ describe('social recovery', () => {
     });
   });
 
-  it('receiveLightningInvoice asks for a BOLT11 invoice with the note and no amount, and reads its expiry', async () => {
+  it('receiveLightningInvoice asks for a BOLT11 invoice with the note and no amount, and reads its creation time and expiry', async () => {
     sdkRecovery.receivePayment.mockResolvedValue({ paymentRequest: 'lnbc1pxyz', fee: 0n });
     sdkRecovery.parse.mockResolvedValue({
       type: 'bolt11Invoice',
@@ -957,7 +957,11 @@ describe('social recovery', () => {
     const conn = await connection();
     await expect(
       conn.receiveLightningInvoice('Transfer to your 21.gifts account'),
-    ).resolves.toEqual({ invoice: 'lnbc1pxyz', expiresAtMs: 1_800_003_600_000 });
+    ).resolves.toEqual({
+      invoice: 'lnbc1pxyz',
+      createdAtMs: 1_800_000_000_000,
+      expiresAtMs: 1_800_003_600_000,
+    });
     expect(sdkRecovery.receivePayment).toHaveBeenCalledWith({
       paymentMethod: { type: 'bolt11Invoice', description: 'Transfer to your 21.gifts account' },
     });

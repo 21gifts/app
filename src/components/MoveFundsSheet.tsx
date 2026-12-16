@@ -65,18 +65,12 @@ const MINTING_VISUAL_PIN = 'move-minting';
  */
 const INVOICE_EXPIRY_MARGIN_MS = 300_000;
 
-/** A minted invoice and when it was minted (epoch milliseconds). */
-interface MintedInvoice extends WalletInvoice {
-  /** When the sheet received it. */
-  mintedAtMs: number;
-}
-
 /**
  * Where the invoice for **Open my other wallet** stands: minting (the button
  * loads), ready to hand over, or failed.
  */
 type OpenWalletState =
-  { status: 'minting' } | { status: 'ready'; invoice: MintedInvoice } | { status: 'failed' };
+  { status: 'minting' } | { status: 'ready'; invoice: WalletInvoice } | { status: 'failed' };
 
 /** Where the open flow stands: its step and, once it arrived, the amount. */
 type MoveState = { step: MoveStep; arrivedSats: number } | null;
@@ -190,7 +184,10 @@ export function MoveFundsSheet({ onOpenChange }: MoveFundsSheetProps = {}): Reac
   const mintRun = useRef(0);
   /** Invoices minted since step 2 was entered from step 1: a payment to one of them is the move. */
   const mintedInvoices = useRef(new Set<string>());
-  /** When step 2 was entered from step 1 (epoch ms): a payment received since then is the move. */
+  /**
+   * When step 2 was entered from step 1 (epoch ms, floored to the second like a
+   * payment's timestamp): a payment received since then is the move.
+   */
   const goSince = useRef(0);
   /** The step as of the last change, set with it, so a mint that answers before the next render sees it. */
   const stepRef = useRef<MoveStep | null>(null);
@@ -322,6 +319,7 @@ export function MoveFundsSheet({ onOpenChange }: MoveFundsSheetProps = {}): Reac
     if (pin === INVOICE_VISUAL_PIN) {
       minted = Promise.resolve({
         invoice: INVOICE_VISUAL,
+        createdAtMs: Date.now(),
         expiresAtMs: Date.now() + INVOICE_VISUAL_LIFETIME_MS,
       });
     } else if (pin === MINTING_VISUAL_PIN) {
@@ -340,7 +338,7 @@ export function MoveFundsSheet({ onOpenChange }: MoveFundsSheetProps = {}): Reac
           return;
         }
         mintedInvoices.current.add(invoice.invoice);
-        setOpenWallet({ status: 'ready', invoice: { ...invoice, mintedAtMs: Date.now() } });
+        setOpenWallet({ status: 'ready', invoice });
       },
       () => {
         if (!current()) {
@@ -394,7 +392,8 @@ export function MoveFundsSheet({ onOpenChange }: MoveFundsSheetProps = {}): Reac
     if (next === 'go') {
       setOpenWallet({ status: 'minting' });
       if (state.step === 'intro') {
-        goSince.current = Date.now();
+        // Payment timestamps are whole seconds, so the step start is compared to the second.
+        goSince.current = Math.floor(Date.now() / 1000) * 1000;
         mintedInvoices.current = new Set();
       }
     }
@@ -403,8 +402,8 @@ export function MoveFundsSheet({ onOpenChange }: MoveFundsSheetProps = {}): Reac
       logInteraction('wallet_move_step', { step: next });
     }
   };
-  const openOtherWallet = ({ invoice, expiresAtMs, mintedAtMs }: MintedInvoice): void => {
-    const margin = Math.min(INVOICE_EXPIRY_MARGIN_MS, (expiresAtMs - mintedAtMs) / 2);
+  const openOtherWallet = ({ invoice, expiresAtMs, createdAtMs }: WalletInvoice): void => {
+    const margin = Math.min(INVOICE_EXPIRY_MARGIN_MS, (expiresAtMs - createdAtMs) / 2);
     if (expiresAtMs - Date.now() <= margin) {
       // Too close to expiry: mint a fresh one. The member taps again once it is in.
       mint();

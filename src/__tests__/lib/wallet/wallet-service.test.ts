@@ -59,7 +59,11 @@ const API_KEY = 'test-breez-api-key';
 const IDENTITY = `02${'a'.repeat(64)}`;
 const SPARK_ADDRESS = 'spark1qexampleaddress';
 const INVOICE = 'lnbc1pexampleinvoice';
-const MINTED = { invoice: INVOICE, expiresAtMs: 1_800_003_600_000 };
+const MINTED = {
+  invoice: INVOICE,
+  createdAtMs: 1_800_000_000_000,
+  expiresAtMs: 1_800_003_600_000,
+};
 const SIGNATURE = 'cd'.repeat(32);
 
 /** The fake wallet's static Bitcoin deposit address. */
@@ -2999,6 +3003,31 @@ describe('receiveWalletInvoice', () => {
       await settled;
       expect(loadSdk).toHaveBeenCalledTimes(1);
       finishLoad();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('mints nothing for a call that timed out when the shared download finishes later; the retry mints once', async () => {
+    vi.useFakeTimers();
+    try {
+      rememberSessionPhrase(MNEMONIC);
+      const { loadSdk: fastLoad, connection } = createFakeSdk();
+      let finishLoad!: () => void;
+      const download = new Promise<WalletSdk>((resolve) => {
+        finishLoad = () => {
+          void fastLoad().then(resolve);
+        };
+      });
+      const loadSdk = vi.fn(() => download);
+      const timedOut = receiveWalletInvoice('note', loadSdk);
+      const settled = expect(timedOut).rejects.toThrow('wallet-timeout');
+      await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS);
+      await settled;
+      finishLoad();
+      await vi.advanceTimersByTimeAsync(0);
+      await expect(receiveWalletInvoice('note', loadSdk)).resolves.toEqual(MINTED);
+      expect(connection.receiveLightningInvoice).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

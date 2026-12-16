@@ -1230,7 +1230,8 @@ export async function receiveWalletSparkAddress(
  * {@link onIncomingPayment} and {@link onPaymentReceived} listeners hear it.
  * Opening the wallet (also downloading the wallet code) and minting share
  * the {@link WALLET_CONNECT_TIMEOUT_MS} deadline; a download that is still
- * running then carries on for the next call.
+ * running then carries on for the next call, and the call that timed out
+ * mints nothing when the wallet opens later.
  *
  * @param description - The note the paying wallet shows with the request.
  * @param loadSdk - SDK loader forwarded to {@link ensureWalletConnected}.
@@ -1244,8 +1245,10 @@ export async function receiveWalletInvoice(
   loadSdk: WalletSdkLoader = loadWalletSdk,
 ): Promise<WalletInvoice> {
   let timer!: ReturnType<typeof setTimeout>;
+  let timedOut = false;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
+      timedOut = true;
       reject(new Error('wallet-timeout'));
     }, WALLET_CONNECT_TIMEOUT_MS);
   });
@@ -1254,6 +1257,10 @@ export async function receiveWalletInvoice(
     const conn = connection;
     if (conn === null) {
       throw new Error('wallet-connect');
+    }
+    // The caller already got `wallet-timeout`: a wallet that opens late mints nothing for it.
+    if (timedOut) {
+      throw new Error('wallet-timeout');
     }
     return conn.receiveLightningInvoice(description);
   };
