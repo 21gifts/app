@@ -146,14 +146,6 @@ describe('LoginCard', () => {
       ).toBeTruthy();
     });
 
-    it('hides the quiet Social Recovery link inside the wallet login card', () => {
-      renderWithLocale(<LoginCard showRecover={false} />);
-      expect(screen.getByRole('button', { name: 'Log in' })).toBeTruthy();
-      expect(
-        screen.queryByRole('link', { name: 'Recover account via Social Recovery' }),
-      ).toBeNull();
-    });
-
     it('asks to confirm the wallet open directly above Log in', () => {
       renderWithLocale(<LoginCard />);
       const line = screen.getByText('Confirm to open your wallet');
@@ -190,11 +182,11 @@ describe('LoginCard', () => {
       },
     );
 
-    it('says that a recovery is not finished yet and links to it, also under the held view, even without the entry elsewhere', () => {
-      const view = renderWithLocale(<LoginCard showRecover={false} />);
+    it('says that a recovery is not finished yet and links to it as a control under the held view', () => {
+      const view = renderWithLocale(<LoginCard />);
       fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
       mockPasskey('error', 'recovery_pending', null, true);
-      view.rerender(<LoginCard showRecover={false} />);
+      view.rerender(<LoginCard />);
       expect(screen.getByRole('alert').textContent).toBe(
         'Your account recovery is not finished yet. Open “Recover account via Social Recovery” to finish it.',
       );
@@ -203,14 +195,15 @@ describe('LoginCard', () => {
       const entry = screen.getByRole('link', { name: 'Recover account via Social Recovery' });
       expect(entry.getAttribute('href')).toBe('/recover');
       expect(login.compareDocumentPosition(entry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(entry.className).toContain('rounded-full');
       useAuthStore.setState({ wrongAccount: true });
-      view.rerender(<LoginCard showRecover={false} />);
+      view.rerender(<LoginCard />);
       expect(screen.getByRole('alert').textContent).toBe(
         'You signed in with a different account. Try again with the right one.',
       );
-      expect(
-        screen.queryByRole('link', { name: 'Recover account via Social Recovery' }),
-      ).toBeNull();
+      const quiet = screen.getByRole('link', { name: 'Recover account via Social Recovery' });
+      expect(quiet.className).not.toContain('rounded-full');
+      expect(quiet.className.split(' ')).toContain('underline');
       useAuthStore.setState({ wrongAccount: false });
     });
 
@@ -398,22 +391,6 @@ describe('LoginCard', () => {
     ).toBe('/recover');
   });
 
-  it('offers no Social Recovery entry when a member session stands behind the card', () => {
-    const idle = renderWithLocale(<LoginCard showRecover={false} />);
-    expect(screen.getByRole('button', { name: 'Log in' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Recover account via Social Recovery' })).toBeNull();
-    idle.unmount();
-    mockPasskey('choice');
-    const choice = renderWithLocale(<LoginCard showRecover={false} />);
-    expect(screen.getByRole('button', { name: 'Open a new account' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Recover account via Social Recovery' })).toBeNull();
-    choice.unmount();
-    mockPasskey('unknown');
-    renderWithLocale(<LoginCard showRecover={false} />);
-    expect(screen.getByRole('heading', { name: 'This passkey is not an account' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Recover account via Social Recovery' })).toBeNull();
-  });
-
   it('says that a recovery is not finished yet, links to it under Try again, and Try again logs in again', () => {
     mockPasskey('error', 'recovery_pending', null, true);
     renderWithLocale(<LoginCard />);
@@ -426,20 +403,6 @@ describe('LoginCard', () => {
     expect(retry.compareDocumentPosition(entry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(retry);
     expect(retrySpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('links an unfinished recovery under Try again also when the card offers no entry otherwise', () => {
-    mockPasskey('error', 'recovery_pending', null, true);
-    renderWithLocale(<LoginCard showRecover={false} />);
-    expect(screen.getByRole('alert').textContent).toBe(
-      'Your account recovery is not finished yet. Open “Recover account via Social Recovery” to finish it.',
-    );
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
-    expect(
-      screen
-        .getByRole('link', { name: 'Recover account via Social Recovery' })
-        .getAttribute('href'),
-    ).toBe('/recover');
   });
 
   it('offers no Social Recovery entry on other errors, and the wrong-account copy wins over an unfinished recovery', () => {

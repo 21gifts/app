@@ -487,6 +487,27 @@ export interface WalletConnection {
    */
   getInfo(options?: { ensureSynced?: boolean }): Promise<WalletInfo>;
   /**
+   * Reads the two SDK user settings that keep the wallet private while giving
+   * the platform's viewer identity read-only visibility.
+   *
+   * @returns The private-mode flag and current master viewer identity.
+   */
+  getUserSettings(): Promise<{
+    sparkPrivateModeEnabled: boolean;
+    sparkMasterIdentityPublicKey: string | null;
+  }>;
+  /**
+   * Enables Spark private mode and/or sets the platform viewer identity. This
+   * narrow surface deliberately cannot disable private mode or unset a viewer.
+   *
+   * @param settings - Safe settings changes supported by the app.
+   * @returns Resolves once the SDK stored the settings.
+   */
+  updateUserSettings(settings: {
+    sparkPrivateModeEnabled?: true;
+    sparkMasterIdentityPublicKey?: { type: 'set'; publicKey: string };
+  }): Promise<void>;
+  /**
    * Registers an event listener on the connection.
    *
    * @param onEvent - Callback invoked for each SDK event.
@@ -595,6 +616,31 @@ export interface WalletConnection {
    */
   receiveLightningInvoice(description: string): Promise<WalletInvoice>;
   /**
+   * This wallet's static Bitcoin deposit address (the SDK's `receivePayment`
+   * for a Bitcoin address without `newAddress`, so the existing address).
+   *
+   * @returns The address.
+   */
+  receiveBitcoinAddress(): Promise<string>;
+  /**
+   * Lists the on-chain deposits the SDK tracks and has not finished claiming
+   * (the SDK's `listUnclaimedDeposits`).
+   *
+   * @returns The deposits.
+   */
+  listUnclaimedDeposits(): Promise<WalletDeposit[]>;
+  /**
+   * Claims one deposit with a fixed fee ceiling (the SDK's `claimDeposit`).
+   * The SDK records the ceiling on the deposit and keeps applying it to its
+   * own later claim attempts.
+   *
+   * @param deposit - Transaction id and output index of the deposit.
+   * @param maxFeeSats - Most the claim may cost, in sats.
+   * @returns Resolves once the SDK answered (settled, submitted, or deferred).
+   * @throws The SDK's error, e.g. a matured deposit whose claim costs more.
+   */
+  claimDeposit(deposit: { txid: string; vout: number }, maxFeeSats: number): Promise<void>;
+  /**
    * Sends exactly `amountSats` to a Spark address. Any other payment method is
    * refused before anything is sent. A send repeated with the same key is not
    * paid twice: the SDK answers the first payment.
@@ -620,6 +666,20 @@ export interface WalletInvoice {
   invoice: string;
   /** When the invoice expires, in epoch milliseconds. */
   expiresAtMs: number;
+}
+
+/** One on-chain deposit the SDK tracks, as the app reads it. */
+export interface WalletDeposit {
+  /** Funding transaction id. */
+  txid: string;
+  /** Output index in that transaction. */
+  vout: number;
+  /** Deposited amount in sats, before the claim fee. */
+  amountSats: number;
+  /** Whether a claim is submitted or credited, or a refund was made: nothing to claim. */
+  done: boolean;
+  /** The fixed fee ceiling recorded on this deposit, or `null` when none or another kind. */
+  maxClaimFeeSats: number | null;
 }
 
 /**
@@ -1069,6 +1129,22 @@ export async function loadWalletSdk(): Promise<WalletSdk> {
             identityPubkey: info.identityPubkey,
           };
         },
+        async getUserSettings(): Promise<{
+          sparkPrivateModeEnabled: boolean;
+          sparkMasterIdentityPublicKey: string | null;
+        }> {
+          const settings = await handle.getUserSettings();
+          return {
+            sparkPrivateModeEnabled: settings.sparkPrivateModeEnabled,
+            sparkMasterIdentityPublicKey: settings.sparkMasterIdentityPublicKey ?? null,
+          };
+        },
+        async updateUserSettings(settings: {
+          sparkPrivateModeEnabled?: true;
+          sparkMasterIdentityPublicKey?: { type: 'set'; publicKey: string };
+        }): Promise<void> {
+          await handle.updateUserSettings(settings);
+        },
         async addEventListener(onEvent: (event: WalletSdkEvent) => void): Promise<string> {
           return handle.addEventListener({
             onEvent: (event) => {
@@ -1209,6 +1285,36 @@ export async function loadWalletSdk(): Promise<WalletSdk> {
             invoice: response.paymentRequest,
             expiresAtMs: (bolt11.timestamp + bolt11.expiry) * 1000,
           };
+        },
+        async receiveBitcoinAddress(): Promise<string> {
+          const response = await handle.receivePayment({
+            paymentMethod: { type: 'bitcoinAddress' },
+          });
+          return response.paymentRequest;
+        },
+        async listUnclaimedDeposits(): Promise<WalletDeposit[]> {
+          const response = await handle.listUnclaimedDeposits({});
+          return response.deposits.map((deposit) => ({
+            txid: deposit.txid,
+            vout: deposit.vout,
+            amountSats: deposit.amountSats,
+            done:
+              deposit.instantClaimStatus?.type === 'claimed' ||
+              deposit.instantClaimStatus?.type === 'submitted' ||
+              deposit.refundTxId !== undefined,
+            maxClaimFeeSats:
+              deposit.maxClaimFee?.type === 'fixed' ? deposit.maxClaimFee.amount : null,
+          }));
+        },
+        async claimDeposit(
+          deposit: { txid: string; vout: number },
+          maxFeeSats: number,
+        ): Promise<void> {
+          await handle.claimDeposit({
+            txid: deposit.txid,
+            vout: deposit.vout,
+            maxFee: { type: 'fixed', amount: maxFeeSats },
+          });
         },
         async sendToSparkAddress(
           address: string,

@@ -2,6 +2,7 @@
 
 import { MapPin } from 'lucide-react';
 import Link from 'next/link';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useFiatPreference } from '@/components/FiatPreferenceProvider';
 import { ForumGoalBar } from '@/components/ForumGoalBar';
@@ -14,6 +15,7 @@ import { ForumQuotedBody } from '@/components/QuotedForumNote';
 import { useNumberFormat } from '@/components/NumberFormatProvider';
 import { preferredFiatSuffix } from '@/components/PreferredFiatSuffix';
 import { ReplyDirectionAmounts } from '@/components/ReplyDirectionAmounts';
+import { ReplyHeartSenders } from '@/components/ReplyHeartSenders';
 import { PublicMessageThread } from '@/components/PublicMessageThread';
 import { Button, Card } from '@/components/ui';
 import { useHydrateSession } from '@/hooks/useHydrateSession';
@@ -26,12 +28,18 @@ import {
   fetchReplies,
   markNotificationsReadForMessage,
 } from '@/lib/api';
-import type { ForumMessage } from '@/lib/api-types';
+import type { ForumMessage, HeartSender } from '@/lib/api-types';
 import { forumPhotoSrc } from '@/lib/forum-photo';
 import { formatPlacePinText } from '@/lib/forum-shop';
 import { formatForumTime } from '@/lib/forum-time';
 import { forumVideoSrc } from '@/lib/forum-video';
-import { formatBitcoin, type FiatCode, type FiatRateDay } from '@/lib/stats-money';
+import {
+  defaultFiatForLocale,
+  formatBitcoin,
+  type FiatCode,
+  type FiatRateDay,
+} from '@/lib/stats-money';
+import { loginHref } from '@/lib/view-history';
 import { useAuthStore } from '@/stores/auth-store';
 
 const MESSAGE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -235,6 +243,7 @@ function PublicThreadCard({
           amountEur={note.amountEur}
           amountPhp={note.amountPhp}
           goalRepayable={note.goalRepayable}
+          goalClosedAt={note.goalClosedAt}
           goalTermDays={note.goalTermDays}
           messageId={note.id}
         />
@@ -283,21 +292,28 @@ export function PublicMessageLoader({ id }: { id: string }): ReactElement {
   // signed-in fetch and no notification marked read until it is open.
   const session = useActiveSession();
   const account = useAuthStore((state) => state.account);
+  // Re-render when the URL changes. The Log in href reads the raw location,
+  // which is the form the view stack records, so the login can step back here.
+  usePathname();
+  useSearchParams();
   const [status, setStatus] = useState<'loading' | 'missing' | 'error' | 'ready'>(() =>
     MESSAGE_ID_RE.test(id) ? 'loading' : 'missing',
   );
   const [root, setRoot] = useState<ForumMessage | null>(null);
   const [replies, setReplies] = useState<ForumMessage[]>([]);
+  const [hearts, setHearts] = useState<HeartSender[]>([]);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const rateDay = useSpotRate(MESSAGE_ID_RE.test(id));
   const markedRootStampRef = useRef<string | null>(null);
 
   useEffect(() => {
+    setHearts([]);
     if (!MESSAGE_ID_RE.test(id)) {
       setStatus('missing');
       setRoot(null);
       setReplies([]);
+      setHearts([]);
       setHighlightId(null);
       return;
     }
@@ -310,6 +326,7 @@ export function PublicMessageLoader({ id }: { id: string }): ReactElement {
     setStatus('loading');
     setRoot(null);
     setReplies([]);
+    setHearts([]);
     setHighlightId(null);
 
     const sessionToken = session;
@@ -356,6 +373,7 @@ export function PublicMessageLoader({ id }: { id: string }): ReactElement {
             : nextReplies;
         setRoot(rootNote);
         setReplies(replies);
+        setHearts(nextReplies.hearts ?? []);
         setHighlightId(highlight);
         setStatus('ready');
         if (authed) {
@@ -440,6 +458,7 @@ export function PublicMessageLoader({ id }: { id: string }): ReactElement {
             setStatus('missing');
             setRoot(null);
             setReplies([]);
+            setHearts([]);
           }}
         />
       ) : (
@@ -465,12 +484,17 @@ export function PublicMessageLoader({ id }: { id: string }): ReactElement {
               cardIndex={replyIndex + 1}
             />
           ))}
+          <ReplyHeartSenders
+            hearts={hearts}
+            rateDay={rateDay}
+            fiat={defaultFiatForLocale(locale)}
+          />
         </>
       )}
       {ready ? (
         account === null ? (
           <Link
-            href="/login"
+            href={loginHref(`${window.location.pathname}${window.location.search}`)}
             className="text-sm font-medium text-app-fg underline underline-offset-2"
           >
             {t('login.submit')}

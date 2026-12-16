@@ -54,6 +54,7 @@ import { PAY_SHEET_HOLD_MS, usePaySheetHold } from '@/components/PaySheet';
 import { ForumPhotoGallery } from '@/components/ForumPhotoGallery';
 import { ForumReplyPayPage } from '@/components/ForumReplyPayPage';
 import { ReplyDirectionAmounts } from '@/components/ReplyDirectionAmounts';
+import { ReplyHeartSenders } from '@/components/ReplyHeartSenders';
 import { ForumVideo } from '@/components/ForumVideo';
 import { useTranslations } from '@/components/LocaleProvider';
 import { PlaceField } from '@/components/PlaceField';
@@ -70,6 +71,7 @@ import {
   FORUM_MESSAGE_MAX_LENGTH,
   type AmountUnit,
   type ForumMessage,
+  type HeartSender,
   type ForumPlacePin,
 } from '@/lib/api-types';
 import { composerTextProblem, shownEntryProblem } from '@/lib/entry-text';
@@ -100,10 +102,11 @@ import { forumVideoSrc, type ForumVideoPayload } from '@/lib/forum-video';
 import { shortResourceUrl } from '@/lib/short-link';
 import { formatForumTime } from '@/lib/forum-time';
 import type { HeartTipView } from '@/lib/heart-tip';
-import type { MessageKey } from '@/lib/messages';
-import { authorCannotReceive, isOwnNote, verifiedChipHiddenByStaffTag } from '@/lib/roles';
+import { isCollecting } from '@/lib/loan-repay';
+import { ForumRoleHint, ForumRoleTag, forumTaggedRole } from '@/components/ForumRoleTag';
+import { authorCannotReceive, isOwnNote } from '@/lib/roles';
 import { useFiatPreference } from '@/components/FiatPreferenceProvider';
-import { formatBitcoin, type FiatRateDay } from '@/lib/stats-money';
+import { defaultFiatForLocale, formatBitcoin, type FiatRateDay } from '@/lib/stats-money';
 
 export type { ForumPayError, ForumPayInvoice } from '@/components/ForumPaySheet';
 /** Top-level compose mode: messenger post or Ask wizard. */
@@ -199,31 +202,6 @@ function deadStillKey(messageId: string, photoIndex: number, version: string | u
   return version === undefined
     ? `${messageId}:${photoIndex}`
     : `${messageId}:${photoIndex}:${version}`;
-}
-
-/** Roles that show a clickable tag beside the author name. */
-type ForumTaggedRole = 'founder' | 'moderator' | 'initiator' | 'verified';
-
-/** Catalog keys for a tagged role's label and explanation. */
-const ROLE_TAG_KEYS: Record<ForumTaggedRole, { label: MessageKey; hint: MessageKey }> = {
-  founder: { label: 'forum.role.founder', hint: 'forum.role.founderHint' },
-  moderator: { label: 'forum.role.moderator', hint: 'forum.role.moderatorHint' },
-  initiator: { label: 'forum.role.initiator', hint: 'forum.role.initiatorHint' },
-  verified: { label: 'forum.role.verified', hint: 'forum.role.verifiedHint' },
-};
-
-function isForumTaggedRole(role: string): role is ForumTaggedRole {
-  return role in ROLE_TAG_KEYS;
-}
-
-/**
- * Role that shows a forum tag, or `null` for basis / missing.
- *
- * @param role - Live account role from the api, if present.
- * @returns Tagged role or `null`.
- */
-function forumTaggedRole(role: string): ForumTaggedRole | null {
-  return isForumTaggedRole(role) ? role : null;
 }
 
 const COPY_RESET_MS = 1200;
@@ -359,7 +337,7 @@ export interface ForumBoardProps {
    * the viewer's own notes hides the reply amount field and the gift button.
    */
   viewerAccountId?: string | null;
-  /** Shows **Repay your loan** (a link to `/loans/repay`) on the viewer's own funded credit. */
+  /** Shows a repayment link on the viewer's own live credit, with collecting-specific copy. */
   repayLink?: boolean;
   /** Updates the pay amount draft. */
   onPayDraftChange: (value: string) => void;
@@ -417,6 +395,8 @@ export interface ForumBoardProps {
   onToggleExpand: (messageId: string) => void;
   /** Replies for the expanded note (oldest-first), or `null` when not ready. */
   replies: ForumMessage[] | null;
+  /** Paid hearts on the expanded note, newest first. Default `[]`. */
+  replyHearts?: readonly HeartSender[];
   /** True while replies are loading for the expanded note. */
   repliesLoading: boolean;
   /** True when the latest replies fetch failed. */
@@ -502,13 +482,19 @@ export interface ForumBoardProps {
   /** Apply a saved shop-note body to the listed row. */
   onShopNoteUpdated?: (message: ForumMessage) => void;
   /**
-   * Signed-in account id, used to hide the 1-sat heart on the viewer's own
+   * Signed-in account id, used to hide the heart on the viewer's own
    * note. Default null. Only {@link ForumHeartControl} reads it.
    */
   heartViewerId?: string | null;
   /**
-   * Sends a 1-sat heart. Omit to hide the heart on every note, as on a board
-   * that cannot pay one.
+   * Whole sats a heart sends for the loaded viewer, or `null` without an
+   * account. The heart's accessible name and tooltip name this amount.
+   * Default `null`.
+   */
+  heartViewerSats?: number | null;
+  /**
+   * Sends a heart at the member's stored amount. Omit to hide the heart on
+   * every note, as on a board that cannot pay one.
    */
   onHeartTip?: (messageId: string) => void;
   /** Per-message heart visuals from `useHeartTip`. Default none. */
@@ -555,14 +541,17 @@ function fallbackCopy(text: string): boolean {
 }
 
 /**
- * 1-sat heart in a note or reply action row. Hidden on a deleted note, on the
+ * heart in a note or reply action row. Hidden on a deleted note, on the
  * viewer's own note, on a note that is not payable, and on a board without a
  * heart handler. When the author cannot receive yet (`cannotReceive`), the
  * heart and its count show disabled instead, so nobody taps a heart that can
  * only fail; a tap still in its +1 window keeps its fill, +1, and count there.
- * An author-wallet line from an earlier refused heart (`view.cannotReceive`)
- * stays until the next tap: under a heart a refresh disables, and alone when a
- * refresh makes the note not payable. Click stops the card from expanding. The
+ * An author-wallet or loan-no-longer-collecting line from an earlier refused
+ * heart (`view.cannotReceive` / `view.creditClosed`) stays until the next tap:
+ * under a heart a refresh disables, and alone when a refresh makes the note not
+ * payable. When an authoritative loan close removes this control, ForumBoard
+ * retains the stored `creditClosed` line beside the remaining actions. Click
+ * stops the card from expanding. The
  * count sits immediately to the right of the icon; the fill remains after a
  * tap. Who does not see the heart does not see the count.
  *
@@ -582,6 +571,7 @@ function ForumHeartControl({
   hearted,
   view,
   onHeartTip,
+  heartViewerSats,
 }: {
   messageId: string;
   accountId: string | undefined;
@@ -593,13 +583,24 @@ function ForumHeartControl({
   hearted: boolean;
   view: HeartTipView | undefined;
   onHeartTip: ((id: string) => void) | undefined;
+  heartViewerSats: number | null;
 }): ReactElement | null {
   const { t } = useTranslations();
+  const { numberFormat } = useNumberFormat();
   if (onHeartTip === undefined || deletedAt !== undefined || heartViewerId === accountId) {
     return null;
   }
-  const authorWalletLine =
-    view?.cannotReceive === true ? (
+  // A signed-out card keeps the basis amount that opening an account starts with.
+  const heartLabel =
+    heartViewerSats === null
+      ? t('forum.heart')
+      : t('forum.heartAmount', { amount: formatBitcoin(heartViewerSats, numberFormat) });
+  const heartErrorLine =
+    view?.creditClosed === true ? (
+      <p role="alert" className="text-xs text-app-danger">
+        {t('forum.payErrorCreditClosed')}
+      </p>
+    ) : view?.cannotReceive === true ? (
       <p role="alert" className="text-xs text-app-danger">
         {t('forum.payErrorAuthorWallet')}
       </p>
@@ -607,7 +608,7 @@ function ForumHeartControl({
   if (!cannotReceive && !payable) {
     // No heart on a note that is not payable; a line from an earlier refused heart stays
     // (an older api sends `payable: false` without `authorCanReceive`).
-    return authorWalletLine;
+    return heartErrorLine;
   }
   const extra = view?.extra ?? 0;
   const plusOne = view !== undefined && view.plusOne;
@@ -627,8 +628,8 @@ function ForumHeartControl({
             type="button"
             size="sm"
             variant="ghost"
-            aria-label={t('forum.heart')}
-            title={t('forum.heart')}
+            aria-label={heartLabel}
+            title={heartLabel}
             className={buttonClass}
             disabled={cannotReceive}
             onClick={(event) => {
@@ -664,7 +665,7 @@ function ForumHeartControl({
           {t('forum.heartNeedsBalance')}
         </p>
       ) : null}
-      {authorWalletLine}
+      {heartErrorLine}
     </>
   );
 }
@@ -788,8 +789,9 @@ function replyFormElement(field: HTMLTextAreaElement | null): HTMLFormElement | 
  * and the two lines share a left rule. The amounts are not added),
  * copy-link control, `ForumGoalBar` on a top-level note
  * with `goalSats`, React control on posts (`forum.react`, lucide Reply;
- * expands the reply composer; omitted when `deletedAt` is set), a 1-sat heart
- * (`forum.heart`, lucide Heart) on a non-deleted post and a non-deleted reply
+ * expands the reply composer; omitted when `deletedAt` is set), a heart
+ * (`forum.heartAmount` with `heartViewerSats`, otherwise `forum.heart`, lucide
+ * Heart) on a non-deleted post and a non-deleted reply
  * when `onHeartTip` is set, `payable` is true, and `heartViewerId !== accountId`
  * (shown disabled instead when the author cannot receive yet,
  * `authorCanReceive: false`; shown signed-out; omitted on the viewer's own note; the count sits
@@ -917,6 +919,7 @@ export function ForumBoard({
   expandedId,
   onToggleExpand: onToggleExpandProp,
   replies,
+  replyHearts = [],
   repliesLoading,
   repliesError,
   onRetryReplies,
@@ -946,6 +949,7 @@ export function ForumBoard({
   shopNoteEdit = false,
   onShopNoteUpdated,
   heartViewerId = null,
+  heartViewerSats = null,
   onHeartTip,
   heartTipViews,
   onShopNoteSaved,
@@ -954,6 +958,7 @@ export function ForumBoard({
   const { t, locale } = useTranslations();
   const { numberFormat } = useNumberFormat();
   const { fiat } = useFiatPreference();
+  const replyHeartsFiat = heartViewerId === null ? defaultFiatForLocale(locale) : fiat;
   const shopElsewhereLive = !shopComposer && isShopNote(draft);
   const shopElsewhereHintVisible =
     !hideCompose &&
@@ -1000,14 +1005,24 @@ export function ForumBoard({
   const scrollerRef = useRef<HTMLElement | null>(scroller);
   scrollerRef.current = scroller;
   const shownReplies = replies === null ? -1 : replies.length;
+  const loadedMessages = messages ?? [];
   // A gift sheet or gift invoice whose author a refresh now reports as unable to
-  // receive is cancelled; the posting fee (`payHost` composer) pays 21.gifts, not
-  // the author, and stays.
+  // receive, or whose loan is now closed, is cancelled. The posting fee
+  // (`payHost` composer) pays 21.gifts, not the author, and stays.
   const payTargetBlocked =
     payMessageId !== null &&
     payHost !== 'composer' &&
-    [...(messages ?? []), ...(Array.isArray(replies) ? replies : [])].some(
-      (row) => row.id === payMessageId && authorCannotReceive(row, viewerAccountId),
+    [...loadedMessages, ...(Array.isArray(replies) ? replies : [])].some(
+      (row) =>
+        row.id === payMessageId &&
+        (authorCannotReceive(row, viewerAccountId) ||
+          (row.goalRepayable === true && row.goalClosedAt !== undefined)),
+    );
+  const expandedLoanClosed =
+    expandedId !== null &&
+    loadedMessages.some(
+      (row) =>
+        row.id === expandedId && row.goalRepayable === true && row.goalClosedAt !== undefined,
     );
   const onPayCancelRef = useRef(onPayCancel);
   onPayCancelRef.current = onPayCancel;
@@ -1016,6 +1031,13 @@ export function ForumBoard({
       onPayCancelRef.current();
     }
   }, [payTargetBlocked]);
+  // The amount field disappears with a closed loan; clear its controlled value before the
+  // remaining text form can be used.
+  useLayoutEffect(() => {
+    if (expandedLoanClosed && replyAmountDraft !== '' && onReplyAmountDraftChange !== undefined) {
+      onReplyAmountDraftChange('');
+    }
+  }, [expandedLoanClosed, onReplyAmountDraftChange, replyAmountDraft]);
   const scrollBeforeSheet = useRef<number | null>(null);
   const sheetWasOpen = useRef(false);
   // Where the page last came to rest: the reveal at the end of a move starts from here.
@@ -1543,30 +1565,10 @@ export function ForumBoard({
             message.hasVideo && !deadVideoIds.has(message.id)
               ? (videoUrls[message.id] ?? forumVideoSrc(message.id, message.videoContentType))
               : undefined;
-          const taggedRole = forumTaggedRole(message.role);
-          const hideVerified = verifiedChipHiddenByStaffTag(message.role, message.staffTag);
-          const roleKeys = taggedRole === null || hideVerified ? null : ROLE_TAG_KEYS[taggedRole];
+          const hasRoleTag = forumTaggedRole(message.role) !== null;
           const roleHintOpen = openRoleMessageId === message.id;
           const expanded = expandedId === message.id;
           const cannotReceive = authorCannotReceive(message, viewerAccountId);
-          const replyPayLocked =
-            (payInvoice !== null && payMessageId === message.id && payHost !== 'composer') ||
-            reactionHold.held === message.id;
-          const reactionPay =
-            replyPayPreview !== null &&
-            payInvoice !== null &&
-            !cannotReceive &&
-            payMessageId === message.id &&
-            payHost === 'card' &&
-            payInvoice.messageId === message.id
-              ? {
-                  amountSats: payInvoice.amountSats,
-                  pr: payInvoice.pr,
-                  sparkInvoice: payInvoice.sparkInvoice,
-                  ...(payInvoice.figure === undefined ? {} : { figure: payInvoice.figure }),
-                }
-              : null;
-          const reactionPayPage = reactionPay !== null;
           const loanOfCard: LoanPayTarget | null =
             message.parentId === undefined &&
             message.goalRepayable === true &&
@@ -1579,6 +1581,26 @@ export function ForumBoard({
                   full: message.sats >= message.goalSats,
                 }
               : null;
+          const loanClosed = message.goalRepayable === true && message.goalClosedAt !== undefined;
+          const replyPayLocked =
+            (payInvoice !== null && payMessageId === message.id && payHost !== 'composer') ||
+            reactionHold.held === message.id;
+          const reactionPay =
+            replyPayPreview !== null &&
+            payInvoice !== null &&
+            !cannotReceive &&
+            !loanClosed &&
+            payMessageId === message.id &&
+            payHost === 'card' &&
+            payInvoice.messageId === message.id
+              ? {
+                  amountSats: payInvoice.amountSats,
+                  pr: payInvoice.pr,
+                  sparkInvoice: payInvoice.sparkInvoice,
+                  ...(payInvoice.figure === undefined ? {} : { figure: payInvoice.figure }),
+                }
+              : null;
+          const reactionPayPage = reactionPay !== null;
           const copied = copiedId === message.id;
           const shopNote = message.parentId === undefined && isShopNote(message.text);
           const displayText = shopNote ? stripShopHashtag(message.text) : message.text;
@@ -1661,19 +1683,16 @@ export function ForumBoard({
                       ) : (
                         <span className="text-sm font-medium text-app-fg">{message.name}</span>
                       )}
-                      {roleKeys !== null ? (
-                        <button
-                          type="button"
-                          aria-expanded={roleHintOpen}
-                          onClick={(event) => {
+                      {hasRoleTag ? (
+                        <ForumRoleTag
+                          role={message.role}
+                          expanded={roleHintOpen}
+                          onToggle={(event) => {
                             stopCardToggle(event);
                             setOpenRoleMessageId(roleHintOpen ? null : message.id);
                           }}
-                          className="rounded-full border border-app-border-strong px-2 py-0.5 text-xs font-medium text-app-muted"
-                        >
-                          {t(roleKeys.label)}
-                        </button>
-                      ) : message.via === 'nostr' && !hideVerified ? (
+                        />
+                      ) : message.via === 'nostr' ? (
                         <button
                           type="button"
                           aria-expanded={roleHintOpen}
@@ -1686,19 +1705,14 @@ export function ForumBoard({
                           {t('forum.via.nostr')}
                         </button>
                       ) : null}
-                      {message.staffTag === 'software_developer' ? (
-                        <span className="rounded-full border border-app-border-strong px-2 py-0.5 text-xs font-medium text-app-muted">
-                          {t('forum.staff.softwareDeveloper')}
-                        </span>
-                      ) : null}
                     </MessageKindTags>
                     <time dateTime={message.createdAt} className="text-xs text-app-subtle">
                       {formatForumTime(message.createdAt, locale)}
                     </time>
                   </div>
-                  {roleHintOpen && roleKeys !== null ? (
+                  {roleHintOpen && hasRoleTag ? (
                     <p role="status" className="mt-1 text-xs text-app-muted">
-                      {t(roleKeys.hint)}
+                      <ForumRoleHint role={message.role} />
                     </p>
                   ) : roleHintOpen && message.via === 'nostr' ? (
                     <p role="status" className="mt-1 text-xs text-app-muted">
@@ -1826,12 +1840,14 @@ export function ForumBoard({
                   amountEur={message.amountEur}
                   amountPhp={message.amountPhp}
                   goalRepayable={message.goalRepayable}
+                  goalClosedAt={message.goalClosedAt}
                   goalTermDays={message.goalTermDays}
                   messageId={message.id}
                   ledgerCollapsed={truncate}
                   onLend={
                     !readOnly &&
                     !sunday &&
+                    !loanClosed &&
                     message.payable &&
                     message.deletedAt === undefined &&
                     !isOwnNote(viewerAccountId, message.accountId)
@@ -1843,7 +1859,7 @@ export function ForumBoard({
                         }
                       : undefined
                   }
-                  lendBlocked={!readOnly && !sunday && cannotReceive}
+                  lendBlocked={!readOnly && !sunday && !loanClosed && cannotReceive}
                 />
               ) : null}
               <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -1875,18 +1891,28 @@ export function ForumBoard({
                 <div className="ml-auto flex flex-wrap items-center gap-5">
                   <div id={`note-translate-${message.id}`} className="contents" />
                   {cannotReceive ? <CannotReceiveLabel /> : null}
-                  <ForumHeartControl
-                    messageId={message.id}
-                    accountId={message.accountId}
-                    deletedAt={message.deletedAt}
-                    payable={message.payable}
-                    cannotReceive={cannotReceive}
-                    heartViewerId={heartViewerId}
-                    heartCount={message.heartCount}
-                    hearted={message.hearted}
-                    view={heartTipViews === undefined ? undefined : heartTipViews[message.id]}
-                    onHeartTip={onHeartTip}
-                  />
+                  {loanClosed &&
+                  heartTipViews !== undefined &&
+                  heartTipViews[message.id]?.creditClosed === true ? (
+                    <p role="alert" className="text-xs text-app-danger">
+                      {t('forum.payErrorCreditClosed')}
+                    </p>
+                  ) : null}
+                  {loanClosed ? null : (
+                    <ForumHeartControl
+                      messageId={message.id}
+                      accountId={message.accountId}
+                      deletedAt={message.deletedAt}
+                      payable={message.payable}
+                      cannotReceive={cannotReceive}
+                      heartViewerId={heartViewerId}
+                      heartViewerSats={heartViewerSats}
+                      heartCount={message.heartCount}
+                      hearted={message.hearted}
+                      view={heartTipViews === undefined ? undefined : heartTipViews[message.id]}
+                      onHeartTip={onHeartTip}
+                    />
+                  )}
                   {/* Signed-out forum is readOnly and still shows React. The author feed sets both flags. */}
                   {message.parentId === undefined &&
                   message.deletedAt === undefined &&
@@ -1920,14 +1946,22 @@ export function ForumBoard({
                   message.parentId === undefined &&
                   message.goalRepayable === true &&
                   typeof message.goalSats === 'number' &&
-                  message.sats >= message.goalSats &&
                   message.deletedAt === undefined ? (
                     <Link
                       href="/loans/repay"
                       className="text-xs font-medium text-app-fg underline"
                       onClick={stopCardToggle}
                     >
-                      {t('forum.repayOpen')}
+                      {t(
+                        isCollecting({
+                          fundedAt: message.sats >= message.goalSats ? 'funded' : null,
+                          ...(message.goalClosedAt === undefined
+                            ? {}
+                            : { closedAt: message.goalClosedAt }),
+                        })
+                          ? 'forum.repayCollectingOpen'
+                          : 'forum.repayOpen',
+                      )}
                     </Link>
                   ) : null}
                   {message.parentId !== undefined &&
@@ -2014,6 +2048,7 @@ export function ForumBoard({
                 show={
                   !reactionPayPage &&
                   !cannotReceive &&
+                  !loanClosed &&
                   payMessageId === message.id &&
                   payHost !== 'composer'
                 }
@@ -2066,16 +2101,8 @@ export function ForumBoard({
                     {replies !== null && !repliesError ? (
                       <ul className="flex flex-col gap-3">
                         {(Array.isArray(replies) ? replies : []).map((reply) => {
-                          const replyTaggedRole = forumTaggedRole(reply.role);
                           const replyCannotReceive = authorCannotReceive(reply, viewerAccountId);
-                          const hideReplyVerified = verifiedChipHiddenByStaffTag(
-                            reply.role,
-                            reply.staffTag,
-                          );
-                          const replyRoleKeys =
-                            replyTaggedRole === null || hideReplyVerified
-                              ? null
-                              : ROLE_TAG_KEYS[replyTaggedRole];
+                          const hasReplyRoleTag = forumTaggedRole(reply.role) !== null;
                           const replyHintOpen = openRoleMessageId === reply.id;
                           return (
                             <li
@@ -2123,19 +2150,16 @@ export function ForumBoard({
                                       {reply.name}
                                     </span>
                                   )}
-                                  {replyRoleKeys !== null ? (
-                                    <button
-                                      type="button"
-                                      aria-expanded={replyHintOpen}
-                                      onClick={(event) => {
+                                  {hasReplyRoleTag ? (
+                                    <ForumRoleTag
+                                      role={reply.role}
+                                      expanded={replyHintOpen}
+                                      onToggle={(event) => {
                                         stopCardToggle(event);
                                         setOpenRoleMessageId(replyHintOpen ? null : reply.id);
                                       }}
-                                      className="rounded-full border border-app-border-strong px-2 py-0.5 text-xs font-medium text-app-muted"
-                                    >
-                                      {t(replyRoleKeys.label)}
-                                    </button>
-                                  ) : reply.via === 'nostr' && !hideReplyVerified ? (
+                                    />
+                                  ) : reply.via === 'nostr' ? (
                                     <button
                                       type="button"
                                       aria-expanded={replyHintOpen}
@@ -2148,11 +2172,6 @@ export function ForumBoard({
                                       {t('forum.via.nostr')}
                                     </button>
                                   ) : null}
-                                  {reply.staffTag === 'software_developer' ? (
-                                    <span className="rounded-full border border-app-border-strong px-2 py-0.5 text-xs font-medium text-app-muted">
-                                      {t('forum.staff.softwareDeveloper')}
-                                    </span>
-                                  ) : null}
                                 </div>
                                 <time
                                   dateTime={reply.createdAt}
@@ -2161,9 +2180,9 @@ export function ForumBoard({
                                   {formatForumTime(reply.createdAt, locale)}
                                 </time>
                               </div>
-                              {replyHintOpen && replyRoleKeys !== null ? (
+                              {replyHintOpen && hasReplyRoleTag ? (
                                 <p role="status" className="mt-1 text-xs text-app-muted">
-                                  {t(replyRoleKeys.hint)}
+                                  <ForumRoleHint role={reply.role} />
                                 </p>
                               ) : replyHintOpen && reply.via === 'nostr' ? (
                                 <p role="status" className="mt-1 text-xs text-app-muted">
@@ -2234,6 +2253,7 @@ export function ForumBoard({
                                   payable={reply.payable}
                                   cannotReceive={replyCannotReceive}
                                   heartViewerId={heartViewerId}
+                                  heartViewerSats={heartViewerSats}
                                   heartCount={reply.heartCount}
                                   hearted={reply.hearted}
                                   view={
@@ -2332,6 +2352,13 @@ export function ForumBoard({
                         })}
                       </ul>
                     ) : null}
+                    {replies !== null && !repliesError ? (
+                      <ReplyHeartSenders
+                        hearts={replyHearts}
+                        rateDay={rateDay ?? null}
+                        fiat={replyHeartsFiat}
+                      />
+                    ) : null}
                     {!readOnly && message.deletedAt === undefined ? (
                       // The form's own height box: a glide of the replies block around it (a reply above
                       // opening its own controls) does not move the form into place.
@@ -2368,12 +2395,13 @@ export function ForumBoard({
                             {/* How a loan comes back stays on the page; the sheet shows no notice.
                                 No lending to an author who cannot receive, so no promise either. */}
                             {loanOfCard !== null &&
+                            !loanClosed &&
                             !cannotReceive &&
                             !isOwnNote(viewerAccountId, message.accountId) ? (
                               <LoanPayNotice {...loanOfCard} />
                             ) : null}
                             {/* On your own note the reply is free: no amount to gift yourself. */}
-                            {isOwnNote(viewerAccountId, message.accountId) ? null : (
+                            {isOwnNote(viewerAccountId, message.accountId) || loanClosed ? null : (
                               <AmountEntry
                                 id="forum-reply-amount"
                                 layout="inline"

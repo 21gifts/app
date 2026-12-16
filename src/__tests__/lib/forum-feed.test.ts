@@ -215,12 +215,30 @@ describe('forum-feed', () => {
     ]);
   });
 
+  it('active keeps an unpaid software developer note', () => {
+    const developer = {
+      ...UNPAID_VERIFIED,
+      role: 'software_developer' as const,
+    };
+    expect(visibleForumMessages([ADA, developer, BOB], 'active')).toEqual([ADA, developer]);
+  });
+
   it('active drops an unpaid verified note', () => {
     expect(visibleForumMessages([ADA, UNPAID_VERIFIED, BOB], 'active')).toEqual([ADA]);
   });
 
+  it('active drops an unpaid director note: the director is not staff', () => {
+    const director = { ...UNPAID_VERIFIED, role: 'director' as const };
+    expect(visibleForumMessages([ADA, director, BOB], 'active')).toEqual([ADA]);
+  });
+
   it('active drops a zero-sat ask even with a positive goalSats', () => {
     const ask = { ...BOB, id: 'm-ask', goalSats: 1000 };
+    expect(visibleForumMessages([ADA, ask, BOB], 'active')).toEqual([ADA]);
+  });
+
+  it('active drops an unpaid moderator ask', () => {
+    const ask = { ...UNPAID_MODERATOR, id: 'm-mod-ask', goalSats: 1000 };
     expect(visibleForumMessages([ADA, ask, BOB], 'active')).toEqual([ADA]);
   });
 

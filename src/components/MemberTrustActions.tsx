@@ -55,8 +55,10 @@ async function runTrustAction(
  * Hidden when signed out, when the viewer is below the moderator rank, or when
  * the subject is the viewer. Founders may appoint; moderators
  * propose or confirm, and Verify is a link to the stored-name subpage.
- * Subjects already at the moderator rank see a link to the public chain
- * instead of write controls.
+ * Subjects already at least director see a link to the public chain
+ * instead of write controls: a moderator or higher is already on the chain,
+ * and the api refuses verify, propose, confirm, and appoint for a director
+ * (409; only the operator sets that role).
  *
  * @param props - Subject profile and optional update callback.
  * @returns The action card, or `null` when the viewer cannot act.
@@ -85,7 +87,7 @@ export function MemberTrustActions({
     return null;
   }
 
-  const alreadyOnChain = roleAtLeast(profile.role, 'moderator');
+  const alreadyOnChain = roleAtLeast(profile.role, 'director');
   const showVerify = profile.role === 'basis';
   const showPropose = profile.role === 'verified' && profile.trust.proposedBy === null;
   const proposedBy = profile.trust.proposedBy;

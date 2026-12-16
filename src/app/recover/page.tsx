@@ -7,8 +7,8 @@ import { RecoverScreen } from '@/components/RecoverScreen';
 
 /**
  * `/recover` — the signed-out social recovery of an account whose passkey is
- * lost, opened from **Recover account via Social Recovery** on `/login`. Same
- * chrome as `/login`. Not behind `OnboardingGate`: its login gate would
+ * lost, opened from **Recover account via Social Recovery** on `/login` and
+ * on the held login card of a signed-in screen. Same chrome as `/login`. Not behind `OnboardingGate`: its login gate would
  * leave the page once the recovered account signs in, before its balance has
  * moved.
  *

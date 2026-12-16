@@ -28,7 +28,9 @@ export interface RecoveryDone {
  * - `blocked`: logins are closed, or this build is outdated.
  * - `refused`: the old words lead to no account that can be recovered here.
  * - `retry`: the address service or the old wallet did not answer.
- * - `found`: the account to recover, before the new passkey is made.
+ * - `found`: the account to recover, before the new passkey is made;
+ *   `key_in_use` when the api refused the last new passkey's wallet because
+ *   that wallet was already used.
  * - `transfer`: the move to this phone, one **Transfer** press at a time.
  * - `done`: the account is back; `balanceMissing` when the balance stayed.
  */
@@ -44,7 +46,7 @@ export type RecoveryView =
       step: 'found';
       username: string;
       restart: boolean;
-      error: 'cancelled' | 'prf' | 'timeout' | 'wallet' | null;
+      error: 'cancelled' | 'prf' | 'timeout' | 'wallet' | 'key_in_use' | null;
       busy: boolean;
     }
   | {

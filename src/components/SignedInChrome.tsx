@@ -17,6 +17,7 @@ import {
   Store,
   Banknote,
   User,
+  Users,
   Wallet,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -46,7 +47,7 @@ import { useWalletOpen } from '@/hooks/useWalletOpen';
 import { getAppVersion } from '@/lib/config';
 import { FORUM_HOME_EVENT, consumeSkipIntroduceOverlay } from '@/lib/forum-feed';
 import { enablePush, resyncPushSubscription } from '@/lib/push';
-import { roleAtLeast } from '@/lib/roles';
+import { isModeratorGroupMember, roleAtLeast } from '@/lib/roles';
 import { bindScrollport, releaseScrollport } from '@/lib/scroll-surface';
 import { loadSession } from '@/lib/session-storage';
 import { recordCurrentView, resetViewHistory } from '@/lib/view-history';
@@ -67,7 +68,12 @@ import { useAuthStore } from '@/stores/auth-store';
  * Habit-Tracker (`/habit-tracker`), Trust Chain, Statistics
  * (`/statistics`, lucide `BarChart3`) for every signed-in account, then staff-only Moderation
  * (`/moderate`, lucide `Shield`) when `roleAtLeast(account?.role, 'moderator')`
- * with a count (staff-room unread plus open proposals) when greater than zero,
+ * with a count (staff-room unread plus open proposals) when greater than zero;
+ * in that place a Moderators group member who is not staff (the director:
+ * `isModeratorGroupMember` and below moderator) gets the Moderators chat group
+ * row instead (`/moderate/group`, lucide `Users`, `moderate.groupLabel`) with
+ * the staff-room unread count when greater than zero (`moderate.groupUnread`),
+ * then
  * notifications with an
  * unread count when greater than zero, messages with an inbox unread count
  * when greater than zero, contact, optional PWA install,
@@ -151,7 +157,12 @@ function SignedInMenu(): ReactElement {
   const menuRef = useRef<HTMLDivElement>(null);
   const frameWidth = useContext(AppShellContext)?.frameWidth ?? null;
   const scroller = useAppShellScroller();
-  const { unreadCount, inboxUnreadCount, moderationUnreadCount } = useUnreadCount(open);
+  const { unreadCount, inboxUnreadCount, moderationUnreadCount, proposalCount } =
+    useUnreadCount(open);
+  const staff = roleAtLeast(account?.role, 'moderator');
+  // A group member who is not staff (the director) opens the group directly.
+  const groupOnly = !staff && isModeratorGroupMember(account?.role);
+  const groupUnreadCount = moderationUnreadCount - proposalCount;
   const showIntroduce =
     pathname === '/welcome' &&
     account !== null &&
@@ -615,7 +626,29 @@ function SignedInMenu(): ReactElement {
                     {t('nav.statistics')}
                   </Link>
                 ) : null}
-                {roleAtLeast(account?.role, 'moderator') ? (
+                {groupOnly ? (
+                  <Link
+                    href="/moderate/group"
+                    aria-label={
+                      groupUnreadCount > 0
+                        ? t('moderate.groupUnread', { count: String(groupUnreadCount) })
+                        : t('moderate.groupLabel')
+                    }
+                    onClick={() => {
+                      setOpen(false);
+                    }}
+                    className="flex min-h-11 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-app-fg no-underline transition hover:bg-app-hover"
+                  >
+                    <Users aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                    {t('moderate.groupLabel')}
+                    {groupUnreadCount > 0 ? (
+                      <span className="ml-auto font-semibold tabular-nums lining-nums">
+                        {groupUnreadCount}
+                      </span>
+                    ) : null}
+                  </Link>
+                ) : null}
+                {staff ? (
                   <Link
                     href="/moderate"
                     aria-label={

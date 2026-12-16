@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   accountNotificationLevel,
+  accountHeartSats,
   accountActivitySchema,
   accountSchema,
   CONTACT_MESSAGE_MAX_LENGTH,
@@ -26,18 +27,26 @@ import {
   forumPlacesResponseSchema,
   hiddenMessageSchema,
   giftStatsSchema,
+  walletStatsSchema,
+  walletUsageSchema,
   shopActivitySchema,
+  shopActivityShopsSchema,
   shopResponseSchema,
   memberProfileSchema,
   moderatorProposalSchema,
   moderatorProposalsResponseSchema,
   ownerFundingSchema,
   fundingApplyResponseSchema,
+  fundingWithdrawResponseSchema,
   fundingApplicationSchema,
   fundingApplicationsResponseSchema,
   fundingPayoutDaysResponseSchema,
   fundingApplicationDetailSchema,
   fundingDecisionResultSchema,
+  fondPayoutInvoiceSchema,
+  fondPayoutListSchema,
+  fondSummarySchema,
+  fondDepositAddressSchema,
   trustActionResultSchema,
   trustChainSchema,
   passkeyBeginSchema,
@@ -292,30 +301,12 @@ describe('memberProfileSchema', () => {
     ).toThrow();
   });
 
-  it('accepts staffTag software_developer and keeps the value', () => {
+  it('accepts role software_developer', () => {
     const profile = {
       id: '22222222-2222-4222-8222-222222222222',
       name: 'Carol',
       location: null,
-      role: 'basis' as const,
-      lightningAddress: null,
-      createdAt: '2026-01-15T12:00:00.000Z',
-      aboutMe: null,
-      aboutMeHasPhoto: false,
-      profileMessage: null,
-      postCount: 0,
-      replyCount: 0,
-      staffTag: 'software_developer' as const,
-    };
-    expect(memberProfileSchema.parse(profile).staffTag).toBe('software_developer');
-  });
-
-  it('leaves omitted staffTag undefined on a member profile', () => {
-    const profile = {
-      id: '22222222-2222-4222-8222-222222222222',
-      name: 'Carol',
-      location: null,
-      role: 'basis' as const,
+      role: 'software_developer' as const,
       lightningAddress: null,
       createdAt: '2026-01-15T12:00:00.000Z',
       aboutMe: null,
@@ -324,45 +315,7 @@ describe('memberProfileSchema', () => {
       postCount: 0,
       replyCount: 0,
     };
-    expect(memberProfileSchema.parse(profile).staffTag).toBeUndefined();
-  });
-
-  it('rejects an unknown staffTag on a member profile', () => {
-    expect(() =>
-      memberProfileSchema.parse({
-        id: '22222222-2222-4222-8222-222222222222',
-        name: 'Carol',
-        location: null,
-        role: 'basis',
-        lightningAddress: null,
-        createdAt: '2026-01-15T12:00:00.000Z',
-        aboutMe: null,
-        aboutMeHasPhoto: false,
-        profileMessage: null,
-        postCount: 0,
-        replyCount: 0,
-        staffTag: 'nope',
-      }),
-    ).toThrow();
-  });
-
-  it('rejects null staffTag on a member profile', () => {
-    expect(() =>
-      memberProfileSchema.parse({
-        id: '22222222-2222-4222-8222-222222222222',
-        name: 'Carol',
-        location: null,
-        role: 'basis',
-        lightningAddress: null,
-        createdAt: '2026-01-15T12:00:00.000Z',
-        aboutMe: null,
-        aboutMeHasPhoto: false,
-        profileMessage: null,
-        postCount: 0,
-        replyCount: 0,
-        staffTag: null,
-      }),
-    ).toThrow();
+    expect(memberProfileSchema.parse(profile).role).toBe('software_developer');
   });
 });
 
@@ -394,6 +347,30 @@ describe('trustChainSchema', () => {
   it('accepts an initiator node', () => {
     const body = {
       nodes: [{ id: 'i', name: 'Ivy', role: 'initiator' as const }],
+      edges: [],
+    };
+    expect(trustChainSchema.parse(body)).toEqual(body);
+  });
+
+  it('accepts a software developer node', () => {
+    const body = {
+      nodes: [{ id: 's', name: 'Sam', role: 'software_developer' as const }],
+      edges: [],
+    };
+    expect(trustChainSchema.parse(body)).toEqual(body);
+  });
+
+  it('accepts a director node', () => {
+    const body = {
+      nodes: [{ id: 'd', name: 'Dora', role: 'director' as const }],
+      edges: [],
+    };
+    expect(trustChainSchema.parse(body)).toEqual(body);
+  });
+
+  it('accepts a fond node', () => {
+    const body = {
+      nodes: [{ id: 'fond', name: 'Fiona', role: 'fond' as const }],
       edges: [],
     };
     expect(trustChainSchema.parse(body)).toEqual(body);
@@ -506,6 +483,31 @@ describe('fundingApplyResponseSchema', () => {
       reviewedByName: null,
     };
     expect(fundingApplyResponseSchema.parse({ funding })).toEqual({ funding });
+  });
+});
+
+describe('fundingWithdrawResponseSchema', () => {
+  it('unwraps the funding with status none', () => {
+    const funding = {
+      status: 'none' as const,
+      trialUtcDate: null,
+      admittedAt: null,
+      reviewedByName: null,
+    };
+    expect(fundingWithdrawResponseSchema.parse({ funding })).toEqual({ funding });
+  });
+
+  it('rejects a status outside the owner funding enum', () => {
+    expect(() =>
+      fundingWithdrawResponseSchema.parse({
+        funding: {
+          status: 'withdrawn',
+          trialUtcDate: null,
+          admittedAt: null,
+          reviewedByName: null,
+        },
+      }),
+    ).toThrow();
   });
 });
 
@@ -1033,26 +1035,26 @@ describe('notificationSchema', () => {
 
   it('accepts a well-formed forum_reply and list, including readAt null and empty text', () => {
     const row = { ...base, type: 'forum_reply' as const };
-    expect(notificationSchema.parse(row)).toEqual(row);
+    expect(notificationSchema.parse(row)).toEqual({ ...row, personal: false });
     expect(notificationListSchema.parse({ notifications: [row], unreadCount: 1 })).toEqual({
-      notifications: [row],
+      notifications: [{ ...row, personal: false }],
       unreadCount: 1,
     });
   });
 
   it('accepts forum_post', () => {
     const row = { ...base, type: 'forum_post' as const, text: 'Hello living room' };
-    expect(notificationSchema.parse(row)).toEqual(row);
+    expect(notificationSchema.parse(row)).toEqual({ ...row, personal: false });
   });
 
   it('accepts zap', () => {
     const row = { ...base, type: 'zap' as const, text: '21' };
-    expect(notificationSchema.parse(row)).toEqual(row);
+    expect(notificationSchema.parse(row)).toEqual({ ...row, personal: false });
   });
 
   it('accepts heart', () => {
     const row = { ...base, type: 'heart' as const, text: '1' };
-    expect(notificationSchema.parse(row)).toEqual(row);
+    expect(notificationSchema.parse(row)).toEqual({ ...row, personal: false });
   });
 
   it('accepts moderator_appointed', () => {
@@ -1062,7 +1064,7 @@ describe('notificationSchema', () => {
       parentId: 'acc_1',
       replyId: 'acc_1',
     };
-    expect(notificationSchema.parse(row)).toEqual(row);
+    expect(notificationSchema.parse(row)).toEqual({ ...row, personal: false });
   });
 
   it('accepts moderator_proposal', () => {
@@ -1072,7 +1074,22 @@ describe('notificationSchema', () => {
       parentId: 'acc_1',
       replyId: 'acc_1',
     };
+    expect(notificationSchema.parse(row)).toEqual({ ...row, personal: false });
+  });
+
+  it('keeps personal when the api sends it', () => {
+    const row = { ...base, type: 'forum_mention' as const, personal: true };
     expect(notificationSchema.parse(row)).toEqual(row);
+    expect(notificationSchema.parse({ ...row, personal: false }).personal).toBe(false);
+  });
+
+  it('treats a missing personal field as false', () => {
+    const parsed = notificationSchema.parse({ ...base, type: 'heart' as const });
+    expect(parsed.personal).toBe(false);
+  });
+
+  it('rejects a personal field that is not a boolean', () => {
+    expect(() => notificationSchema.parse({ ...base, type: 'heart', personal: 'yes' })).toThrow();
   });
 
   it('rejects an unknown type', () => {
@@ -1305,6 +1322,22 @@ describe('forumMessageSchema', () => {
 
   it('keeps goalRepayable true', () => {
     expect(forumMessageSchema.parse({ ...base, goalRepayable: true }).goalRepayable).toBe(true);
+  });
+
+  it('keeps an optional ISO goalClosedAt and omits it on an open or older credit', () => {
+    const open = forumMessageSchema.parse({ ...base, goalRepayable: true });
+    expect(open.goalClosedAt).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(open, 'goalClosedAt')).toBe(false);
+    expect(
+      forumMessageSchema.parse({
+        ...base,
+        goalRepayable: true,
+        goalClosedAt: '2026-10-03T10:00:00.000Z',
+      }).goalClosedAt,
+    ).toBe('2026-10-03T10:00:00.000Z');
+    expect(() =>
+      forumMessageSchema.parse({ ...base, goalRepayable: true, goalClosedAt: 'closed' }),
+    ).toThrow();
   });
 
   it('rejects goalRepayable false', () => {
@@ -1655,24 +1688,6 @@ describe('forumMessageSchema place', () => {
       }),
     ).toThrow();
   });
-
-  it('accepts staffTag software_developer and keeps the value', () => {
-    expect(forumMessageSchema.parse({ ...base, staffTag: 'software_developer' }).staffTag).toBe(
-      'software_developer',
-    );
-  });
-
-  it('leaves omitted staffTag undefined on a forum message', () => {
-    expect(forumMessageSchema.parse(base).staffTag).toBeUndefined();
-  });
-
-  it('rejects an unknown staffTag on a forum message', () => {
-    expect(() => forumMessageSchema.parse({ ...base, staffTag: 'nope' })).toThrow();
-  });
-
-  it('rejects null staffTag on a forum message', () => {
-    expect(() => forumMessageSchema.parse({ ...base, staffTag: null })).toThrow();
-  });
 });
 
 describe('accountSchema', () => {
@@ -1715,8 +1730,13 @@ describe('accountSchema', () => {
     expect(() => accountSchema.parse({ ...account, name: '' })).toThrow();
   });
 
-  it('accepts founder and verified roles', () => {
+  it('accepts founder, fond, software developer, director, and verified roles', () => {
     expect(accountSchema.parse({ ...account, role: 'founder' }).role).toBe('founder');
+    expect(accountSchema.parse({ ...account, role: 'fond' }).role).toBe('fond');
+    expect(accountSchema.parse({ ...account, role: 'director' }).role).toBe('director');
+    expect(accountSchema.parse({ ...account, role: 'software_developer' }).role).toBe(
+      'software_developer',
+    );
     expect(accountSchema.parse({ ...account, role: 'verified' }).role).toBe('verified');
   });
 
@@ -1865,8 +1885,85 @@ describe('accountSchema', () => {
       trialUtcDate: null,
       admittedAt: null,
       reviewedByName: null,
+      shopPaymentDue: true,
+      payoutToday: { state: 'blocked' as const, reason: 'shop_payment' },
     };
     expect(accountSchema.parse({ ...account, funding }).funding).toEqual(funding);
+  });
+
+  it('accepts an unknown shop-payment requirement', () => {
+    const funding = {
+      status: 'none' as const,
+      trialUtcDate: null,
+      admittedAt: null,
+      reviewedByName: null,
+      shopPaymentDue: null,
+    };
+    expect(accountSchema.parse({ ...account, funding }).funding).toEqual(funding);
+  });
+
+  describe('shop payment sums', () => {
+    const base = {
+      status: 'trial' as const,
+      trialUtcDate: '2026-11-16',
+      admittedAt: null,
+      reviewedByName: null,
+      shopPaymentDue: true,
+      payoutToday: { state: 'blocked' as const, reason: 'shop_payment' },
+    };
+
+    it('accepts whole sats paid and required, including zero paid', () => {
+      const funding = { ...base, shopPaymentSats: 0, shopPaymentRequiredSats: 500 };
+      expect(accountSchema.parse({ ...account, funding }).funding).toEqual(funding);
+    });
+
+    it('accepts null for either sum', () => {
+      const funding = { ...base, shopPaymentSats: null, shopPaymentRequiredSats: null };
+      expect(accountSchema.parse({ ...account, funding }).funding).toEqual(funding);
+    });
+
+    it('leaves both sums undefined when an older api omits them', () => {
+      const parsed = accountSchema.parse({ ...account, funding: base }).funding;
+      expect(parsed?.shopPaymentSats).toBeUndefined();
+      expect(parsed?.shopPaymentRequiredSats).toBeUndefined();
+    });
+
+    it.each([
+      ['shopPaymentSats', -1],
+      ['shopPaymentSats', 1.5],
+      ['shopPaymentSats', '200'],
+      ['shopPaymentRequiredSats', -1],
+      ['shopPaymentRequiredSats', 0.5],
+      ['shopPaymentRequiredSats', '500'],
+    ])('rejects %s = %o', (field, value) => {
+      expect(() =>
+        accountSchema.parse({ ...account, funding: { ...base, [field]: value } }),
+      ).toThrow();
+    });
+  });
+
+  it('accepts the wallet viewer key and top-level basis payout compatibility field', () => {
+    const walletViewerPublicKey = `02${'a'.repeat(64)}`;
+    const grantPayoutToday = { state: 'due' as const, reason: null };
+    expect(
+      accountSchema.parse({ ...account, walletViewerPublicKey, grantPayoutToday }),
+    ).toMatchObject({ walletViewerPublicKey, grantPayoutToday });
+    expect(
+      accountSchema.parse({ ...account, walletViewerPublicKey: null }).walletViewerPublicKey,
+    ).toBeNull();
+    expect(
+      accountSchema.parse({
+        ...account,
+        funding: {
+          status: 'none',
+          trialUtcDate: null,
+          admittedAt: null,
+          reviewedByName: null,
+          payoutToday: null,
+        },
+        grantPayoutToday: null,
+      }),
+    ).toMatchObject({ funding: { payoutToday: null }, grantPayoutToday: null });
   });
 
   it('rejects a garbage funding status', () => {
@@ -1876,24 +1973,6 @@ describe('accountSchema', () => {
         funding: { status: 'open', trialUtcDate: null, admittedAt: null, reviewedByName: null },
       }),
     ).toThrow();
-  });
-
-  it('accepts staffTag software_developer and keeps the value', () => {
-    expect(accountSchema.parse({ ...account, staffTag: 'software_developer' }).staffTag).toBe(
-      'software_developer',
-    );
-  });
-
-  it('leaves omitted staffTag undefined on an account', () => {
-    expect(accountSchema.parse(account).staffTag).toBeUndefined();
-  });
-
-  it('rejects an unknown staffTag on an account', () => {
-    expect(() => accountSchema.parse({ ...account, staffTag: 'nope' })).toThrow();
-  });
-
-  it('rejects null staffTag on an account', () => {
-    expect(() => accountSchema.parse({ ...account, staffTag: null })).toThrow();
   });
 });
 
@@ -1915,6 +1994,66 @@ describe('accountNotificationLevel', () => {
         notificationLevel: 'mentions',
       }),
     ).toBe('mentions');
+  });
+});
+
+describe('accountHeartSats', () => {
+  it('defaults a missing heartSats to 1 and keeps a stored amount', () => {
+    expect(accountHeartSats(accountSchema.parse(account))).toBe(1);
+    expect(accountHeartSats(accountSchema.parse({ ...account, heartSats: 21 }))).toBe(21);
+    expect(accountHeartSats(null)).toBe(1);
+  });
+});
+
+describe('forumRepliesSchema', () => {
+  const message = {
+    id: 'm1',
+    name: 'Ada',
+    text: 'Hello',
+    createdAt: '2026-08-28T12:00:00.000Z',
+    sats: 0,
+    payable: false,
+    hasPhoto: false,
+  };
+  const heart = {
+    accountId: 'acc_grace',
+    name: 'Grace',
+    sats: 21,
+    createdAt: '2026-08-28T12:01:00.000Z',
+    amountUsd: '0.02',
+    amountChf: null,
+    amountEur: '0.02',
+    amountPhp: null,
+  };
+
+  it('defaults missing hearts to an empty list and keeps heart order', () => {
+    expect(forumRepliesSchema.parse({ messages: [message] }).hearts).toEqual([]);
+    expect(
+      forumRepliesSchema.parse({
+        messages: [],
+        hearts: [
+          {
+            ...heart,
+            amountUsd: undefined,
+            amountChf: undefined,
+            amountEur: undefined,
+            amountPhp: undefined,
+          },
+        ],
+      }).hearts[0],
+    ).toEqual({ ...heart, amountUsd: null, amountChf: null, amountEur: null, amountPhp: null });
+    expect(forumRepliesSchema.parse({ messages: [message], hearts: [heart] }).hearts).toEqual([
+      heart,
+    ]);
+  });
+
+  it('rejects a zero or fractional heart amount', () => {
+    expect(() =>
+      forumRepliesSchema.parse({ messages: [], hearts: [{ ...heart, sats: 0 }] }),
+    ).toThrow();
+    expect(() =>
+      forumRepliesSchema.parse({ messages: [], hearts: [{ ...heart, sats: 1.5 }] }),
+    ).toThrow();
   });
 });
 
@@ -1989,8 +2128,13 @@ describe('forumMessageSchema', () => {
     });
   });
 
-  it('accepts founder, verified, and moderator roles', () => {
+  it('accepts founder, fond, software developer, verified, director, and moderator roles', () => {
+    expect(forumMessageSchema.parse({ ...message, role: 'director' }).role).toBe('director');
     expect(forumMessageSchema.parse({ ...message, role: 'founder' }).role).toBe('founder');
+    expect(forumMessageSchema.parse({ ...message, role: 'fond' }).role).toBe('fond');
+    expect(forumMessageSchema.parse({ ...message, role: 'software_developer' }).role).toBe(
+      'software_developer',
+    );
     expect(forumMessageSchema.parse({ ...message, role: 'verified' }).role).toBe('verified');
     expect(forumMessageSchema.parse({ ...message, role: 'moderator' }).role).toBe('moderator');
   });
@@ -2149,18 +2293,6 @@ describe('giftStatsSchema', () => {
         cumulativePhp: '0.50',
       },
     ],
-    byRecipient: [
-      {
-        recipient: 'alice',
-        giftCount: 1,
-        sats: 10,
-        btc: '0.00000010',
-        usd: '0.01',
-        chf: '0.01',
-        eur: '0.01',
-        php: '0.50',
-      },
-    ],
     byMonth: [
       {
         month: '2026-06',
@@ -2178,6 +2310,26 @@ describe('giftStatsSchema', () => {
 
   it('accepts a full stats payload', () => {
     expect(giftStatsSchema.parse(stats)).toEqual(stats);
+  });
+
+  it('drops byRecipient when an older api still sends it', () => {
+    const parsed = giftStatsSchema.parse({
+      ...stats,
+      byRecipient: [
+        {
+          recipient: 'alice',
+          giftCount: 1,
+          sats: 10,
+          btc: '0.00000010',
+          usd: '0.01',
+          chf: '0.01',
+          eur: '0.01',
+          php: '0.50',
+        },
+      ],
+    });
+    expect(parsed).toEqual(stats);
+    expect(Object.hasOwn(parsed, 'byRecipient')).toBe(false);
   });
 
   it('accepts a spendOverTime day without giftCount', () => {
@@ -2206,7 +2358,6 @@ describe('giftStatsSchema', () => {
       firstPaidAt: null,
       lastPaidAt: null,
       spendOverTime: [],
-      byRecipient: [],
       byMonth: [],
     };
     expect(giftStatsSchema.parse(empty)).toEqual(empty);
@@ -2256,6 +2407,273 @@ describe('giftStatsSchema', () => {
         ...stats,
         spendOverTime: [{ ...day, usd: null }],
       }),
+    ).toThrow();
+  });
+});
+
+describe('walletStatsSchema', () => {
+  const stats = {
+    walletCount: 61,
+    fundedWalletCount: 32,
+    totalSats: 89096,
+    totalBtc: '0.00089096',
+    asOf: '2026-11-10T06:21:04.985Z',
+    balanceOverTime: [
+      {
+        day: '2026-11-09',
+        totalSats: 80000,
+        totalBtc: '0.00080000',
+        walletCount: 55,
+        fundedWalletCount: 30,
+      },
+    ],
+  };
+
+  it('accepts the wallet stats payload', () => {
+    expect(walletStatsSchema.parse(stats)).toEqual(stats);
+  });
+
+  it('accepts the empty payload', () => {
+    const empty = {
+      walletCount: 0,
+      fundedWalletCount: 0,
+      totalSats: 0,
+      totalBtc: '0.00000000',
+      asOf: null,
+      balanceOverTime: [],
+    };
+    expect(walletStatsSchema.parse(empty)).toEqual(empty);
+  });
+
+  it('rejects negative counts, a bad day, and a bad BTC string', () => {
+    expect(() => walletStatsSchema.parse({ ...stats, walletCount: -1 })).toThrow();
+    expect(() => walletStatsSchema.parse({ ...stats, fundedWalletCount: -1 })).toThrow();
+    expect(() => walletStatsSchema.parse({ ...stats, totalSats: -1 })).toThrow();
+    expect(() => walletStatsSchema.parse({ ...stats, totalBtc: '0.0008909' })).toThrow();
+    expect(() =>
+      walletStatsSchema.parse({
+        ...stats,
+        balanceOverTime: [{ ...stats.balanceOverTime[0], day: '2026-11-9' }],
+      }),
+    ).toThrow();
+  });
+
+  it('rejects a missing field', () => {
+    expect(() =>
+      walletStatsSchema.parse(
+        Object.fromEntries(Object.entries(stats).filter(([key]) => key !== 'balanceOverTime')),
+      ),
+    ).toThrow();
+  });
+});
+
+describe('walletUsageSchema', () => {
+  const zero = { count: 0, sats: 0 };
+  const usage = {
+    releasedAt: '2026-11-09T11:17:00.000Z',
+    asOf: '2026-11-12T08:00:00.000Z' as string | null,
+    totals: {
+      paymentCount: 1,
+      volumeSats: 10,
+      feeSats: 0,
+      medianSats: 10,
+      averageSats: 2.5,
+      activeWalletCount: 1,
+      sendingWalletCount: 1,
+      topFiveSenderShare: 0.5,
+      heartCount: 0,
+      paidShopChargeCount: 0,
+    },
+    days: [
+      {
+        day: '2026-11-09',
+        purposes: {
+          deposit: zero,
+          withdrawal: zero,
+          shop_purchase: zero,
+          forum_gift: { count: 1, sats: 10 },
+          transfer: zero,
+          fund_deposit: zero,
+          fund_payout: zero,
+          other: zero,
+        },
+        activeWalletCount: 1,
+        sendingWalletCount: 1,
+        receivingWalletCount: 1,
+      },
+    ],
+    flows: [
+      {
+        day: '2026-11-09',
+        from: 'outside' as const,
+        to: 'members' as const,
+        purpose: 'deposit' as const,
+        count: 1,
+        sats: 10,
+        feeSats: 0,
+      },
+    ],
+    amountBuckets: [
+      { key: '1' as const, minSats: 1, maxSats: 1, count: 1, sats: 1 },
+      { key: '100k+' as const, minSats: 100000, maxSats: null, count: 0, sats: 0 },
+    ],
+    hours: Array.from({ length: 24 }, (_, hourUtc) => ({ hourUtc, count: hourUtc === 0 ? 1 : 0 })),
+    forum: [{ day: '2026-10-12', gifts: 0, hearts: 0, sats: 0 }],
+    shopCharges: [{ day: '2026-10-26', created: 0, paid: 0 }],
+  };
+
+  it('accepts the payload and strips unknown fields', () => {
+    const firstFlow = usage.flows[0];
+    if (!firstFlow) {
+      throw new Error('fixture has no flow');
+    }
+    expect(walletUsageSchema.parse(usage)).toEqual(usage);
+    expect(walletUsageSchema.parse({ ...usage, extra: true, asOf: null })).toEqual({
+      ...usage,
+      asOf: null,
+    });
+    expect(
+      walletUsageSchema.parse({
+        ...usage,
+        flows: [{ ...firstFlow, note: 'no person' }],
+      }),
+    ).toEqual(usage);
+  });
+
+  it('accepts a fractional average and a null top bucket', () => {
+    const parsed = walletUsageSchema.parse(usage);
+    expect(parsed.totals.averageSats).toBe(2.5);
+    expect(parsed.amountBuckets[1]?.maxSats).toBeNull();
+    expect(
+      walletUsageSchema.parse({
+        ...usage,
+        totals: { ...usage.totals, topFiveSenderShare: 0 },
+      }),
+    ).toBeTruthy();
+    expect(
+      walletUsageSchema.parse({
+        ...usage,
+        totals: { ...usage.totals, topFiveSenderShare: 1 },
+      }),
+    ).toBeTruthy();
+  });
+
+  it('rejects a missing field, a bad day, a bad party, and a bad share', () => {
+    const firstDay = usage.days[0];
+    if (!firstDay) {
+      throw new Error('fixture has no day');
+    }
+    const firstFlow = usage.flows[0];
+    if (!firstFlow) {
+      throw new Error('fixture has no flow');
+    }
+    const firstBucket = usage.amountBuckets[0];
+    if (!firstBucket) {
+      throw new Error('fixture has no bucket');
+    }
+    expect(() =>
+      walletUsageSchema.parse(
+        Object.fromEntries(Object.entries(usage).filter(([key]) => key !== 'totals')),
+      ),
+    ).toThrow();
+    expect(() =>
+      walletUsageSchema.parse({
+        ...usage,
+        days: [{ ...firstDay, day: '2026-11-9' }],
+      }),
+    ).toThrow();
+    expect(() =>
+      walletUsageSchema.parse({
+        ...usage,
+        days: [
+          {
+            ...firstDay,
+            purposes: Object.fromEntries(
+              Object.entries(firstDay.purposes).filter(([key]) => key !== 'deposit'),
+            ),
+          },
+        ],
+      }),
+    ).toThrow();
+    expect(() =>
+      walletUsageSchema.parse({
+        ...usage,
+        flows: [{ ...firstFlow, from: 'person' }],
+      }),
+    ).toThrow();
+    expect(() =>
+      walletUsageSchema.parse({
+        ...usage,
+        totals: { ...usage.totals, topFiveSenderShare: -0.01 },
+      }),
+    ).toThrow();
+    expect(() =>
+      walletUsageSchema.parse({
+        ...usage,
+        totals: { ...usage.totals, topFiveSenderShare: 1.01 },
+      }),
+    ).toThrow();
+    expect(() =>
+      walletUsageSchema.parse({
+        ...usage,
+        totals: { ...usage.totals, medianSats: -1 },
+      }),
+    ).toThrow();
+    expect(() =>
+      walletUsageSchema.parse({
+        ...usage,
+        hours: usage.hours.slice(0, 23),
+      }),
+    ).toThrow();
+    expect(() =>
+      walletUsageSchema.parse({
+        ...usage,
+        amountBuckets: [{ ...firstBucket, maxSats: -1 }],
+      }),
+    ).toThrow();
+  });
+});
+
+describe('shopActivityShopsSchema', () => {
+  const shop = {
+    noteId: 'note_a',
+    name: 'Corner Café',
+    npub: null,
+    accountId: 'acc_till',
+    username: null,
+    activeDays: 0,
+    lastChargeDay: null,
+  };
+
+  it('accepts null npub, username, and last charge day', () => {
+    const body = { windowDays: 30, today: '2026-11-14', shops: [shop] };
+    expect(shopActivityShopsSchema.parse(body)).toEqual(body);
+  });
+
+  it('rejects a negative active day count and a malformed or impossible day', () => {
+    expect(() =>
+      shopActivityShopsSchema.parse({
+        windowDays: 30,
+        today: '2026-11-14',
+        shops: [{ ...shop, activeDays: -1 }],
+      }),
+    ).toThrow();
+    expect(() =>
+      shopActivityShopsSchema.parse({
+        windowDays: 30,
+        today: '2026-11-14',
+        shops: [{ ...shop, lastChargeDay: '14.11.2026' }],
+      }),
+    ).toThrow();
+    expect(() =>
+      shopActivityShopsSchema.parse({
+        windowDays: 30,
+        today: '2026-11-14',
+        shops: [{ ...shop, lastChargeDay: '2026-02-31' }],
+      }),
+    ).toThrow();
+    expect(() =>
+      shopActivityShopsSchema.parse({ windowDays: 30, today: '2026-13-01', shops: [] }),
     ).toThrow();
   });
 });
@@ -2413,6 +2831,114 @@ describe('accountActivitySchema', () => {
     expect(parsed.owedOverTime?.[0]?.usd).toBe('-0.06');
     expect(parsed.owedOverTime?.[0]?.chf).toBeNull();
   });
+
+  it('accepts loan days whose fiat fields are all null', () => {
+    const activity = {
+      donatedSats: 2100,
+      receivedSats: 0,
+      donatedOverTime: [
+        {
+          day: '2026-06-01',
+          giftCount: 1,
+          sats: 2100,
+          cumulativeSats: 2100,
+          btc: '0.00002100',
+          cumulativeBtc: '0.00002100',
+          usd: '2.10',
+          cumulativeUsd: '2.10',
+          chf: '1.70',
+          eur: '1.90',
+          php: '120.00',
+          cumulativeChf: '1.70',
+          cumulativeEur: '1.90',
+          cumulativePhp: '120.00',
+        },
+      ],
+      receivedOverTime: [],
+      owedSats: -40000,
+      creditSats: 0,
+      owedOverTime: [
+        {
+          day: '2026-06-02',
+          sats: 60000,
+          cumulativeSats: 60000,
+          btc: '0.00060000',
+          cumulativeBtc: '0.00060000',
+          usd: null,
+          cumulativeUsd: null,
+          chf: null,
+          eur: null,
+          php: null,
+          cumulativeChf: null,
+          cumulativeEur: null,
+          cumulativePhp: null,
+        },
+        {
+          day: '2026-06-05',
+          sats: -100000,
+          cumulativeSats: -40000,
+          btc: '-0.00100000',
+          cumulativeBtc: '-0.00040000',
+          usd: null,
+          cumulativeUsd: null,
+          chf: null,
+          eur: null,
+          php: null,
+          cumulativeChf: null,
+          cumulativeEur: null,
+          cumulativePhp: null,
+        },
+      ],
+      creditOverTime: [
+        {
+          day: '2026-06-02',
+          sats: 50000,
+          cumulativeSats: 50000,
+          btc: '0.00050000',
+          cumulativeBtc: '0.00050000',
+          usd: null,
+          cumulativeUsd: null,
+          chf: null,
+          eur: null,
+          php: null,
+          cumulativeChf: null,
+          cumulativeEur: null,
+          cumulativePhp: null,
+        },
+        {
+          day: '2026-06-05',
+          sats: -50000,
+          cumulativeSats: 0,
+          btc: '-0.00050000',
+          cumulativeBtc: '0.00000000',
+          usd: null,
+          cumulativeUsd: null,
+          chf: null,
+          eur: null,
+          php: null,
+          cumulativeChf: null,
+          cumulativeEur: null,
+          cumulativePhp: null,
+        },
+      ],
+      fx: {
+        quote: 'BTC-USD' as const,
+        dayBasis: 'utc' as const,
+        source: 'coinbase-exchange-daily-close' as const,
+        quotes: [
+          { code: 'USD' as const, pair: 'BTC-USD', source: 'coinbase-exchange-daily-close' },
+          { code: 'CHF' as const, pair: 'USD-CHF', source: 'ecb-daily' },
+          { code: 'EUR' as const, pair: 'USD-EUR', source: 'ecb-daily' },
+          { code: 'PHP' as const, pair: 'USD-PHP', source: 'ecb-daily' },
+        ],
+      },
+    };
+    const parsed = accountActivitySchema.parse(activity);
+    expect(parsed).toEqual(activity);
+    expect(parsed.owedOverTime?.[1]?.cumulativeSats).toBe(-40000);
+    expect(parsed.owedOverTime?.[1]?.usd).toBeNull();
+    expect(parsed.creditOverTime?.[1]?.cumulativeUsd).toBeNull();
+  });
 });
 
 describe('lnurlPayRequestSchema', () => {
@@ -2439,5 +2965,114 @@ describe('lnurlInvoiceSchema', () => {
   it('parses { pr } and rejects an empty pr', () => {
     expect(lnurlInvoiceSchema.parse({ pr: 'lnbc1' })).toEqual({ pr: 'lnbc1' });
     expect(() => lnurlInvoiceSchema.parse({ pr: '' })).toThrow();
+  });
+});
+
+describe('fondSummarySchema', () => {
+  const summary = {
+    username: 'tondo-fond',
+    receivedSats: 210_000,
+    paidOutSats: 21_000,
+    feesSats: 210,
+    balanceSats: 189_000,
+    balanceSyncedAt: '2026-11-11T10:00:00.000Z',
+    payoutsPaid: 3,
+    payoutsPaidUsd: '3.00',
+  };
+
+  it('parses a full summary', () => {
+    const full = {
+      ...summary,
+      onchainAddress: 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr',
+    };
+    expect(fondSummarySchema.parse(full)).toEqual(full);
+  });
+
+  it('reads a missing or null on-chain address as null', () => {
+    expect(fondSummarySchema.parse(summary).onchainAddress).toBeNull();
+    expect(fondSummarySchema.parse({ ...summary, onchainAddress: null }).onchainAddress).toBeNull();
+  });
+
+  it('rejects a non-string on-chain address', () => {
+    expect(() => fondSummarySchema.parse({ ...summary, onchainAddress: 1 })).toThrow();
+  });
+
+  it('accepts a null balance and null synced time', () => {
+    const bare = { ...summary, balanceSats: null, balanceSyncedAt: null };
+    expect(fondSummarySchema.parse(bare)).toEqual({ ...bare, onchainAddress: null });
+  });
+
+  it('rejects an empty username, negative sats, and a non-integer count', () => {
+    expect(() => fondSummarySchema.parse({ ...summary, username: '' })).toThrow();
+    expect(() => fondSummarySchema.parse({ ...summary, receivedSats: -1 })).toThrow();
+    expect(() => fondSummarySchema.parse({ ...summary, payoutsPaid: 1.5 })).toThrow();
+  });
+
+  it('rejects a non-string USD figure and an empty synced time', () => {
+    expect(() => fondSummarySchema.parse({ ...summary, payoutsPaidUsd: 3 })).toThrow();
+    expect(() => fondSummarySchema.parse({ ...summary, balanceSyncedAt: '' })).toThrow();
+  });
+});
+
+describe('fondPayoutListSchema', () => {
+  const row = { id: 'row-1', kind: 'daily', status: 'owed', utcDay: '2026-11-10' };
+
+  it('parses every kind and status', () => {
+    const payouts = [
+      row,
+      { ...row, id: 'r2', kind: 'moderator', status: 'issuing' },
+      { ...row, id: 'r3', kind: 'welcome', status: 'invoiced', paymentHash: 'aa'.repeat(32) },
+      { ...row, id: 'r4', status: 'settling', paymentHash: 'bb'.repeat(32) },
+    ];
+    expect(fondPayoutListSchema.parse({ payouts })).toEqual({ payouts });
+  });
+
+  it('accepts a null or absent payment hash and rejects another type', () => {
+    expect(fondPayoutListSchema.parse({ payouts: [{ ...row, paymentHash: null }] })).toEqual({
+      payouts: [{ ...row, paymentHash: null }],
+    });
+    expect(fondPayoutListSchema.parse({ payouts: [row] })).toEqual({ payouts: [row] });
+    expect(() => fondPayoutListSchema.parse({ payouts: [{ ...row, paymentHash: 7 }] })).toThrow();
+  });
+
+  it('rejects an unknown kind, status, or empty id', () => {
+    expect(() => fondPayoutListSchema.parse({ payouts: [{ ...row, kind: 'gift' }] })).toThrow();
+    expect(() => fondPayoutListSchema.parse({ payouts: [{ ...row, status: 'paid' }] })).toThrow();
+    expect(() => fondPayoutListSchema.parse({ payouts: [{ ...row, id: '' }] })).toThrow();
+  });
+});
+
+describe('fondPayoutInvoiceSchema', () => {
+  const invoice = {
+    id: 'row-1',
+    bolt11: 'lnbc1',
+    paymentHash: 'aa'.repeat(32),
+    sparkInvoice: 'spark1invoice',
+  };
+
+  it('parses one invoice with a Spark invoice or null', () => {
+    expect(fondPayoutInvoiceSchema.parse(invoice)).toEqual(invoice);
+    expect(fondPayoutInvoiceSchema.parse({ ...invoice, sparkInvoice: null })).toEqual({
+      ...invoice,
+      sparkInvoice: null,
+    });
+  });
+
+  it('rejects an empty invoice or hash and a missing Spark invoice field', () => {
+    expect(() => fondPayoutInvoiceSchema.parse({ ...invoice, bolt11: '' })).toThrow();
+    expect(() => fondPayoutInvoiceSchema.parse({ ...invoice, paymentHash: '' })).toThrow();
+    const withoutSparkInvoice = {
+      id: invoice.id,
+      bolt11: invoice.bolt11,
+      paymentHash: invoice.paymentHash,
+    };
+    expect(() => fondPayoutInvoiceSchema.parse(withoutSparkInvoice)).toThrow();
+  });
+});
+
+describe('fondDepositAddressSchema', () => {
+  it('parses the stored address and rejects an empty one', () => {
+    expect(fondDepositAddressSchema.parse({ address: 'bc1qx' })).toEqual({ address: 'bc1qx' });
+    expect(() => fondDepositAddressSchema.parse({ address: '' })).toThrow();
   });
 });

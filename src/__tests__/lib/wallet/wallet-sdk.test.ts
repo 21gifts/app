@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => {
   return {
     callOrder,
     getInfo: vi.fn(),
+    getUserSettings: vi.fn(),
+    updateUserSettings: vi.fn(),
     addEventListener: vi.fn(),
     registerLightningAddress: vi.fn(),
     listPayments: vi.fn(),
@@ -59,6 +61,12 @@ beforeEach(async () => {
     identityPubkey: IDENTITY,
     tokenBalances: new Map(),
   });
+  mocks.getUserSettings.mockReset().mockResolvedValue({
+    sparkPrivateModeEnabled: false,
+    sparkMasterIdentityPublicKey: undefined,
+    unrelated: 'not exposed',
+  });
+  mocks.updateUserSettings.mockReset().mockResolvedValue(undefined);
   mocks.addEventListener.mockReset().mockResolvedValue('listener-1');
   mocks.disconnect.mockReset().mockResolvedValue(undefined);
   mocks.registerLightningAddress.mockReset().mockResolvedValue({
@@ -69,6 +77,8 @@ beforeEach(async () => {
   mocks.checkLightningAddressAvailable.mockReset().mockResolvedValue(true);
   mocks.connect.mockReset().mockResolvedValue({
     getInfo: mocks.getInfo,
+    getUserSettings: mocks.getUserSettings,
+    updateUserSettings: mocks.updateUserSettings,
     addEventListener: mocks.addEventListener,
     registerLightningAddress: mocks.registerLightningAddress,
     listPayments: mocks.listPayments,
@@ -119,6 +129,37 @@ describe('loadWalletSdk', () => {
     await connection.getInfo({ ensureSynced: true });
     await connection.getInfo({ ensureSynced: false });
     expect(mocks.getInfo.mock.calls).toEqual([[{ ensureSynced: true }], [{}]]);
+  });
+
+  it('getUserSettings exposes only private mode and the viewer identity', async () => {
+    const sdk = await loadWalletSdk();
+    const connection = await sdk.connect(MNEMONIC, API_KEY, HOST);
+    await expect(connection.getUserSettings()).resolves.toEqual({
+      sparkPrivateModeEnabled: false,
+      sparkMasterIdentityPublicKey: null,
+    });
+    expect(mocks.getUserSettings).toHaveBeenCalledWith();
+    mocks.getUserSettings.mockResolvedValueOnce({
+      sparkPrivateModeEnabled: true,
+      sparkMasterIdentityPublicKey: IDENTITY,
+    });
+    await expect(connection.getUserSettings()).resolves.toEqual({
+      sparkPrivateModeEnabled: true,
+      sparkMasterIdentityPublicKey: IDENTITY,
+    });
+  });
+
+  it('updateUserSettings forwards safe private-mode and viewer changes', async () => {
+    const sdk = await loadWalletSdk();
+    const connection = await sdk.connect(MNEMONIC, API_KEY, HOST);
+    await connection.updateUserSettings({ sparkPrivateModeEnabled: true });
+    await connection.updateUserSettings({
+      sparkMasterIdentityPublicKey: { type: 'set', publicKey: IDENTITY },
+    });
+    expect(mocks.updateUserSettings.mock.calls).toEqual([
+      [{ sparkPrivateModeEnabled: true }],
+      [{ sparkMasterIdentityPublicKey: { type: 'set', publicKey: IDENTITY } }],
+    ]);
   });
 
   it('addEventListener forwards events and returns the SDK id', async () => {
@@ -806,6 +847,8 @@ describe('social recovery', () => {
     parse: vi.fn(),
     prepareSendPayment: vi.fn(),
     sendPayment: vi.fn(),
+    listUnclaimedDeposits: vi.fn(),
+    claimDeposit: vi.fn(),
   };
   /** The identity key and a compact signature of the SDK's offline signer. */
   const OLD_KEY = '0281363910b0dc0015a4a25e758da30f0e28388ea5252c0e3713936f2d4ef7d3d5';
@@ -926,6 +969,84 @@ describe('social recovery', () => {
     sdkRecovery.parse.mockResolvedValue({ type: 'sparkAddress', address: 'spark1x' });
     const conn = await connection();
     await expect(conn.receiveLightningInvoice('note')).rejects.toThrow('Not a Lightning invoice');
+  });
+
+  it('receiveBitcoinAddress asks for the existing Bitcoin deposit address and returns it', async () => {
+    const address = 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr';
+    sdkRecovery.receivePayment.mockResolvedValue({ paymentRequest: address, fee: 0n });
+    const conn = await connection();
+    await expect(conn.receiveBitcoinAddress()).resolves.toBe(address);
+    expect(sdkRecovery.receivePayment).toHaveBeenCalledWith({
+      paymentMethod: { type: 'bitcoinAddress' },
+    });
+  });
+
+  it('listUnclaimedDeposits maps open, claimed, submitted, and refunded deposits', async () => {
+    sdkRecovery.listUnclaimedDeposits.mockResolvedValue({
+      deposits: [
+        { txid: 't1', vout: 0, amountSats: 50_000, isMature: false },
+        {
+          txid: 't2',
+          vout: 1,
+          amountSats: 60_000,
+          isMature: true,
+          maxClaimFee: { type: 'fixed', amount: 2_000 },
+          claimError: { type: 'generic', message: 'x' },
+        },
+        {
+          txid: 't3',
+          vout: 2,
+          amountSats: 70_000,
+          isMature: false,
+          instantClaimStatus: { type: 'submitted', claimId: 'c' },
+          maxClaimFee: { type: 'rate', satPerVbyte: 3 },
+        },
+        {
+          txid: 't4',
+          vout: 3,
+          amountSats: 80_000,
+          isMature: true,
+          instantClaimStatus: { type: 'claimed' },
+        },
+        { txid: 't5', vout: 4, amountSats: 90_000, isMature: true, refundTxId: 'r' },
+        {
+          txid: 't6',
+          vout: 5,
+          amountSats: 10_000,
+          isMature: false,
+          instantClaimStatus: { type: 'declined' },
+        },
+      ],
+    });
+    const conn = await connection();
+    await expect(conn.listUnclaimedDeposits()).resolves.toEqual([
+      { txid: 't1', vout: 0, amountSats: 50_000, done: false, maxClaimFeeSats: null },
+      { txid: 't2', vout: 1, amountSats: 60_000, done: false, maxClaimFeeSats: 2_000 },
+      { txid: 't3', vout: 2, amountSats: 70_000, done: true, maxClaimFeeSats: null },
+      { txid: 't4', vout: 3, amountSats: 80_000, done: true, maxClaimFeeSats: null },
+      { txid: 't5', vout: 4, amountSats: 90_000, done: true, maxClaimFeeSats: null },
+      { txid: 't6', vout: 5, amountSats: 10_000, done: false, maxClaimFeeSats: null },
+    ]);
+    expect(sdkRecovery.listUnclaimedDeposits).toHaveBeenCalledWith({});
+  });
+
+  it('claimDeposit claims one deposit under a fixed fee ceiling', async () => {
+    sdkRecovery.claimDeposit.mockResolvedValue({ outcome: { type: 'submitted' } });
+    const conn = await connection();
+    await expect(conn.claimDeposit({ txid: 't1', vout: 2 }, 1_500)).resolves.toBeUndefined();
+    expect(sdkRecovery.claimDeposit).toHaveBeenCalledWith({
+      txid: 't1',
+      vout: 2,
+      maxFee: { type: 'fixed', amount: 1_500 },
+    });
+  });
+
+  it('claimDeposit passes the SDK error on', async () => {
+    sdkRecovery.claimDeposit.mockRejectedValue(new Error('maxDepositClaimFeeExceeded'));
+    const conn = await connection();
+    await expect(conn.claimDeposit({ txid: 't1', vout: 2 }, 1_500)).rejects.toThrow(
+      'maxDepositClaimFeeExceeded',
+    );
   });
 
   it('sendToSparkAddress sends exactly the amount with the idempotency key', async () => {

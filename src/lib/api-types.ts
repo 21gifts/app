@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ROLE_ORDER } from '@/lib/roles';
+import { isUtcDay } from '@/lib/utc-day';
 
 /** Notification stages stored on the signed-in account. */
 export const NOTIFICATION_LEVELS = ['all', 'active', 'mentions', 'none'] as const;
@@ -25,6 +26,37 @@ export const ownerFundingSchema = z.object({
   reviewedByName: z.string().nullable(),
   /** True when the owner should see the stopped-daily-payout notice. Optional so older payloads still parse. */
   dailyPayoutStoppedNotice: z.boolean().optional(),
+  /**
+   * For a member in the grant program today: true while the owner's
+   * qualifying shop payments today and yesterday UTC are below
+   * `shopPaymentRequiredSats` (also true, failing closed, without a stored
+   * price or on a roster skip), false once they reach it. False outside the
+   * program, `null` when a read failed.
+   */
+  shopPaymentDue: z.boolean().nullable().optional(),
+  /**
+   * Whole sats of the member's qualifying shop payments on the payout UTC day
+   * and the day before, together. `null` when the member is not in the grant
+   * program today or the read failed. Optional so older payloads still parse;
+   * missing means `null`.
+   */
+  shopPaymentSats: z.number().int().nonnegative().nullable().optional(),
+  /**
+   * Whole sats those shop payments must reach: half the daily grant, rounded
+   * up, at least 1. `null` when the member is not in the grant program, the
+   * server has no usable stored BTC price, the daily roster decides a skip,
+   * or a read failed. Optional so older
+   * payloads still parse; missing means `null`.
+   */
+  shopPaymentRequiredSats: z.number().int().nonnegative().nullable().optional(),
+  /** Today's one payout state and, when present, its single reason. */
+  payoutToday: z
+    .object({
+      state: z.enum(['paid', 'due', 'blocked']),
+      reason: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 
 /**
@@ -105,6 +137,11 @@ export const accountSchema = z.object({
    */
   sparkPubkey: z.string().nullable().optional(),
   /**
+   * Public identity key that 21.gifts' read-only Spark viewer uses. The wallet
+   * validates its exact 66-character lower-case hex shape before using it.
+   */
+  walletViewerPublicKey: z.string().nullable().optional(),
+  /**
    * True once the in-app wallet registered the account's address. The wallet
    * and the username are then fixed. Optional so older api bodies still
    * parse; the setup step only opens when this is strictly `false`.
@@ -156,6 +193,11 @@ export const accountSchema = z.object({
    * bodies still parse. Missing means bitcoin in the UI.
    */
   amountUnit: z.enum(['btc', 'fiat']).optional(),
+  /**
+   * Whole sats one heart click sends. Optional so older api bodies still
+   * parse; missing means 1 in the UI.
+   */
+  heartSats: z.number().int().min(1).max(10_000_000).optional(),
   /** Stored UI language. Missing means an older api; `null` means unset. */
   locale: z.enum(['en', 'de', 'es', 'fil']).nullable().optional(),
   /** Stored preferred currency. Missing means an older api; `null` means unset. */
@@ -166,16 +208,29 @@ export const accountSchema = z.object({
    * Missing or `undefined` is the same as `null` (no funding object).
    */
   funding: ownerFundingSchema.nullable().optional(),
-  /** Optional staff label; only `software_developer` is accepted. */
-  staffTag: z.literal('software_developer').optional(),
+  /**
+   * Compatibility location for today's payout on basis accounts. Funding's
+   * `payoutToday` is the only source whenever `funding` is an object, including
+   * when `payoutToday` is null; this field is read only when `funding` is null
+   * or absent.
+   */
+  grantPayoutToday: z
+    .object({
+      state: z.enum(['paid', 'due', 'blocked']),
+      reason: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 
 /**
  * An authenticated 21.gifts account.
  *
- * `role` is the live membership tier (`basis`, `verified`, `moderator`, or
- * `founder`); `linkingKey` is a leftover wallet public key from the retired
- * LNURL-auth login, or `null` for passkey-created accounts.
+ * `role` is the live membership tier (`basis`, `verified`, `director`,
+ * `moderator`, `fond`, `software_developer`, `initiator`, or `founder`);
+ * `linkingKey` is a
+ * leftover wallet public key from the retired LNURL-auth login, or `null` for
+ * passkey-created accounts.
  * `name` is the non-empty display name, or `null` until the giver sets one.
  * `location` is an optional free-text place (never `""`; empty clears to `null`).
  * `lightningAddress` and `lightningAddressVerified` are accepted from the api
@@ -231,12 +286,13 @@ export const accountSchema = z.object({
  * heart. Omitted on older api builds; treat as true.
  * `amountUnit` is `btc` or `fiat` for amount fields. Omitted on older api
  * builds; treat as `btc`.
+ * `heartSats` is the whole-sat amount one heart sends. Omitted on older api
+ * builds; treat as 1.
  * `locale` is the stored UI language and `fiat` is the stored preferred
  * currency. For either field, omitted means an older api response that must
  * not be synchronized, while `null` means the account preference is unset.
  * `funding` is the owner grant object, `null` for `basis`, and omitted on
  * older api builds (treat missing like `null`).
- * `staffTag` is an optional staff label; only `software_developer` is accepted.
  */
 export type Account = z.infer<typeof accountSchema>;
 
@@ -248,6 +304,18 @@ export type Account = z.infer<typeof accountSchema>;
  */
 export function accountNotificationLevel(account: Account): NotificationLevel {
   return account.notificationLevel ?? 'all';
+}
+
+/**
+ * Whole sats one heart click sends for this account.
+ *
+ * A missing field on an older api body means 1, not 0.
+ *
+ * @param account - Parsed account, or `null` before it loaded.
+ * @returns `account.heartSats`, or 1 when the field is missing.
+ */
+export function accountHeartSats(account: Pick<Account, 'heartSats'> | null): number {
+  return account?.heartSats ?? 1;
 }
 
 /**
@@ -286,8 +354,6 @@ export const viewProfileSchema = z.object({
   profileMessage: z.record(z.unknown()).nullable().optional(),
   fundingReviewedAt: z.number().nullable().optional(),
   fundingReviewedByName: z.string().nullable().optional(),
-  /** Optional staff label; only `software_developer` is accepted. */
-  staffTag: z.literal('software_developer').optional(),
 });
 
 /**
@@ -346,20 +412,6 @@ export const spendDaySchema = z.object({
 });
 
 /**
- * Per-recipient totals from `GET /gifts/stats`.
- */
-export const recipientSpendSchema = z.object({
-  recipient: z.string(),
-  giftCount: z.number().int().nonnegative(),
-  sats: z.number().int().nonnegative(),
-  btc: btcAmountStringSchema,
-  usd: usdAmountStringSchema,
-  chf: fiatAmountSchema,
-  eur: fiatAmountSchema,
-  php: fiatAmountSchema,
-});
-
-/**
  * Per-month totals from `GET /gifts/stats`.
  */
 export const monthSpendSchema = z.object({
@@ -388,7 +440,6 @@ export const giftStatsSchema = z.object({
   firstPaidAt: z.string().nullable(),
   lastPaidAt: z.string().nullable(),
   spendOverTime: z.array(spendDaySchema),
-  byRecipient: z.array(recipientSpendSchema),
   byMonth: z.array(monthSpendSchema),
   fx: giftStatsFxSchema,
 });
@@ -469,6 +520,44 @@ export const shopActivitySchema = z.object({
 export type ShopActivityDay = z.infer<typeof shopActivityDaySchema>;
 
 /**
+ * Runtime schema for one shop row from `GET /shops/activity/shops`.
+ *
+ * `npub` and `username` may be null. `activeDays` counts UTC days in the
+ * window with at least one POS charge by the assigned till account.
+ * `lastChargeDay` is that account's latest POS charge day, null when never.
+ */
+export const shopActivityShopSchema = z.object({
+  noteId: z.string().min(1),
+  name: z.string(),
+  npub: z.string().min(1).nullable(),
+  accountId: z.string().min(1),
+  username: z.string().min(1).nullable(),
+  activeDays: z.number().int().nonnegative(),
+  lastChargeDay: z.string().refine(isUtcDay).nullable(),
+});
+
+/**
+ * Runtime schema for the payload of `GET /shops/activity/shops` (staff).
+ *
+ * `shops` keeps the api order: never used first, then oldest last charge first.
+ */
+export const shopActivityShopsSchema = z.object({
+  windowDays: z.number().int().positive(),
+  today: z.string().refine(isUtcDay),
+  shops: z.array(shopActivityShopSchema),
+});
+
+/**
+ * One shop row of the staff per-shop activity table.
+ */
+export type ShopActivityShop = z.infer<typeof shopActivityShopSchema>;
+
+/**
+ * Staff per-shop activity table from the api.
+ */
+export type ShopActivityShops = z.infer<typeof shopActivityShopsSchema>;
+
+/**
  * Runtime schema for the payload of `GET /funding/goal`.
  *
  * Exactly 7 unique contiguous UTC days, oldest first, plus how many shops
@@ -544,6 +633,212 @@ export const postStatsSchema = z.object({
 export type PostStats = z.infer<typeof postStatsSchema>;
 
 /**
+ * One UTC day in the wallet balance series from `GET /wallets/stats`.
+ * Each wallet's last reported balance is carried forward.
+ */
+export const walletStatsDaySchema = z.object({
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  totalSats: z.number().int().nonnegative(),
+  totalBtc: btcAmountStringSchema,
+  walletCount: z.number().int().nonnegative(),
+  fundedWalletCount: z.number().int().nonnegative(),
+});
+
+/**
+ * Runtime schema for the payload of `GET /wallets/stats`.
+ * `walletCount` counts wallets that ever reported a balance; `fundedWalletCount`
+ * is the subset with a current balance above zero.
+ */
+export const walletStatsSchema = z.object({
+  walletCount: z.number().int().nonnegative(),
+  fundedWalletCount: z.number().int().nonnegative(),
+  totalSats: z.number().int().nonnegative(),
+  totalBtc: btcAmountStringSchema,
+  asOf: z.string().nullable(),
+  balanceOverTime: z.array(walletStatsDaySchema),
+});
+
+/** Self-reported 21.gifts wallet totals, by UTC day. */
+export type WalletStats = z.infer<typeof walletStatsSchema>;
+
+/** Parties on a wallet-usage flow. No person, account, or payment id is included. */
+export const WALLET_PARTIES = ['outside', 'members', 'fund', 'platform'] as const;
+
+/** One side of a wallet-usage flow. */
+export type WalletParty = (typeof WALLET_PARTIES)[number];
+
+/** Why a wallet payment was made. */
+export const WALLET_PURPOSES = [
+  'deposit',
+  'withdrawal',
+  'shop_purchase',
+  'forum_gift',
+  'transfer',
+  'fund_deposit',
+  'fund_payout',
+  'other',
+] as const;
+
+/** One purpose on `GET /wallets/usage`. */
+export type WalletPurpose = (typeof WALLET_PURPOSES)[number];
+
+/** Amount-bucket keys, smallest first. */
+export const WALLET_AMOUNT_BUCKETS = [
+  '1',
+  '2-10',
+  '11-100',
+  '101-1k',
+  '1k-10k',
+  '10k-100k',
+  '100k+',
+] as const;
+
+/** One amount-bucket key. */
+export type WalletAmountBucket = (typeof WALLET_AMOUNT_BUCKETS)[number];
+
+/** UTC `YYYY-MM-DD` day key on the usage payload. */
+const walletUsageDayKeySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+/**
+ * Count and volume for one purpose on one UTC day.
+ * Unknown extra fields are accepted and stripped.
+ */
+export const walletUsagePurposeCellSchema = z.object({
+  count: z.number().int().nonnegative(),
+  sats: z.number().int().nonnegative(),
+});
+
+/** Payments of one purpose on one day. */
+export type WalletUsagePurposeCell = z.infer<typeof walletUsagePurposeCellSchema>;
+
+/**
+ * One UTC day of `GET /wallets/usage`.
+ * Every purpose key is required. Unknown extra fields are accepted and stripped.
+ */
+export const walletUsageDaySchema = z.object({
+  day: walletUsageDayKeySchema,
+  purposes: z.object({
+    deposit: walletUsagePurposeCellSchema,
+    withdrawal: walletUsagePurposeCellSchema,
+    shop_purchase: walletUsagePurposeCellSchema,
+    forum_gift: walletUsagePurposeCellSchema,
+    transfer: walletUsagePurposeCellSchema,
+    fund_deposit: walletUsagePurposeCellSchema,
+    fund_payout: walletUsagePurposeCellSchema,
+    other: walletUsagePurposeCellSchema,
+  }),
+  activeWalletCount: z.number().int().nonnegative(),
+  sendingWalletCount: z.number().int().nonnegative(),
+  receivingWalletCount: z.number().int().nonnegative(),
+});
+
+/** One UTC day of wallet use. */
+export type WalletUsageDay = z.infer<typeof walletUsageDaySchema>;
+
+/**
+ * Payments from one party to another on one UTC day, for one purpose.
+ * Unknown extra fields are accepted and stripped.
+ */
+export const walletUsageFlowSchema = z.object({
+  day: walletUsageDayKeySchema,
+  from: z.enum(WALLET_PARTIES),
+  to: z.enum(WALLET_PARTIES),
+  purpose: z.enum(WALLET_PURPOSES),
+  count: z.number().int().nonnegative(),
+  sats: z.number().int().nonnegative(),
+  feeSats: z.number().int().nonnegative(),
+});
+
+/** One aggregated flow row. */
+export type WalletUsageFlow = z.infer<typeof walletUsageFlowSchema>;
+
+/**
+ * How many payments fell in one size bucket.
+ * `maxSats` is null on the open top bucket.
+ */
+export const walletUsageBucketSchema = z.object({
+  key: z.enum(WALLET_AMOUNT_BUCKETS),
+  minSats: z.number().int().nonnegative(),
+  maxSats: z.number().int().nonnegative().nullable(),
+  count: z.number().int().nonnegative(),
+  sats: z.number().int().nonnegative(),
+});
+
+/** One payment-size bucket. */
+export type WalletUsageBucket = z.infer<typeof walletUsageBucketSchema>;
+
+/** Payment count in one UTC hour. The payload carries 24 of these. */
+export const walletUsageHourSchema = z.object({
+  hourUtc: z.number().int().min(0).max(23),
+  count: z.number().int().nonnegative(),
+});
+
+/** One hour of the time-of-day chart. */
+export type WalletUsageHour = z.infer<typeof walletUsageHourSchema>;
+
+/** Forum gifts and hearts on one UTC day, including the 28 days before release. */
+export const walletUsageForumDaySchema = z.object({
+  day: walletUsageDayKeySchema,
+  gifts: z.number().int().nonnegative(),
+  hearts: z.number().int().nonnegative(),
+  sats: z.number().int().nonnegative(),
+});
+
+/** One forum day. */
+export type WalletUsageForumDay = z.infer<typeof walletUsageForumDaySchema>;
+
+/** Shop till charges created and paid on one UTC day. */
+export const walletUsageShopDaySchema = z.object({
+  day: walletUsageDayKeySchema,
+  created: z.number().int().nonnegative(),
+  paid: z.number().int().nonnegative(),
+});
+
+/** One shop-till day. */
+export type WalletUsageShopDay = z.infer<typeof walletUsageShopDaySchema>;
+
+/**
+ * Headline totals since the wallet release.
+ * `topFiveSenderShare` is a fraction from 0 to 1.
+ */
+export const walletUsageTotalsSchema = z.object({
+  paymentCount: z.number().int().nonnegative(),
+  volumeSats: z.number().int().nonnegative(),
+  feeSats: z.number().int().nonnegative(),
+  medianSats: z.number().nonnegative(),
+  averageSats: z.number().nonnegative(),
+  activeWalletCount: z.number().int().nonnegative(),
+  sendingWalletCount: z.number().int().nonnegative(),
+  topFiveSenderShare: z.number().min(0).max(1),
+  heartCount: z.number().int().nonnegative(),
+  paidShopChargeCount: z.number().int().nonnegative(),
+});
+
+/** Headline totals. */
+export type WalletUsageTotals = z.infer<typeof walletUsageTotalsSchema>;
+
+/**
+ * Runtime schema for `GET /wallets/usage`.
+ *
+ * Unknown extra fields are accepted and stripped. A missing required field
+ * fails parsing, and the loader then shows its error line.
+ */
+export const walletUsageSchema = z.object({
+  releasedAt: z.string(),
+  asOf: z.string().nullable(),
+  totals: walletUsageTotalsSchema,
+  days: z.array(walletUsageDaySchema),
+  flows: z.array(walletUsageFlowSchema),
+  amountBuckets: z.array(walletUsageBucketSchema),
+  hours: z.array(walletUsageHourSchema).length(24),
+  forum: z.array(walletUsageForumDaySchema),
+  shopCharges: z.array(walletUsageShopDaySchema),
+});
+
+/** How the in-app wallet has been used since its release. Aggregates only. */
+export type WalletUsage = z.infer<typeof walletUsageSchema>;
+
+/**
  * FX on account activity. `quotes` is optional so payloads from an api that
  * has not yet shipped gift-stats fiat currencies still parse.
  */
@@ -577,6 +872,8 @@ export const activitySpendDaySchema = spendDaySchema
  * Unlike {@link activitySpendDaySchema} / {@link spendDaySchema}, sats and
  * amount strings may be negative (open debt or credit can fall below zero).
  * Own signed regexes — does not relax the unsigned gift-day schemas.
+ * Every fiat field (USD included) is nullable: a loan movement stores no fiat
+ * figure, so the api sends `null` for all of them on loan days.
  */
 export const loanSpendDaySchema = z.object({
   day: z.string(),
@@ -586,8 +883,14 @@ export const loanSpendDaySchema = z.object({
   cumulativeSats: z.number().int(),
   btc: z.string().regex(/^-?\d+\.\d{8}$/),
   cumulativeBtc: z.string().regex(/^-?\d+\.\d{8}$/),
-  usd: z.string().regex(/^-?\d+\.\d{2}$/),
-  cumulativeUsd: z.string().regex(/^-?\d+\.\d{2}$/),
+  usd: z
+    .string()
+    .regex(/^-?\d+\.\d{2}$/)
+    .nullable(),
+  cumulativeUsd: z
+    .string()
+    .regex(/^-?\d+\.\d{2}$/)
+    .nullable(),
   chf: z
     .string()
     .regex(/^-?\d+\.\d{2}$/)
@@ -753,12 +1056,15 @@ export const previousWalletsSchema = z.object({
 
 /**
  * Runtime schema for one box a holder keeps another member's share in: the
- * box id, the encrypted share (base64url, opaque to the api), and when it was
+ * box id, the encrypted share (base64url, opaque to the api), the account the
+ * holder's app reported as the share's owner (`null` while the box has no
+ * label; absent from an api that does not store labels yet), and when it was
  * last written (ISO 8601).
  */
 export const heldShareBoxSchema = z.object({
   id: z.string(),
   ciphertext: z.string(),
+  ownerAccountId: z.string().nullable().optional(),
   updatedAt: z.string(),
 });
 
@@ -857,6 +1163,49 @@ export const forumPlacesResponseSchema = z.object({
 export type ForumPlaceRow = z.infer<typeof forumPlaceRowSchema>;
 
 /**
+ * Runtime schema for one shop of the public `GET /forum/messages/shops/public`
+ * (api `GET /messages/shops/public`, no session). `photoUrl` is present only
+ * when the shop note has a photo.
+ */
+export const publicShopSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  description: z.string(),
+  lat: z.number().gte(-90).lte(90),
+  lng: z.number().gte(-180).lte(180),
+  street: z.string(),
+  houseNumber: z.string(),
+  postalCode: z.string(),
+  city: z.string(),
+  country: z.string(),
+  countryCode: z
+    .string()
+    .regex(/^[A-Z]{2}$/)
+    .nullable(),
+  shopNpub: z.string().regex(SHOP_NPUB_RE),
+  /** A null or empty photo URL means no photo; the shop itself is kept. */
+  photoUrl: z
+    .string()
+    .nullish()
+    .transform((value) =>
+      value === null || value === undefined || value === '' ? undefined : value,
+    ),
+});
+
+/**
+ * One listed 21.gifts shop from the public shop list.
+ */
+export type PublicShop = z.infer<typeof publicShopSchema>;
+
+/**
+ * Runtime schema for the body of `GET /forum/messages/shops/public`. Rows are
+ * checked one by one with {@link publicShopSchema}.
+ */
+export const publicShopsResponseSchema = z.object({
+  shops: z.array(z.unknown()),
+});
+
+/**
  * Runtime schema for one public forum message from `GET`/`POST /messages`.
  *
  * `sats` is the validated payment total for the note (always present, including 0).
@@ -880,7 +1229,9 @@ export type ForumPlaceRow = z.infer<typeof forumPlaceRowSchema>;
  * the typed amount string). Optional so an older payload still parses.
  * Absent `goalCurrency` with `goalSats` is a legacy Ask.
  * `goalRepayable` is `true` on a credit Ask; omitted on a donation and on
- * older payloads. `false` is not accepted.
+ * older payloads. `false` is not accepted. `goalClosedAt` is the ISO time a
+ * credit stopped collecting; it is omitted while the credit is open and on
+ * older payloads.
  * `goalAmountUsd` / `goalAmountChf` / `goalAmountEur` / `goalAmountPhp` are
  * frozen two-decimal snapshots of that goal, optional, each a string or null.
  * `amountUsd` / `amountChf` / `amountEur` / `amountPhp` are the fiat stored for
@@ -896,7 +1247,6 @@ export type ForumPlaceRow = z.infer<typeof forumPlaceRowSchema>;
  * `shopAccount` is optional on a shop note (`id`, `username`, `name`); omitted when cleared.
  * `shopNpub` is the listed shop identity, null for every other note, and
  * optional only so a rolling api deployment still parses.
- * `staffTag` is an optional staff label; only `software_developer` is accepted.
  */
 export const forumMessageSchema = z
   .object({
@@ -920,6 +1270,7 @@ export const forumMessageSchema = z
     goalCurrency: z.enum(FORUM_GOAL_CURRENCIES).optional(),
     goalAmount: z.string().regex(FORUM_GOAL_AMOUNT_RE).optional(),
     goalRepayable: z.literal(true).optional(),
+    goalClosedAt: z.string().datetime({ offset: true }).optional(),
     goalTermDays: z.number().int().min(1).max(3650).optional(),
     goalAmountUsd: fiatAmountSchema.optional(),
     goalAmountChf: fiatAmountSchema.optional(),
@@ -974,8 +1325,6 @@ export const forumMessageSchema = z
         }),
       )
       .optional(),
-    /** Optional staff label; only `software_developer` is accepted. */
-    staffTag: z.literal('software_developer').optional(),
   })
   .refine(
     (message) => message.text !== '' || message.hasPhoto || message.hasVideo || message.sats > 0,
@@ -1017,6 +1366,32 @@ function keepForumMessageRows(rows: readonly unknown[]): z.infer<typeof forumMes
  * dropped instead of failing the whole list.
  */
 export const forumMessageRowsSchema = z.array(z.unknown()).transform(keepForumMessageRows);
+
+/**
+ * Runtime schema for one paid heart returned with `GET /messages/:id/replies`.
+ *
+ * `name` may be empty for a live unnamed member. A deleted account has no
+ * `role` or `username`. `sats` is the exact amount that heart paid.
+ */
+export const heartSenderSchema = z.object({
+  accountId: z.string().min(1),
+  name: z.string(),
+  username: z.string().min(1).optional(),
+  role: z.enum(ROLE_ORDER).optional(),
+  sats: z.number().int().positive().max(10_000_000),
+  createdAt: z.string().datetime({ offset: true }),
+  /** Fiat frozen when the heart was paid. Missing means null. */
+  amountUsd: fiatAmountSchema.optional().default(null),
+  /** Fiat frozen when the heart was paid. Missing means null. */
+  amountChf: fiatAmountSchema.optional().default(null),
+  /** Fiat frozen when the heart was paid. Missing means null. */
+  amountEur: fiatAmountSchema.optional().default(null),
+  /** Fiat frozen when the heart was paid. Missing means null. */
+  amountPhp: fiatAmountSchema.optional().default(null),
+});
+
+/** One paid heart on a forum note, newest first. */
+export type HeartSender = z.infer<typeof heartSenderSchema>;
 
 /**
  * Runtime schema for `GET /messages` and member posts/replies payloads.
@@ -1083,11 +1458,22 @@ export type HiddenMessage = z.infer<typeof hiddenMessageSchema>;
 /**
  * Runtime schema for `GET /messages/:id/replies` (oldest-first).
  *
- * Rows are parsed with {@link forumMessageRowsSchema}.
+ * Rows are parsed with {@link forumMessageRowsSchema}. `hearts` lists every
+ * paid heart on the parent note, newest first; a missing field on an older api
+ * means `[]`.
  */
 export const forumRepliesSchema = z.object({
   messages: forumMessageRowsSchema,
+  hearts: z.array(heartSenderSchema).optional().default([]),
 });
+
+/**
+ * Reply rows plus the parent note's paid hearts.
+ *
+ * Kept as an array so existing reply iteration and filtering keep working.
+ * `hearts` is optional because older callers and fixtures predate the field.
+ */
+export type ForumReplies = ForumMessage[] & { hearts?: HeartSender[] };
 
 /**
  * One public forum message from the api.
@@ -1190,8 +1576,10 @@ export const messageInvoiceSchema = z.object({
   pr: z.string().min(1),
   amountSats: z.number().int().positive(),
   /**
-   * Request the member's in-app wallet pays instead of `pr`, or `null` when the
-   * api issued none. Optional so bodies from an api without it still parse.
+   * Request the member's in-app wallet pays instead of `pr` (`pr` when the wallet
+   * refuses it, except for a heart, which is paid by the Spark invoice only), or
+   * `null` when the api issued none. Optional so bodies from an api without it
+   * still parse.
    */
   sparkInvoice: z.string().min(1).nullable().optional(),
 });
@@ -1392,8 +1780,8 @@ export const conversationInvoiceSchema = z.object({
   amountSats: z.number().int().positive(),
   messageId: z.string().min(1),
   /**
-   * Request the member's in-app wallet pays instead of `pr`, or `null` when the
-   * api issued none. Optional so bodies from an api without it still parse.
+   * Request the member's in-app wallet pays instead of `pr` (`pr` when the wallet
+   * refuses it), or `null` when the api issued none. Optional so bodies from an api without it still parse.
    */
   sparkInvoice: z.string().min(1).nullable().optional(),
 });
@@ -1407,7 +1795,7 @@ export type ConversationInvoice = z.infer<typeof conversationInvoiceSchema>;
  * Runtime schema for one notification from `GET /notifications`.
  *
  * `type` is `forum_post` (new living-room post), `forum_reply`, `zap`
- * (payment), `heart` (a 1-sat heart), `moderator_appointed` (the session was
+ * (payment), `heart` (a paid heart), `moderator_appointed` (the session was
  * appointed moderator), or `moderator_proposal` (a staff member proposed a
  * moderator). Unknown `type` values fail parse. `text` may be empty when a
  * post or reply is photo-only, when a zap has no amount string, when a heart
@@ -1415,6 +1803,11 @@ export type ConversationInvoice = z.infer<typeof conversationInvoiceSchema>;
  * body. `parentId` / `replyId` are a forum note id except on
  * `moderator_appointed` and `moderator_proposal`, where they are the subject
  * account id. `readAt` is `null` until the session marks the row read.
+ * `personal` is true when the row concerns the member personally (a mention of
+ * the member, a heart, a moderator appointment or proposal, or a reply to or
+ * payment on the member's own note) and false for other members' posts,
+ * replies, and payments. An api that does not send the field yet parses as
+ * `false`.
  */
 export const notificationSchema = z.object({
   id: z.string().min(1),
@@ -1433,6 +1826,7 @@ export const notificationSchema = z.object({
   text: z.string(),
   createdAt: z.string().datetime({ offset: true }),
   readAt: z.string().datetime({ offset: true }).nullable(),
+  personal: z.boolean().default(false),
 });
 
 /**
@@ -1521,7 +1915,6 @@ export type AccountTrust = z.infer<typeof accountTrustSchema>;
  * is the shop-note total and optional `creditCount` is the credit-note total.
  * Activity feeds are capped at 200.
  * `trust` defaults to all-null when an older api omits the field.
- * `staffTag` is an optional staff label; only `software_developer` is accepted.
  */
 export const memberProfileSchema = z.object({
   id: z.string(),
@@ -1561,8 +1954,6 @@ export const memberProfileSchema = z.object({
    * payload still parses; `null` when unnamed.
    */
   fundingReviewedByName: z.string().nullable().optional(),
-  /** Optional staff label; only `software_developer` is accepted. */
-  staffTag: z.literal('software_developer').optional(),
 });
 
 /**
@@ -1576,7 +1967,15 @@ export type MemberProfile = z.infer<typeof memberProfileSchema>;
 export const trustChainNodeSchema = z.object({
   id: z.string(),
   name: z.string().nullable(),
-  role: z.enum(['verified', 'moderator', 'initiator', 'founder']),
+  role: z.enum([
+    'verified',
+    'director',
+    'moderator',
+    'fond',
+    'software_developer',
+    'initiator',
+    'founder',
+  ]),
 });
 
 /**
@@ -1661,6 +2060,15 @@ export type ModeratorProposal = z.infer<typeof moderatorProposalSchema>;
  * Runtime schema for `POST /funding/apply` success `{ funding }`.
  */
 export const fundingApplyResponseSchema = z.object({
+  funding: ownerFundingSchema,
+});
+
+/**
+ * Runtime schema for `POST /funding/withdraw` success `{ funding }`. After a
+ * withdrawal the owner status is `none`; the enum stays the one of
+ * {@link ownerFundingSchema}.
+ */
+export const fundingWithdrawResponseSchema = z.object({
   funding: ownerFundingSchema,
 });
 
@@ -1800,3 +2208,84 @@ export const dailyRosterSchema = z.object({
  * moderator payments switch, and moderator stipend list.
  */
 export type DailyRoster = z.infer<typeof dailyRosterSchema>;
+
+/**
+ * Runtime schema for one open row of `GET /fond/payouts`.
+ *
+ * The api owns every amount, so a row carries no amount: the app asks for the
+ * row's invoice and pays what it says. `paymentHash` is present for
+ * `invoiced` and `settling` rows and null for `owed` and `issuing`; it is
+ * optional so an api without the field still parses.
+ */
+export const fondPayoutSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(['daily', 'moderator', 'welcome']),
+  status: z.enum(['owed', 'issuing', 'invoiced', 'settling']),
+  utcDay: z.string(),
+  paymentHash: z.string().nullable().optional(),
+});
+
+/**
+ * Runtime schema for the `GET /fond/payouts` body: today's open rows in list order.
+ */
+export const fondPayoutListSchema = z.object({
+  payouts: z.array(fondPayoutSchema),
+});
+
+/**
+ * One open Fond payout row: what to pay, in which state, and for which UTC day.
+ */
+export type FondPayout = z.infer<typeof fondPayoutSchema>;
+
+/**
+ * The open Fond payouts for today, in the order the api lists them.
+ */
+export type FondPayoutList = z.infer<typeof fondPayoutListSchema>;
+
+/**
+ * Runtime schema for a `POST /fond/payouts/:id/invoice` success body.
+ */
+export const fondPayoutInvoiceSchema = z.object({
+  id: z.string().min(1),
+  bolt11: z.string().min(1),
+  paymentHash: z.string().min(1),
+  sparkInvoice: z.string().nullable(),
+});
+
+/**
+ * One payout invoice: the BOLT11, the fee-free Spark invoice when the
+ * recipient's wallet has one, and the payment hash that identifies the send.
+ */
+export type FondPayoutInvoice = z.infer<typeof fondPayoutInvoiceSchema>;
+
+/**
+ * Runtime schema for a `PUT /fond/deposit-address` success body: the address
+ * the api stored for the Fond wallet.
+ */
+export const fondDepositAddressSchema = z.object({
+  address: z.string().min(1),
+});
+
+/**
+ * Runtime schema for the public `GET /fond/summary` body.
+ *
+ * `balanceSats` and `balanceSyncedAt` may be `null` until the api has synced
+ * the Fond's wallet. `payoutsPaidUsd` is the stored two-decimal USD figure at
+ * the moment each grant payout was created and is never recomputed.
+ * `onchainAddress` is the Fond wallet's on-chain deposit address once the Fond
+ * wallet has registered it; an api that does not send the field reads as `null`.
+ */
+export const fondSummarySchema = z.object({
+  username: z.string().min(1),
+  receivedSats: z.number().int().nonnegative(),
+  paidOutSats: z.number().int().nonnegative(),
+  feesSats: z.number().int().nonnegative(),
+  balanceSats: z.number().int().nullable(),
+  balanceSyncedAt: z.string().min(1).nullable(),
+  payoutsPaid: z.number().int().nonnegative(),
+  payoutsPaidUsd: z.string(),
+  onchainAddress: z.string().nullable().optional().default(null),
+});
+
+/** Public Fond totals: received, paid out with fees, balance, and paid grant payouts. */
+export type FondSummary = z.infer<typeof fondSummarySchema>;

@@ -5,7 +5,7 @@
  * reads that nonce from the request header and puts it on its own scripts;
  * the root layout puts it on its inline bootstrap scripts. `'strict-dynamic'`
  * lets those scripts load the next chunks, the wallet SDK, and the map
- * script. Every other source is listed in {@link CSP_SOURCES}, and
+ * script. Common sources are listed in {@link CSP_SOURCES}, and
  * `docs/csp.md` says why each one is needed.
  *
  * `CSP_MODE=enforce` sends the policy as `Content-Security-Policy`. Unset or
@@ -38,7 +38,7 @@ export const CSP_SOURCES: Readonly<Record<string, readonly string[]>> = {
   // Style attributes, the map's own style elements, its font stylesheet,
   // and the MapLibre stylesheet the homepage map inserts from unpkg.
   'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://unpkg.com'],
-  // QR codes and avatars (data:), photo previews (blob:), map tiles and icons.
+  // QR codes and avatars (data:), photo previews (blob:), map tiles, and icons.
   'img-src': [
     "'self'",
     'data:',

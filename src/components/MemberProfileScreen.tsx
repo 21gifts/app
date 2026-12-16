@@ -26,6 +26,7 @@ import { ShopStickerOverlay } from '@/components/ShopStickerOverlay';
 import { Button, Card } from '@/components/ui';
 import {
   CannotReceiveError,
+  CreditClosedError,
   fetchAboutMePhoto,
   fetchComposeTarget,
   fetchMemberPosts,
@@ -50,8 +51,10 @@ import {
 } from '@/lib/api';
 import {
   FORUM_MESSAGE_MAX_LENGTH,
+  accountHeartSats,
   type AmountUnit,
   type ForumMessage,
+  type HeartSender,
   type AccountActivity,
   type MemberProfile,
 } from '@/lib/api-types';
@@ -307,7 +310,7 @@ const IDLE_BOARD = {
  *   `omitPills` (default false) hides those pills. The routed pages do not
  *   use either flag. When the signed-in account id equals this profile, the
  *   full card shows the owner photo, About me, name, and location editors.
- *   The role, staff, and funding marks stay beside the name. Visitor images
+ *   The api role pill and funding marks stay beside the name. Visitor images
  *   load only when `factsOnly` is false and the viewer is not the owner. A
  *   missing public photo or wide image draws nothing. `activityFailed`
  *   (default false) is passed to both charts as `failed`. `loadPublicList`
@@ -373,8 +376,10 @@ export function MemberProfileScreen({
   expandedIdRef.current = expandedId;
   const expandGen = useRef(0);
   const [replies, setReplies] = useState<ForumMessage[] | null>(null);
+  const [replyHearts, setReplyHearts] = useState<HeartSender[]>([]);
   const repliesRef = useRef(replies);
   repliesRef.current = replies;
+  const reloadRepliesRef = useRef<() => void>(() => undefined);
   const [repliesLoading, setRepliesLoading] = useState(false);
   const [repliesError, setRepliesError] = useState(false);
   const [replyDraft, setReplyDraft] = useState('');
@@ -433,6 +438,9 @@ export function MemberProfileScreen({
   const { onHeartTip, heartTipViews } = useHeartTip({
     readOnly: session === null,
     heartCounts,
+    onPaid: () => {
+      reloadRepliesRef.current();
+    },
   });
   const postsLoadGen = useRef(0);
   const repliesLoadGen = useRef(0);
@@ -823,6 +831,7 @@ export function MemberProfileScreen({
                   const repliesNext = await fetchReplies(current.session, threadId);
                   if (expandGen.current === gen) {
                     setReplies(repliesNext);
+                    setReplyHearts(repliesNext.hearts ?? []);
                   }
                 } catch {
                   if (expandGen.current === gen) {
@@ -1113,6 +1122,12 @@ export function MemberProfileScreen({
       if (generation !== payPollGeneration.current) {
         return;
       }
+      if (err instanceof CreditClosedError) {
+        setPayMessageId(parentId);
+        setPayHost('card');
+        setPayError('creditClosed');
+        return;
+      }
       if (err instanceof WalletRequiredError) {
         setOverlayRequirement('wallet');
         return;
@@ -1289,6 +1304,10 @@ export function MemberProfileScreen({
           if (generation !== payPollGeneration.current) {
             return null;
           }
+          if (err instanceof CreditClosedError) {
+            setPayError('creditClosed');
+            return null;
+          }
           if (err instanceof MissingRequirementsError) {
             if (!isRetry && openOverlayForMissing(err.missing)) {
               pendingPostRef.current = () => continuePay(true).then(() => undefined);
@@ -1347,6 +1366,7 @@ export function MemberProfileScreen({
       ++expandGen.current;
       setExpandedId(null);
       setReplies(null);
+      setReplyHearts([]);
       setRepliesError(false);
       setRepliesLoading(false);
       setReplyDraft('');
@@ -1357,6 +1377,7 @@ export function MemberProfileScreen({
     const gen = ++expandGen.current;
     setExpandedId(messageId);
     setReplies(null);
+    setReplyHearts([]);
     setRepliesLoading(true);
     setRepliesError(false);
     setReplyDraft('');
@@ -1373,6 +1394,7 @@ export function MemberProfileScreen({
         const next = await fetchReplies(session, messageId);
         if (expandGen.current === gen) {
           setReplies(next);
+          setReplyHearts(next.hearts ?? []);
         }
       } catch {
         if (expandGen.current === gen) {
@@ -1490,6 +1512,7 @@ export function MemberProfileScreen({
         const next = await fetchReplies(session, messageId);
         if (expandGen.current === gen) {
           setReplies(next);
+          setReplyHearts(next.hearts ?? []);
         }
       } catch {
         if (expandGen.current === gen) {
@@ -1502,6 +1525,8 @@ export function MemberProfileScreen({
       }
     })();
   };
+
+  reloadRepliesRef.current = handleRetryReplies;
 
   const replyAmountProblem = replyDraftProblem(
     replyUnit,
@@ -1562,6 +1587,7 @@ export function MemberProfileScreen({
     expandedId,
     onToggleExpand: handleToggleExpand,
     replies: expandedId === null ? null : replies,
+    replyHearts: expandedId === null ? [] : replyHearts,
     repliesLoading: expandedId !== null && repliesLoading,
     repliesError: expandedId !== null && repliesError,
     replyDraft,
@@ -1589,6 +1615,7 @@ export function MemberProfileScreen({
     onReplyPost: handleReplyPost,
     onRetryReplies: handleRetryReplies,
     heartViewerId: account?.id ?? null,
+    heartViewerSats: account === null ? null : accountHeartSats(account),
     onHeartTip,
     heartTipViews,
   };

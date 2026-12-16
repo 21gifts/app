@@ -36,11 +36,26 @@ const EMPTY_ROSTER = {
 
 async function seedAdaSession(
   page: Page,
-  role: 'basis' | 'verified' | 'moderator' | 'initiator' | 'founder' = 'basis',
-): Promise<void> {
-  await page.addInitScript(() => {
-    localStorage.setItem('21gifts.session', 'sess-e2e');
-  });
+  role:
+    | 'basis'
+    | 'verified'
+    | 'moderator'
+    | 'fond'
+    | 'software_developer'
+    | 'initiator'
+    | 'founder' = 'basis',
+): Promise<string> {
+  let session = 'sess-e2e';
+  if (role === 'software_developer') {
+    const response = await page.request.post('http://127.0.0.1:3001/e2e/role-session', {
+      data: { role, name: 'Ada' },
+    });
+    expect(response.status()).toBe(200);
+    session = ((await response.json()) as { token: string }).token;
+  }
+  await page.addInitScript((stored: string) => {
+    localStorage.setItem('21gifts.session', stored);
+  }, session);
   await page.route(/\/me$/, async (route) => {
     await route.fulfill({
       status: 200,
@@ -72,6 +87,7 @@ async function seedAdaSession(
       }),
     });
   });
+  return session;
 }
 
 async function stubApplications(page: Page): Promise<void> {
@@ -116,6 +132,17 @@ test('Function: canEditDailyPayoutRoster — initiator sees both daily links and
   await expect(page.getByRole('link', { name: 'Daily payment amounts' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Moderator payments' })).toHaveCount(0);
   await expect(page.getByText('No open applications.')).toBeVisible();
+});
+
+test('Function: canEditDailyPayoutRoster — a fond account cannot edit the roster', async ({
+  page,
+}) => {
+  await seedAdaSession(page, 'fond');
+  await stubApplications(page);
+  await page.goto('/grants');
+  await expect(page.getByRole('link', { name: 'Daily payment text' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Daily payment amounts' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Moderator payments' })).toHaveCount(0);
 });
 
 test('verified and basis grants pages have no daily payment links', async ({ page }) => {
@@ -394,6 +421,15 @@ test('Function: proxyFundingDailyRosterGet — GET /funding/daily-roster without
   request,
 }) => {
   expect((await request.get('/funding/daily-roster')).status()).toBe(401);
+});
+
+test('Function: proxyFundingDailyRosterGet — a software developer gets 403', async ({ page }) => {
+  const session = await seedAdaSession(page, 'software_developer');
+  const response = await page.request.get('/funding/daily-roster', {
+    headers: { authorization: `Bearer ${session}` },
+  });
+  expect(response.status()).toBe(403);
+  expect(await response.json()).toEqual({ error: 'Forbidden' });
 });
 
 test('Function: proxyFundingDailyRosterCommentPost — POST /funding/daily-roster/comment without bearer is 401', async ({

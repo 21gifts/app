@@ -72,6 +72,13 @@ describe('createCspNonce', () => {
 });
 
 describe('buildCsp', () => {
+  it('serves shop photos from the own origin only, without an OpenCryptoPay host', () => {
+    const images = directives(buildCsp('n')).get('img-src');
+    expect(images).toEqual(CSP_SOURCES['img-src']);
+    expect(images).toContain("'self'");
+    expect(images?.some((source) => source.includes('opencryptopay'))).toBe(false);
+  });
+
   it('puts the nonce first on script-src and nowhere else', () => {
     const policy = buildCsp('abc123==');
     const parsed = directives(policy);

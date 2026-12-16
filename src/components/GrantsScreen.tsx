@@ -1,25 +1,72 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState, type ReactElement } from 'react';
+import { useFiatPreference } from '@/components/FiatPreferenceProvider';
 import { FundingStatusCard } from '@/components/FundingStatusCard';
 import { GrantPlacesPanel } from '@/components/GrantPlacesPanel';
 import { useTranslations } from '@/components/LocaleProvider';
+import { useNumberFormat } from '@/components/NumberFormatProvider';
 import { Button, ButtonLink, Card } from '@/components/ui';
+import { useSpotRate } from '@/hooks/useSpotRate';
 import { fetchFundingApplications } from '@/lib/api';
+import type { OwnerFunding } from '@/lib/api-types';
+import { requestForumCompose } from '@/lib/forum-feed';
+import { refreshOwnerAccount } from '@/lib/owner-account-refresh';
 import { canEditDailyPayoutRoster, roleAtLeast } from '@/lib/roles';
+import { formatBitcoin, formatFiatDisplay, satsToFiatAmount } from '@/lib/stats-money';
 import { useAuthStore } from '@/stores/auth-store';
+
+/** Shop payments today and yesterday together, and the sum they must reach. */
+interface ShopPaymentProgress {
+  /** Whole sats paid in 21.gifts shops on the payout UTC day and the day before. */
+  paidSats: number;
+  /** Whole sats those payments must reach: half the daily grant, rounded up. */
+  requiredSats: number;
+}
+
+/**
+ * The shop amounts behind a `shop_payment` block, when the api sent both.
+ *
+ * @param funding - The owner funding object, or `null`/`undefined` without one.
+ * @returns Paid and required sats while today's payout is blocked by the shop
+ *   payment and both numbers are known, otherwise `null`.
+ */
+function shopPaymentProgress(funding: OwnerFunding | null | undefined): ShopPaymentProgress | null {
+  if (funding === null || funding === undefined) {
+    return null;
+  }
+  const payout = funding.payoutToday;
+  if (payout?.state !== 'blocked' || payout.reason !== 'shop_payment') {
+    return null;
+  }
+  const paidSats = funding.shopPaymentSats ?? null;
+  const requiredSats = funding.shopPaymentRequiredSats ?? null;
+  if (paidSats === null || requiredSats === null) {
+    return null;
+  }
+  return { paidSats, requiredSats };
+}
 
 /**
  * Signed-in grants page: the owner grant card, the public grant places
- * ({@link GrantPlacesPanel}), the continuation-goals link,
+ * ({@link GrantPlacesPanel}, loaded again whenever the owner's grant status
+ * changes, so a place freed by leaving the grant shows at once), the continuation-goals link,
  * the daily-payment text and amounts links, plus the staff queue for moderators.
  *
  * Renders nothing without a session. A signed-in account sees a secondary link
- * to `/grants/goals` under the grant card. An initiator or founder also sees
- * two secondary links, one to the daily payment text and one to the amounts.
+ * to `/grants/goals` under the grant card. A viewer at least initiator
+ * (initiator and founder) also sees three secondary links, to the daily
+ * payment text, the amounts, and the moderator payments.
  * Those links do not fetch the daily roster. A missing account shows neither
- * the goals link nor those payment links. Accounts at least moderator,
- * including an initiator and a founder, see how many open grant applications
+ * the goals link nor those payment links. While today's payout is blocked by
+ * the shop payment and the api sent both shop amounts, the payout line names
+ * the sum the shop payments of yesterday and today must reach together (half
+ * the daily gift), what was spent so far, and what is still missing (never below
+ * zero), each as bitcoin with the current spot in the visitor's currency
+ * beside it while a spot is available. Without both amounts it names half
+ * the daily gift without a figure. Accounts at least moderator,
+ * including a fond, an initiator, and a founder, see how many open grant applications
  * exist. When the count is greater than zero, a secondary link to
  * `/grants/applications` shows that count. When the count is zero, that
  * control is the empty sentence as plain text. Members below moderator never
@@ -36,6 +83,17 @@ export function GrantsScreen(): ReactElement | null {
   const [openCount, setOpenCount] = useState<number | null>(null);
   const [applicationsError, setApplicationsError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const { numberFormat } = useNumberFormat();
+  const { fiat } = useFiatPreference();
+  const shopProgress = shopPaymentProgress(account?.funding);
+  const rateDay = useSpotRate(shopProgress !== null);
+
+  useEffect(() => {
+    if (session === null) {
+      return;
+    }
+    refreshOwnerAccount(session);
+  }, [session]);
 
   useEffect(() => {
     if (session === null || !staff) {
@@ -66,6 +124,95 @@ export function GrantsScreen(): ReactElement | null {
   if (session === null) {
     return null;
   }
+
+  const payoutToday =
+    account?.funding !== null && account?.funding !== undefined
+      ? (account.funding.payoutToday ?? null)
+      : (account?.grantPayoutToday ?? null);
+  let payoutKey:
+    | 'funding.payoutToday.paid'
+    | 'funding.payoutToday.welcome'
+    | 'funding.payoutToday.due'
+    | 'funding.payoutToday.paused'
+    | 'funding.payoutToday.verify'
+    | 'funding.payoutToday.admission'
+    | 'funding.payoutToday.admissionPending'
+    | 'funding.payoutToday.wallet'
+    | 'funding.payoutToday.recoveryShare'
+    | 'funding.payoutToday.shopPayment'
+    | 'funding.payoutToday.shopPaymentAmount'
+    | 'funding.payoutToday.mediaPost'
+    | 'funding.payoutToday.unavailable' = 'funding.payoutToday.unavailable';
+  let payoutHref: string | null = null;
+  let payoutVars: Record<string, string> | undefined;
+  let payoutNote: string | null = null;
+  let opensComposer = false;
+  const money = (sats: number): string => {
+    const bitcoin = formatBitcoin(sats, numberFormat);
+    const amount = satsToFiatAmount(sats, rateDay, fiat);
+    return amount === null
+      ? bitcoin
+      : `${bitcoin} · ${formatFiatDisplay(amount, fiat, numberFormat)}`;
+  };
+  if (payoutToday?.state === 'paid' && payoutToday.reason === null) {
+    payoutKey = 'funding.payoutToday.paid';
+  } else if (payoutToday?.state === 'paid' && payoutToday.reason === 'welcome') {
+    payoutKey = 'funding.payoutToday.welcome';
+  } else if (payoutToday?.state === 'due' && payoutToday.reason === null) {
+    payoutKey = 'funding.payoutToday.due';
+  } else if (payoutToday?.state === 'due' && payoutToday.reason === 'payments_paused') {
+    payoutKey = 'funding.payoutToday.paused';
+  } else if (payoutToday?.state === 'blocked') {
+    if (payoutToday.reason === 'verify') {
+      payoutKey = 'funding.payoutToday.verify';
+      payoutHref = '/trust-chain';
+    } else if (payoutToday.reason === 'admission') {
+      if (account?.funding?.status === 'pending') {
+        payoutKey = 'funding.payoutToday.admissionPending';
+      } else {
+        payoutKey = 'funding.payoutToday.admission';
+        if (account?.funding?.status === 'none' || account?.funding?.status === 'rejected') {
+          payoutHref = '/grants/apply';
+        }
+      }
+    } else if (payoutToday.reason === 'wallet') {
+      payoutKey = 'funding.payoutToday.wallet';
+      payoutHref = '/wallet';
+    } else if (payoutToday.reason === 'recovery_share') {
+      payoutKey = 'funding.payoutToday.recoveryShare';
+      payoutHref = '/settings/social-recovery';
+    } else if (payoutToday.reason === 'shop_payment') {
+      payoutHref = '/shops';
+      if (shopProgress === null) {
+        payoutKey = 'funding.payoutToday.shopPayment';
+      } else {
+        payoutKey = 'funding.payoutToday.shopPaymentAmount';
+        payoutVars = { required: money(shopProgress.requiredSats) };
+        payoutNote = t('funding.payoutToday.shopPaymentProgress', {
+          paid: money(shopProgress.paidSats),
+          missing: money(Math.max(0, shopProgress.requiredSats - shopProgress.paidSats)),
+        });
+      }
+    } else if (payoutToday.reason === 'media_post') {
+      payoutKey = 'funding.payoutToday.mediaPost';
+      payoutHref = '/welcome';
+      opensComposer = true;
+    }
+  }
+
+  const payoutLine = t(payoutKey, payoutVars);
+  const payoutContent =
+    payoutHref === null ? (
+      payoutLine
+    ) : (
+      <Link
+        href={payoutHref}
+        className="text-app-fg underline underline-offset-2"
+        {...(opensComposer ? { onClick: requestForumCompose } : {})}
+      >
+        {payoutLine}
+      </Link>
+    );
 
   let queue: ReactElement | null = null;
   if (staff) {
@@ -104,7 +251,23 @@ export function GrantsScreen(): ReactElement | null {
   return (
     <Card surface={false}>
       <FundingStatusCard />
-      <GrantPlacesPanel />
+      <div
+        role="group"
+        aria-labelledby="funding-payout-today-heading"
+        className="flex w-full flex-col gap-2 rounded-3xl border border-app-border-strong bg-app-card-muted p-4"
+      >
+        <h2
+          id="funding-payout-today-heading"
+          className="text-center text-base font-semibold text-app-fg"
+        >
+          {t('funding.payoutToday.heading')}
+        </h2>
+        <p className="text-center text-sm text-app-muted">
+          {payoutContent}
+          {payoutNote === null ? null : ` ${payoutNote}`}
+        </p>
+      </div>
+      <GrantPlacesPanel reloadKey={account?.funding?.status ?? 'none'} />
       {account !== null ? (
         <ButtonLink href="/grants/goals" variant="secondary" size="lg">
           {t('funding.goals.link')}

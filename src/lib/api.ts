@@ -11,6 +11,7 @@ import {
   conversationResponseSchema,
   conversationSchema,
   conversationThreadSchema,
+  forumRepliesSchema,
   notificationListSchema,
   notificationSchema,
   forumListSchema,
@@ -18,6 +19,8 @@ import {
   forumMessageSchema,
   externalAuthorProfileSchema,
   forumPlacesResponseSchema,
+  publicShopSchema,
+  publicShopsResponseSchema,
   hiddenListSchema,
   lnurlInvoiceSchema,
   lnurlPayRequestSchema,
@@ -25,20 +28,28 @@ import {
   giftStatsSchema,
   fxSpotSchema,
   shopActivitySchema,
+  shopActivityShopsSchema,
   shopListResponseSchema,
   grantContinuationSchema,
   grantPlacesSchema,
   postStatsSchema,
+  walletStatsSchema,
+  walletUsageSchema,
   accountActivitySchema,
   memberProfileSchema,
   messageInvoiceSchema,
   moderatorProposalsResponseSchema,
   fundingApplyResponseSchema,
+  fundingWithdrawResponseSchema,
   fundingApplicationDetailSchema,
   fundingApplicationsResponseSchema,
   fundingPayoutDaysResponseSchema,
   fundingDecisionResultSchema,
   dailyRosterSchema,
+  fondPayoutListSchema,
+  fondSummarySchema,
+  fondPayoutInvoiceSchema,
+  fondDepositAddressSchema,
   trustActionResultSchema,
   trustChainSchema,
   passkeyBeginSchema,
@@ -61,18 +72,24 @@ import {
   type Notification,
   type NotificationList,
   type ForumMessage,
+  type ForumReplies,
+  type HeartSender,
   type ExternalAuthorProfile,
   type ForumPlacePin,
   type ForumPlaceRow,
+  type PublicShop,
   type HiddenMessage,
   type GiftDay,
   type GiftStats,
   type FxSpot,
   type ShopActivityDay,
+  type ShopActivityShops,
   type ShopListItem,
   type GrantContinuation,
   type GrantPlaces,
   type PostStats,
+  type WalletStats,
+  type WalletUsage,
   type AccountActivity,
   type LnurlInvoice,
   type LnurlPayRequest,
@@ -84,6 +101,9 @@ import {
   type FundingPayoutDays,
   type FundingDecisionResult,
   type DailyRoster,
+  type FondPayout,
+  type FondSummary,
+  type FondPayoutInvoice,
   type OwnerFunding,
   type PasskeyBegin,
   type PasskeySession,
@@ -185,6 +205,14 @@ export class CannotReceiveError extends Error {
   constructor() {
     super('cannot_receive');
     this.name = 'CannotReceiveError';
+  }
+}
+
+/** Api 409 `credit_closed`: gifts are final-disabled because this credit stopped collecting. */
+export class CreditClosedError extends Error {
+  constructor() {
+    super('credit_closed');
+    this.name = 'CreditClosedError';
   }
 }
 
@@ -346,6 +374,9 @@ const RECOVERY_DONE_CODE = 'recovery_done';
 
 /** Api error `code` (HTTP 409) when recovery begin finds an account only an operator can recover. */
 const RECOVERY_OPERATOR_CODE = 'recovery_operator';
+
+/** Api error `code` (HTTP 409) when recovery finish gets a new wallet key that is already in use. */
+const RECOVERY_KEY_IN_USE_CODE = 'recovery_key_in_use';
 
 /**
  * Why a social recovery request did not succeed.
@@ -1228,6 +1259,30 @@ export async function setAmountUnit(session: string, unit: AmountUnit): Promise<
 }
 
 /**
+ * Sets the whole-sat amount each heart click sends on the signed-in account.
+ *
+ * @param session - A bearer token from a completed challenge.
+ * @param sats - Whole sats from 1 through 10,000,000.
+ * @returns The updated {@link Account}.
+ * @throws Error on a non-2xx status or a body that fails {@link accountSchema}
+ * validation.
+ */
+export async function setHeartSats(session: string, sats: number): Promise<Account> {
+  const response = await fetch('/me/heart-sats', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${session}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ sats }),
+  });
+  if (!response.ok) {
+    throw new Error('Could not save the heart amount.');
+  }
+  return accountSchema.parse(await response.json());
+}
+
+/**
  * Sets the signed-in account language.
  *
  * @param session - A bearer token from a completed challenge.
@@ -1325,20 +1380,15 @@ export async function fetchGiftDay(day: string): Promise<GiftDay> {
 }
 
 /**
- * Fetches aggregated outbound gift statistics, optionally filtered by recipient.
+ * Fetches aggregated outbound gift statistics.
  *
- * @param recipient - Optional recipient handle; appended as `?recipient=` when
- * non-empty after trim (caller may pass a handle already stripped of `@domain`).
  * @returns The {@link GiftStats} payload.
  * @throws Error with visitor-facing copy when the api is unavailable or the
  * body fails {@link giftStatsSchema}.
  */
-export async function fetchGiftStats(recipient?: string): Promise<GiftStats> {
+export async function fetchGiftStats(): Promise<GiftStats> {
   try {
-    const trimmed = recipient?.trim() ?? '';
-    const path =
-      trimmed === '' ? '/gifts/stats' : `/gifts/stats?recipient=${encodeURIComponent(trimmed)}`;
-    const response = await fetch(path);
+    const response = await fetch('/gifts/stats');
     if (!response.ok) {
       throw new Error('Could not load donation stats. Please try again.');
     }
@@ -1367,6 +1417,8 @@ export async function fetchFxSpot(): Promise<FxSpot> {
   }
 }
 
+const SHOP_ACTIVITY_LOAD_ERROR = 'Could not load shop activity. Please try again.';
+
 /**
  * Fetches public shop counts per UTC day. No session.
  *
@@ -1378,11 +1430,44 @@ export async function fetchShopActivity(): Promise<ShopActivityDay[]> {
   try {
     const response = await fetch('/shops/activity');
     if (!response.ok) {
-      throw new Error('Could not load shop activity. Please try again.');
+      throw new Error(SHOP_ACTIVITY_LOAD_ERROR);
     }
     return shopActivitySchema.parse(await response.json()).days;
   } catch {
-    throw new Error('Could not load shop activity. Please try again.');
+    throw new Error(SHOP_ACTIVITY_LOAD_ERROR);
+  }
+}
+
+/**
+ * Fetches the per-shop activity table for staff.
+ *
+ * Hits same-origin `GET /shops/activity/shops` (Bearer).
+ *
+ * @param sessionToken - A bearer token from a completed challenge.
+ * @returns The parsed payload (`windowDays`, `today`, `shops` in api order).
+ * @throws Error `'moderate.forbidden'` on 403.
+ * @throws Error with visitor-facing copy on 401, 503, other non-2xx, a network
+ * failure, or a body that fails {@link shopActivityShopsSchema}.
+ */
+export async function fetchShopActivityShops(sessionToken: string): Promise<ShopActivityShops> {
+  let response: Response;
+  try {
+    response = await fetch('/shops/activity/shops', {
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    });
+  } catch {
+    throw new Error(SHOP_ACTIVITY_LOAD_ERROR);
+  }
+  if (response.status === 403) {
+    throw new Error('moderate.forbidden');
+  }
+  try {
+    if (!response.ok) {
+      throw new Error(SHOP_ACTIVITY_LOAD_ERROR);
+    }
+    return shopActivityShopsSchema.parse(await response.json());
+  } catch {
+    throw new Error(SHOP_ACTIVITY_LOAD_ERROR);
   }
 }
 
@@ -1479,6 +1564,46 @@ export async function fetchPostStats(): Promise<PostStats> {
     return postStatsSchema.parse(await response.json());
   } catch {
     throw new Error('Could not load post stats. Please try again.');
+  }
+}
+
+/**
+ * Fetches self-reported 21.gifts wallet totals and the daily balance series.
+ *
+ * @returns The {@link WalletStats} payload.
+ * @throws Error with visitor-facing copy when the api is unavailable or the
+ * body fails {@link walletStatsSchema}.
+ */
+export async function fetchWalletStats(): Promise<WalletStats> {
+  try {
+    const response = await fetch('/wallets/stats');
+    if (!response.ok) {
+      throw new Error('Could not load wallet stats. Please try again.');
+    }
+    return walletStatsSchema.parse(await response.json());
+  } catch {
+    throw new Error('Could not load wallet stats. Please try again.');
+  }
+}
+
+/**
+ * Fetches aggregate wallet use since the production release.
+ *
+ * The payload has no person, account, or payment id.
+ *
+ * @returns The {@link WalletUsage} payload.
+ * @throws Error with visitor-facing copy when the api is unavailable or the
+ * body fails {@link walletUsageSchema}.
+ */
+export async function fetchWalletUsage(): Promise<WalletUsage> {
+  try {
+    const response = await fetch('/wallets/usage');
+    if (!response.ok) {
+      throw new Error('Could not load wallet usage. Please try again.');
+    }
+    return walletUsageSchema.parse(await response.json());
+  } catch {
+    throw new Error('Could not load wallet usage. Please try again.');
   }
 }
 
@@ -1652,6 +1777,7 @@ export async function fetchTrustProposals(sessionToken: string): Promise<Moderat
 }
 
 const FUNDING_APPLY_ERROR = 'Could not submit your application. Please try again.';
+const FUNDING_WITHDRAW_ERROR = 'Could not withdraw. Please try again.';
 const FUNDING_APPLICATIONS_LOAD_ERROR = 'Could not load grant applications. Please try again.';
 const FUNDING_APPLICATION_LOAD_ERROR = 'Could not load this application. Please try again.';
 const FUNDING_PAYOUT_DAYS_LOAD_ERROR = 'Could not load the payout table. Please try again.';
@@ -1773,6 +1899,45 @@ export async function postFundingApply(sessionToken: string): Promise<OwnerFundi
       throw err;
     }
     throw new Error(FUNDING_APPLY_ERROR);
+  }
+}
+
+/**
+ * Withdraws the signed-in member's own grant: an open application, a trial,
+ * or an admitted place. The place becomes free for someone else.
+ *
+ * Hits same-origin `POST /funding/withdraw` (Bearer, no body).
+ *
+ * @param sessionToken - A bearer token from a completed challenge.
+ * @returns The updated {@link OwnerFunding} object (status `none`).
+ * @throws Error `Unauthorized` on 401, so the caller signs the member out.
+ * @throws Error `Conflict` on 409 (nothing to withdraw, or a staff decision at
+ * the same moment), so the caller reloads the account.
+ * @throws Error with visitor-facing copy on 403, 404 (an api without the
+ * endpoint), 503, any other non-2xx, a network failure, or a body that fails
+ * {@link fundingWithdrawResponseSchema}.
+ */
+export async function postFundingWithdraw(sessionToken: string): Promise<OwnerFunding> {
+  try {
+    const response = await fetch('/funding/withdraw', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    });
+    if (response.status === 401) {
+      throw new Error('Unauthorized');
+    }
+    if (response.status === 409) {
+      throw new Error('Conflict');
+    }
+    if (!response.ok) {
+      throw new Error(FUNDING_WITHDRAW_ERROR);
+    }
+    return fundingWithdrawResponseSchema.parse(await response.json()).funding;
+  } catch (err) {
+    if (err instanceof Error && (err.message === 'Unauthorized' || err.message === 'Conflict')) {
+      throw err;
+    }
+    throw new Error(FUNDING_WITHDRAW_ERROR);
   }
 }
 
@@ -1908,7 +2073,7 @@ async function postFundingAction(
 /**
  * Admits a member to daily grant payouts (staff). Target pending or trial.
  *
- * @param sessionToken - Bearer session of a founder or moderator.
+ * @param sessionToken - Bearer session of at least moderator.
  * @param accountId - Subject account id.
  * @returns The updated account snapshot.
  * @throws Error({@link FUNDING_PLACES_FULL_ERROR}) when the round has no free
@@ -1925,7 +2090,7 @@ export async function postFundingAdmit(
 /**
  * Rejects a grant application (staff). The subject may re-apply.
  *
- * @param sessionToken - Bearer session of a founder or moderator.
+ * @param sessionToken - Bearer session of at least moderator.
  * @param accountId - Subject account id.
  * @returns The updated account snapshot.
  * @throws Error with visitor-facing copy on 401/403/404/409/503 or any other failure.
@@ -1938,7 +2103,8 @@ export async function postFundingReject(
 }
 
 /**
- * Fetches the daily payout roster for founder and initiator editors.
+ * Fetches the daily payout roster for editors at least initiator
+ * (initiator and founder).
  *
  * Hits same-origin `GET /funding/daily-roster` (Bearer). Next.js forbids a
  * `route.ts` beside `/grants/payments/comment`, `/grants/payments/amounts`,
@@ -2248,6 +2414,28 @@ export async function fetchViewActivity(viewKey: string): Promise<AccountActivit
   }
 }
 
+/**
+ * Fetches the public Fond totals for one handle.
+ *
+ * Reads the same-origin `GET /fonds/:username/summary` proxy. The proxy
+ * answers 404 when the api has no Fond or when the handle is not the Fond's
+ * own handle.
+ *
+ * @param username - Fond handle from the route (e.g. `tondo-fond`).
+ * @returns The {@link FondSummary}, or `null` when the Fond is unknown (404).
+ * @throws Error on any other non-2xx status or a body that fails validation.
+ */
+export async function fetchFondSummary(username: string): Promise<FondSummary | null> {
+  const response = await fetch(`/fonds/${encodeURIComponent(username)}/summary`);
+  if (response.status === 404) {
+    return null;
+  }
+  if (!response.ok) {
+    throw new Error(`Failed to fetch Fond summary: ${response.status}`);
+  }
+  return fondSummarySchema.parse(await response.json());
+}
+
 /** One cursor-paginated page of the forum feed. */
 export type ForumFeedPage = { messages: ForumMessage[]; nextCursor: string | null };
 
@@ -2423,6 +2611,46 @@ export async function fetchPlaces(sessionToken: string): Promise<ForumPlaceRow[]
   } catch {
     throw new Error(PLACES_LOAD_ERROR);
   }
+}
+
+/**
+ * Fetches the public list of listed 21.gifts shops, newest first.
+ *
+ * Hits same-origin `GET /forum/messages/shops/public` without a session. A
+ * row that does not match {@link publicShopSchema} is left out; the others
+ * are kept.
+ *
+ * @param signal - Optional abort signal of the caller.
+ * @returns The shops that match {@link publicShopSchema}.
+ * @throws Error with visitor-facing copy on a non-2xx status, a network
+ * failure, or a body without a `shops` array; the caller's abort is
+ * rethrown unchanged.
+ */
+export async function fetchPublicShops(signal?: AbortSignal): Promise<PublicShop[]> {
+  let body: unknown;
+  try {
+    const response = await fetch('/forum/messages/shops/public', {
+      credentials: 'omit',
+      ...(signal === undefined ? {} : { signal }),
+    });
+    if (!response.ok) {
+      throw new Error(PLACES_LOAD_ERROR);
+    }
+    body = await response.json();
+  } catch (error: unknown) {
+    if (signal?.aborted === true) throw error;
+    throw new Error(PLACES_LOAD_ERROR);
+  }
+  const parsed = publicShopsResponseSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new Error(PLACES_LOAD_ERROR);
+  }
+  const shops: PublicShop[] = [];
+  for (const row of parsed.data.shops) {
+    const shop = publicShopSchema.safeParse(row);
+    if (shop.success) shops.push(shop.data);
+  }
+  return shops;
 }
 
 /**
@@ -2683,13 +2911,14 @@ export async function fetchShortLink(
  * error (not empty): the parent GET already 404s unknown ids.
  *
  * @param id - Parent forum message UUID.
- * @returns Reply list oldest-first (Damus authors may omit role; schema
- * defaults to basis).
+ * @returns Reply list oldest-first with the parent note's `hearts` newest
+ * first (Damus authors may omit role; schema defaults to basis). A missing
+ * `hearts` field is `[]`.
  * @throws Error with visitor-facing copy when the api is unavailable, the
  * id is unknown (404), the body is not JSON, or the body is not
  * `{ messages: array }`.
  */
-export async function fetchPublicReplies(id: string): Promise<ForumMessage[]> {
+export async function fetchPublicReplies(id: string): Promise<ForumReplies> {
   try {
     const response = await fetch(`/public-messages/${encodeURIComponent(id)}/replies`);
     if (!response.ok) {
@@ -2704,10 +2933,31 @@ export async function fetchPublicReplies(id: string): Promise<ForumMessage[]> {
     ) {
       throw new Error('Could not load messages. Please try again.');
     }
-    return forumMessageRowsSchema.parse(body.messages);
+    const parsed = forumRepliesSchema.parse(body);
+    return withReplyHearts(parsed.messages, parsed.hearts);
   } catch {
     throw new Error('Could not load messages. Please try again.');
   }
+}
+
+/**
+ * Attaches the parent note's paid hearts to a reply array.
+ *
+ * The property is non-enumerable so existing callers and tests that compare
+ * the reply rows as a plain array keep their meaning, while `.hearts` is
+ * still available everywhere.
+ *
+ * @param messages - Parsed replies, oldest first.
+ * @param hearts - Paid hearts, newest first.
+ * @returns The same array with `hearts` attached.
+ */
+function withReplyHearts(messages: ForumMessage[], hearts: HeartSender[]): ForumReplies {
+  Object.defineProperty(messages, 'hearts', {
+    value: hearts,
+    enumerable: false,
+    configurable: true,
+  });
+  return messages;
 }
 
 /**
@@ -2715,13 +2965,14 @@ export async function fetchPublicReplies(id: string): Promise<ForumMessage[]> {
  *
  * @param sessionToken - A bearer token from a completed challenge.
  * @param id - Parent forum message UUID.
- * @returns Reply list (Damus authors may omit role; schema defaults to basis).
- * Items that fail {@link forumMessageSchema} are skipped; none surviving
- * returns `[]`.
+ * @returns Reply list oldest-first with the parent note's `hearts` newest
+ * first (Damus authors may omit role; schema defaults to basis). A missing
+ * `hearts` field is `[]`. Items that fail {@link forumMessageSchema} are
+ * skipped; none surviving returns an empty list.
  * @throws Error with visitor-facing copy when the api is unavailable, the
  * body is not JSON, or the body is not `{ messages: array }`.
  */
-export async function fetchReplies(sessionToken: string, id: string): Promise<ForumMessage[]> {
+export async function fetchReplies(sessionToken: string, id: string): Promise<ForumReplies> {
   try {
     const response = await fetch(`/forum/messages/${encodeURIComponent(id)}/replies`, {
       headers: { Authorization: `Bearer ${sessionToken}` },
@@ -2738,7 +2989,10 @@ export async function fetchReplies(sessionToken: string, id: string): Promise<Fo
     ) {
       throw new Error('Could not load messages. Please try again.');
     }
-    return forumMessageRowsSchema.parse(body.messages);
+    const parsed = forumRepliesSchema.parse(body);
+    const messages = parsed.messages;
+    const hearts: HeartSender[] = parsed.hearts;
+    return withReplyHearts(messages, hearts);
   } catch {
     throw new Error('Could not load messages. Please try again.');
   }
@@ -3069,14 +3323,18 @@ export async function fetchComposeTarget(
  * @param sats - Whole satoshis to pay (≥ 1).
  * @param text - Optional NIP-57 comment shown as the gift reply body.
  * @param shown - Fiat on screen for these sats. Stored with the payment and not recomputed.
- * @param heart - When true, the body includes `heart: true` (a 1-sat heart with
+ * @param heart - When true, the body includes `heart: true` (a heart of `sats`
+ *   with
  *   no comment). Omitted by existing callers.
  * @returns `{ pr, amountSats }` for the in-app wallet. The body may also carry
- *   `sparkInvoice`, which the in-app wallet pays instead of `pr`.
+ *   `sparkInvoice`, which the in-app wallet pays instead of `pr` (`pr` when the
+ *   wallet refuses it, except for a heart, which is paid by the Spark invoice
+ *   only).
  * @throws {@link NoteDeletedError} on 404 (missing or deleted invoice target).
  * @throws {@link WalletRequiredError} or {@link CannotReceiveError} on a 400 with that `code`.
  * @throws Error with collapsed visitor copy on 400/403/429/503 (and other
- * non-2xx), {@link MissingRequirementsError} on 409, or when the body fails
+ * non-2xx), {@link MissingRequirementsError} or {@link CreditClosedError} on 409,
+ * or when the body fails
  * {@link messageInvoiceSchema}. A 403 `SUNDAY_REST` keeps that code in the
  * thrown message so a heart click can show the Sunday copy. A 503
  * `HEART_UNAVAILABLE` (the api cannot issue a heart as a fee-free Spark
@@ -3125,6 +3383,10 @@ export async function postMessageInvoice(
     if (missing !== null) {
       throw missing;
     }
+    const conflict = body as { code?: unknown; error?: unknown };
+    if (conflict.code === 'credit_closed' || conflict.error === 'credit_closed') {
+      throw new CreditClosedError();
+    }
     throw new Error('Could not start the Bitcoin payment');
   }
   if (response.status === 404) {
@@ -3152,6 +3414,10 @@ const repaymentLineSchema = z.object({
   username: z.string().nullable(),
   amount: z.string().nullable(),
   sats: z.number().int().nonnegative().nullable(),
+  /** Optional while an older api omits how much of this line was already paid. */
+  paidSats: z.number().int().nonnegative().optional(),
+  /** Optional while an older api omits the paid loan-currency amount. */
+  paidAmount: z.string().nullable().optional(),
   /** Optional until every deployed api includes the live sats value for due fiat shares. */
   dueSats: z.number().int().nonnegative().nullable().optional().default(null),
   status: z.enum(['scheduled', 'due', 'paid']),
@@ -3163,6 +3429,8 @@ const repaymentLineSchema = z.object({
 const repaymentLedgerSchema = z.object({
   currency: z.enum(['BTC', 'USD', 'CHF', 'EUR', 'PHP']),
   fundedAt: z.string().nullable(),
+  /** Optional while an older api omits the final collecting timestamp. */
+  closedAt: z.string().nullable().optional(),
   startsOn: z.string().nullable().optional(),
   termDays: z.number().int(),
   daysDue: z.number().int().nonnegative(),
@@ -3194,13 +3462,14 @@ const repaymentLedgerSchema = z.object({
 /**
  * Public credit ledger from `GET /messages/:id/repayment`.
  * `givers[].canReceive` defaults to true while older api bodies omit it;
- * `repayments[].waiting` marks a due line whose giver cannot receive.
+ * `repayments[].waiting` marks a due line whose giver cannot receive. Newer
+ * bodies also carry collecting `closedAt` and each line's paid sats/amount.
  */
 export type RepaymentLedger = z.infer<typeof repaymentLedgerSchema>;
 
 /**
  * One row of {@link RepaymentLedger}; `dueSats` defaults to null while older
- * api bodies omit it.
+ * api bodies omit it; `paidSats` and `paidAmount` describe partial payment.
  */
 export type RepaymentLine = z.infer<typeof repaymentLineSchema>;
 
@@ -3240,14 +3509,23 @@ const myLoanSchema = z.object({
   amountPhp: fiatAmountSchema,
   termDays: z.number().int().positive(),
   fundedAt: z.string().nullable(),
+  /** Optional while an older api omits the final collecting timestamp. */
+  closedAt: z.string().nullable().optional(),
+  /** Most the author can repay now, in sats; null when a fiat rate is unavailable. */
+  maxSats: z.number().int().nonnegative().nullable().optional(),
+  /** Most the author can repay now in the fiat loan currency, otherwise null. */
+  maxAmount: z.string().nullable().optional(),
   daysDue: z.number().int().nonnegative(),
   daysPaid: z.number().int().nonnegative(),
   repaidSats: z.number().int().nonnegative(),
-  totalSats: z.number().int().nonnegative(),
+  /** Paid plus currently priced unpaid sats; null for a fiat loan without a rate. */
+  totalSats: z.number().int().nonnegative().nullable(),
   due: z.object({
-    payableSats: z.number().int().nonnegative(),
+    /** Currently payable sats; null for a fiat loan without a rate. */
+    payableSats: z.number().int().nonnegative().nullable(),
     payablePeople: z.number().int().nonnegative(),
-    waitingSats: z.number().int().nonnegative(),
+    /** Waiting sats; null for a fiat loan without a rate. */
+    waitingSats: z.number().int().nonnegative().nullable(),
     waitingPeople: z.number().int().nonnegative(),
     /** Optional until every deployed api counts the waiting shares. */
     waitingShares: z.number().int().nonnegative().optional(),
@@ -3327,6 +3605,117 @@ const repaymentDueSchema = z.object({
   waiting: z.array(repaymentWaitingSchema),
 });
 
+const repaymentCloseSchema = z.object({
+  fundedAt: z.string().nullable(),
+  closedAt: z.string(),
+  collectedSats: z.number().int().nonnegative(),
+  collectedAmount: z.string().nullable(),
+});
+
+const repaymentPrepaySchema = repaymentDueSchema.extend({
+  /** Sum of bills only; zero when every allocated share is waiting. */
+  amountSats: z.number().int().nonnegative(),
+  amount: z.string().nullable(),
+});
+
+/** Machine-readable refusal returned by a close or free-amount repayment request. */
+export type LoanRepaymentErrorCode =
+  | 'amount_too_high'
+  | 'too_many_shares'
+  | 'invalid_amount'
+  | 'nothing_due'
+  | 'sunday_rest'
+  | 'payment_open'
+  | 'rate_limited'
+  | 'service_unavailable'
+  | 'request_failed';
+
+/** Typed error thrown by a close or free-amount repayment request. */
+export class LoanRepaymentError extends Error {
+  readonly code: LoanRepaymentErrorCode;
+  readonly status: number;
+  readonly maxSats: number | null;
+  readonly maxAmount: string | null;
+
+  /**
+   * @param code - Stable client-facing refusal code.
+   * @param status - Upstream HTTP status.
+   * @param maxSats - Current maximum in sats for max-related errors.
+   * @param maxAmount - Current maximum in the fiat loan currency for max-related errors.
+   */
+  constructor(
+    code: LoanRepaymentErrorCode,
+    status: number,
+    maxSats: number | null = null,
+    maxAmount: string | null = null,
+  ) {
+    super(code);
+    this.name = 'LoanRepaymentError';
+    this.code = code;
+    this.status = status;
+    this.maxSats = maxSats;
+    this.maxAmount = maxAmount;
+  }
+}
+
+/** Successful `POST /messages/:id/repayment/close` body. */
+export type LoanClose = z.infer<typeof repaymentCloseSchema>;
+
+/** Successful free-amount `POST /messages/:id/repayment` body. */
+export type LoanPrepay = z.infer<typeof repaymentPrepaySchema>;
+
+async function throwLoanRepaymentError(response: Response): Promise<never> {
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    // The status still supplies a typed fallback below.
+  }
+  if (response.status === 409) {
+    const missing = parseMissingRequirements(body);
+    if (missing !== null) {
+      throw missing;
+    }
+  }
+  const record =
+    typeof body === 'object' && body !== null
+      ? (body as {
+          code?: unknown;
+          error?: unknown;
+          maxSats?: unknown;
+          maxAmount?: unknown;
+        })
+      : null;
+  const rawMaxSats = record?.maxSats;
+  const maxSats =
+    typeof rawMaxSats === 'number' && Number.isSafeInteger(rawMaxSats) && rawMaxSats >= 0
+      ? rawMaxSats
+      : null;
+  const maxAmount = typeof record?.maxAmount === 'string' ? record.maxAmount : null;
+  if (record?.code === 'amount_too_high' || record?.code === 'too_many_shares') {
+    throw new LoanRepaymentError(record.code, response.status, maxSats, maxAmount);
+  }
+  if (record?.code === 'invalid_amount') {
+    throw new LoanRepaymentError('invalid_amount', response.status);
+  }
+  if (record?.error === 'Nothing is due') {
+    throw new LoanRepaymentError('nothing_due', response.status);
+  }
+  if (record?.error === 'SUNDAY_REST' || record?.code === 'SUNDAY_REST') {
+    throw new LoanRepaymentError('sunday_rest', response.status);
+  }
+  if (record?.error === 'A payment for this share is still open') {
+    throw new LoanRepaymentError('payment_open', response.status);
+  }
+  if (response.status === 429) {
+    throw new LoanRepaymentError('rate_limited', response.status);
+  }
+  if (response.status === 503) {
+    throw new LoanRepaymentError('service_unavailable', response.status);
+  }
+  throw new LoanRepaymentError('request_failed', response.status);
+}
+
 /**
  * `POST /messages/:id/repayment/due` body; a missing bill `sparkInvoice` defaults to null.
  */
@@ -3334,6 +3723,60 @@ export type RepaymentDue = z.infer<typeof repaymentDueSchema>;
 
 /** One bill of {@link RepaymentDue}. */
 export type RepaymentBill = RepaymentDue['bills'][number];
+
+/** One recipient whose wallet cannot receive a due or prepaid share yet. */
+export type RepaymentWaiting = RepaymentDue['waiting'][number];
+
+/**
+ * Permanently stops a loan from collecting without changing its repayment plan.
+ *
+ * @param sessionToken - Bearer session of the credit's author.
+ * @param messageId - Credit note id.
+ * @returns The final collecting state and collected amounts.
+ * @throws {@link MissingRequirementsError} on a matching 409 response, otherwise
+ *   a typed {@link LoanRepaymentError} on a refusal.
+ */
+export async function closeLoan(sessionToken: string, messageId: string): Promise<LoanClose> {
+  const response = await fetch(`/messages/${encodeURIComponent(messageId)}/repayment/close`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${sessionToken}`, ...deviceTimeZoneHeader() },
+  });
+  if (!response.ok) {
+    return throwLoanRepaymentError(response);
+  }
+  return repaymentCloseSchema.parse(await response.json());
+}
+
+/**
+ * Requests recipient bills for a free repayment amount, including future shares.
+ *
+ * @param sessionToken - Bearer session of the credit's author.
+ * @param messageId - Credit note id.
+ * @param amount - Whole sats for BTC, or a decimal amount in the fiat loan currency.
+ * @returns The converted amount plus payable bills and waiting shares.
+ * @throws {@link MissingRequirementsError} on a matching 409 response, otherwise
+ *   a typed {@link LoanRepaymentError}; max errors carry `maxSats` and `maxAmount`.
+ */
+export async function prepayLoan(
+  sessionToken: string,
+  messageId: string,
+  amount: string,
+): Promise<LoanPrepay> {
+  const response = await fetch(`/messages/${encodeURIComponent(messageId)}/repayment`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${sessionToken}`,
+      'Content-Type': 'application/json',
+      ...deviceTimeZoneHeader(),
+    },
+    body: JSON.stringify({ amount }),
+  });
+  await throwIfWalletAnswer(response);
+  if (!response.ok) {
+    return throwLoanRepaymentError(response);
+  }
+  return repaymentPrepaySchema.parse(await response.json());
+}
 
 /**
  * Asks for every payable bill of the author's funded loan at once.
@@ -3443,7 +3886,8 @@ export async function fetchConversations(sessionToken: string): Promise<Conversa
 }
 
 /**
- * Fetches the closed moderator-group thread for a moderator.
+ * Fetches the closed moderator-group thread for a Moderators group member
+ * (at least director; see `isModeratorGroupMember` in `@/lib/roles`).
  *
  * @param sessionToken - A bearer token from a completed challenge.
  * @returns The singleton {@link Conversation} row.
@@ -4267,8 +4711,10 @@ const RECOVERY_FINISH_ERRORS = new Map<string, { status: number; kind: RecoveryE
  * @throws {@link WrongAccountError} on 403 with the duplicate-account api string.
  * @throws {@link RecoveryError} `challenge` on 400 for an unknown, expired, or
  *   used challenge (the account did not move), `pending` or `key_in_use` on
- *   409 with that api string, `unavailable` on 5xx or 429, `invalid` on any
- *   other non-2xx.
+ *   409 with that api string, `key_in_use` also on 409 with `code`
+ *   `recovery_key_in_use` (the new passkey derived a wallet key the api
+ *   already knows; nothing was stored), `unavailable` on 5xx or 429, `invalid`
+ *   on any other non-2xx.
  */
 export async function finishPasskeyRecovery(body: {
   challengeId: string;
@@ -4290,6 +4736,9 @@ export async function finishPasskeyRecovery(body: {
   await throwIfWrongAccount(response);
   if (response.ok) {
     return;
+  }
+  if (response.status === 409 && (await readApiCode(response)) === RECOVERY_KEY_IN_USE_CODE) {
+    throw new RecoveryError('key_in_use');
   }
   const raw = await readApiError(response);
   const known = raw === null ? undefined : RECOVERY_FINISH_ERRORS.get(raw);
@@ -4385,7 +4834,8 @@ export async function deletePreviousWallet(
 
 /**
  * Lists the boxes the signed-in member keeps other members' shares in. The
- * api returns only the caller's own boxes, oldest first; it cannot read them.
+ * api returns only the caller's own boxes, oldest first, each with its owner
+ * label (or `null`); it cannot read them.
  *
  * @param sessionToken - Bearer session.
  * @returns The boxes.
@@ -4407,11 +4857,14 @@ export async function fetchHeldShareBoxes(sessionToken: string): Promise<HeldSha
 }
 
 /**
- * Creates or replaces one box of the signed-in member (201 or 200).
+ * Creates or replaces one box of the signed-in member (201 or 200). With
+ * `ownerAccountId`, the api also stores the account whose share the box holds;
+ * without it, a replace keeps the stored owner.
  *
  * @param sessionToken - Bearer session.
  * @param id - The box id (32 lower-case hex digits).
  * @param ciphertext - The encrypted share, base64url.
+ * @param ownerAccountId - Account the share belongs to, or `undefined` to send none.
  * @returns `created` on 201 (the account had no box with this id), otherwise
  *   `replaced`.
  * @throws Error `Could not keep the share` on any non-2xx.
@@ -4420,6 +4873,7 @@ export async function putHeldShareBox(
   sessionToken: string,
   id: string,
   ciphertext: string,
+  ownerAccountId?: string,
 ): Promise<'created' | 'replaced'> {
   const response = await fetch(`/me/held-shares/${encodeURIComponent(id)}`, {
     method: 'PUT',
@@ -4427,12 +4881,45 @@ export async function putHeldShareBox(
       Authorization: `Bearer ${sessionToken}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ ciphertext }),
+    body: JSON.stringify(
+      ownerAccountId === undefined ? { ciphertext } : { ciphertext, ownerAccountId },
+    ),
   });
   if (!response.ok) {
     throw new Error('Could not keep the share');
   }
   return response.status === 201 ? 'created' : 'replaced';
+}
+
+/**
+ * Labels one box of the signed-in member with the account whose share it
+ * holds. The api writes only the label, never the box itself; the same owner
+ * again is accepted.
+ *
+ * @param sessionToken - Bearer session.
+ * @param id - The box id.
+ * @param ownerAccountId - Account the share belongs to.
+ * @returns Resolves on 2xx.
+ * @throws Error `Could not label the share` on any non-2xx (404 for a box that
+ *   is gone or an unknown owner, 409 for a box labelled with another owner, or
+ *   an api without the label route).
+ */
+export async function labelHeldShareBox(
+  sessionToken: string,
+  id: string,
+  ownerAccountId: string,
+): Promise<void> {
+  const response = await fetch(`/me/held-shares/${encodeURIComponent(id)}/owner`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${sessionToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ ownerAccountId }),
+  });
+  if (!response.ok) {
+    throw new Error('Could not label the share');
+  }
 }
 
 /**
@@ -5045,4 +5532,140 @@ export async function postLnurlInvoice(
     throw new LnurlRelayError('failed');
   }
   return parsed.data;
+}
+
+/**
+ * Failure of a Fond payout or deposit-address call, without throwing on an HTTP status.
+ *
+ * `status` is the HTTP status of the same-origin proxy answer (also for a 2xx
+ * whose body is unreadable or fails the schema, then with `error: null`), or
+ * `0` when the request itself failed (network error).
+ */
+export interface FondPayoutFailure {
+  ok: false;
+  /** HTTP status, or `0` for a network failure. */
+  status: number;
+  /** The api's `error` text, or `null` when the body was not that envelope. */
+  error: string | null;
+}
+
+/**
+ * Calls one `/fond/...` endpoint of the Fond account and reads its body
+ * without logging the invoice or address.
+ *
+ * @param path - Same-origin path.
+ * @param session - Bearer session.
+ * @param init - Method (`GET` when omitted) and an optional JSON body.
+ * @returns The raw response and its parsed JSON body, or a status `0` failure
+ *   when the request did not answer.
+ */
+async function fondPayoutRequest(
+  path: string,
+  session: string,
+  init: { method?: 'POST' | 'PUT'; json?: unknown } = {},
+): Promise<{ response: Response; body: unknown } | FondPayoutFailure> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...(init.method === undefined ? {} : { method: init.method }),
+      headers: {
+        Authorization: `Bearer ${session}`,
+        ...(init.json === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      ...(init.json === undefined ? {} : { body: JSON.stringify(init.json) }),
+    });
+  } catch {
+    return { ok: false, status: 0, error: null };
+  }
+  if (!response.ok) {
+    return { ok: false, status: response.status, error: await readApiError(response) };
+  }
+  const body: unknown = await response.json().catch(() => null);
+  return { response, body };
+}
+
+/**
+ * Lists today's open Fond payouts through `GET /fond/payouts` (Bearer).
+ *
+ * Never throws on an HTTP status: `404` means the api's Fond surface is off,
+ * `403` means this session is not the Fond account, and any other failure is
+ * retried by the next tick.
+ *
+ * @param session - Bearer session of the Fond account.
+ * @returns The parsed rows, or a {@link FondPayoutFailure}.
+ */
+export async function fetchFondPayouts(
+  session: string,
+): Promise<{ ok: true; payouts: FondPayout[] } | FondPayoutFailure> {
+  const result = await fondPayoutRequest('/fond/payouts', session);
+  if ('ok' in result) {
+    return result;
+  }
+  const parsed = fondPayoutListSchema.safeParse(result.body);
+  if (!parsed.success) {
+    return { ok: false, status: result.response.status, error: null };
+  }
+  return { ok: true, payouts: parsed.data.payouts };
+}
+
+/**
+ * Asks the api for one payout's invoice through `POST /fond/payouts/:id/invoice`.
+ *
+ * The api computes the amount from its stored USD amount; the app pays the
+ * returned Spark invoice when there is one and the BOLT11 otherwise or when the
+ * wallet refuses the Spark invoice, and never
+ * rounds an amount itself.
+ *
+ * @param session - Bearer session of the Fond account.
+ * @param id - Payout row id (URL-encoded into the path).
+ * @returns The invoice, or a {@link FondPayoutFailure}.
+ */
+export async function postFondPayoutInvoice(
+  session: string,
+  id: string,
+): Promise<{ ok: true; invoice: FondPayoutInvoice } | FondPayoutFailure> {
+  const result = await fondPayoutRequest(
+    `/fond/payouts/${encodeURIComponent(id)}/invoice`,
+    session,
+    { method: 'POST' },
+  );
+  if ('ok' in result) {
+    return result;
+  }
+  const parsed = fondPayoutInvoiceSchema.safeParse(result.body);
+  if (!parsed.success) {
+    return { ok: false, status: result.response.status, error: null };
+  }
+  return { ok: true, invoice: parsed.data };
+}
+
+/**
+ * Registers the Fond wallet's on-chain deposit address through
+ * `PUT /fond/deposit-address` (Bearer). The api stores it idempotently and
+ * returns it in the public `GET /fond/summary`.
+ *
+ * Never throws on an HTTP status: `400` is an address the api refused, `403`
+ * a session that is not the Fond account, `404` an api whose Fond surface is
+ * off, and `503` an api that cannot store it now.
+ *
+ * @param session - Bearer session of the Fond account.
+ * @param address - The Fond wallet's static Bitcoin deposit address.
+ * @returns The stored address, or a {@link FondPayoutFailure}.
+ */
+export async function putFondDepositAddress(
+  session: string,
+  address: string,
+): Promise<{ ok: true; address: string } | FondPayoutFailure> {
+  const result = await fondPayoutRequest('/fond/deposit-address', session, {
+    method: 'PUT',
+    json: { address },
+  });
+  if ('ok' in result) {
+    return result;
+  }
+  const parsed = fondDepositAddressSchema.safeParse(result.body);
+  if (!parsed.success) {
+    return { ok: false, status: result.response.status, error: null };
+  }
+  return { ok: true, address: parsed.data.address };
 }

@@ -185,6 +185,24 @@
 - **Used by:** `fetchGiftStats` on `/stats` and the people-count chart on `/statistics` (every visitor, including signed-out, no goal). Historical amounts there stay on each day's rate; live amounts use `GET /fx/spot`.
 - **Auth:** Public.
 
+## Endpoint: GET /wallets/stats
+
+- **Purpose:** Same-origin proxy of api `GET /wallets/stats` (self-reported member-wallet totals and the gap-free UTC-day balance series).
+- **Inputs:** None.
+- **Outputs:** `{ walletCount, fundedWalletCount, totalSats, totalBtc, asOf, balanceOverTime }` from the api. `walletCount` counts wallets that ever reported a balance; `fundedWalletCount` counts those with a current balance above zero. Empty data is zeros, `asOf: null`, and `balanceOverTime: []`.
+- **Errors:** The proxy forwards the upstream status, including 503 `{ error: "Wallet stats are unavailable" }`, or answers 502 if the api is unreachable.
+- **Used by:** `fetchWalletStats` on `/stats` and on `/stats/wallet` (the wallets-per-day chart). A failed fetch omits the Wallets section on `/stats`, and on `/stats/wallet` only hides that chart.
+- **Auth:** Public.
+
+## Endpoint: GET /wallets/usage
+
+- **Purpose:** Same-origin proxy of api `GET /wallets/usage` (aggregate wallet payments since the production release: totals, days, flows, amount buckets, hours, forum, and shop charges). No person, account, or payment id is in the body.
+- **Inputs:** None.
+- **Outputs:** `WalletUsage`: `releasedAt`, `asOf`, `totals`, `days`, `flows`, `amountBuckets`, `hours` (24 UTC hours), `forum`, and `shopCharges`. The client schema strips unknown extra fields and rejects a missing required field.
+- **Errors:** The proxy forwards the upstream status, or answers 502 if the api is unreachable. The page shows one quiet line **Could not load wallet usage. Please try again.** and does not offer **Try again**.
+- **Used by:** `fetchWalletUsage` on `/stats/wallet`.
+- **Auth:** Public.
+
 ## Endpoint: GET /habits
 
 - **Purpose:** Same-origin proxy of api `GET /habits` (public habit list, review week, and comments). Forwards `Authorization` when the browser sent it, so the owner can receive internal notes.
@@ -203,7 +221,7 @@
 
 - **Purpose:** Same-origin proxy of api `GET /fx/spot`: the current price of 1 BTC in USD, CHF, EUR, and PHP with `asOf` and `source`. A code the api could not price is left out of `rates`. Without any quote the body is `{ "asOf": null, "source": null, "rates": {} }`; the route has no error status of its own.
 - **Errors:** The proxy forwards the upstream status, or 502 if this proxy cannot reach the api.
-- **Used by:** `fetchFxSpot` through `useSpotRate`, on every screen that enters or converts an amount live (the amount field, `/pos`, gift and reaction amounts, the wallet, and the payment fiat suffixes).
+- **Used by:** `fetchFxSpot` through `useSpotRate`, on every screen that enters or converts an amount live (the amount field, `/pos`, gift and reaction amounts, the wallet, the payment fiat suffixes, the `/stats` wallet totals and point tooltips, and the `/stats/wallet` volume and Tondo fund balance).
 - **Auth:** Public. No bearer.
 
 ## Endpoint: GET /shops/activity
@@ -333,10 +351,17 @@
 - **Used by:** `postWalletReport` (from `reportWallet`).
 - **Auth:** Bearer.
 
+## Endpoint: POST /me/wallet/counterparties
+
+- **Purpose:** Same-origin proxy of api `POST /me/wallet/counterparties` (21gifts/api#605). Resolves the member on the other side of a completed payment: the sender for incoming (`in`) payments or the recipient for outgoing (`out`) payments. The api names that member only from the completed plain Spark transfer its own read of the caller's wallet observed, and only after the caller's own report carried the payment as completed. It reads wallets about once a minute, so a payment it has not read yet has no name and may get one on a later request; a Lightning swap, an on-chain payment, and a payment whose other side is not a member wallet never get one.
+- **Inputs:** Bearer session and a `payments` array of 1–32 `{ id, direction }` rows, with `in`/`out` directions; each id is trimmed and must then be 1–256 characters; at most 16384 bytes.
+- **Returns:** The upstream `200 { counterparties: [{ id, accountId, username }] }` (the trimmed id; a payment without a name is left out), or its error status: 401 `Unauthorized`, 400 `Invalid counterparty lookup`, 413 `Request body is too large`, 429 `Too many requests` after 60 lookups per account and minute, 503 `Counterparty lookup is unavailable`.
+- **Used by:** `fetchPaymentCounterparties` on the payment details screen, through `usePaymentCounterparty` (at most five lookups per opened screen).
+
 ## Endpoint: POST /me/wallet/hearts
 
-- **Purpose:** Same-origin proxy of api `POST /me/wallet/hearts`. Looks up the forum posts attached to 1–32 lowercase Spark payment hashes for the signed-in member.
-- **Returns:** Upstream `{ hearts }`, whose rows contain `paymentHash`, `messageId`, `authorName`, `text`, and `deleted`; hashes that are not this member's hearts are absent.
+- **Purpose:** Same-origin proxy of api `POST /me/wallet/hearts`. Looks up the forum posts attached to 1–32 lowercase Spark payment hashes for the signed-in member, and the credit notes of the ones that are loan repayments.
+- **Returns:** Upstream `{ hearts, repayments }`. Heart rows contain `paymentHash`, `messageId`, `authorName`, `text`, and `deleted`. Repayment rows contain `paymentHash`, `messageId` (the credit note), `dayIndex` (zero-based day of the term), `termDays` (or `null`), `role` (`borrower` when the member paid it, `giver` when the member is being repaid), `authorName` (the borrower, may be empty), `text` (clipped, may be empty), and `deleted`. A hash is in at most one of the two arrays; hashes that are neither are absent. An api without `repayments` is read as no repayments, so those rows render as before.
 - **Errors:** Upstream 400, 401, 413, or 502 if the api is unreachable. The wallet UI keeps its ordinary gift title when the lookup fails or has a bad body.
 - **Used by:** `fetchHeartPosts` (from `useHeartContext`).
 - **Auth:** Bearer.
@@ -379,16 +404,23 @@
 
 ## Endpoint: GET /me/held-shares
 
-- **Purpose:** Same-origin proxy of api `GET /me/held-shares`. Lists the caller's own share boxes, oldest first: `{ boxes: [{ id, ciphertext, updatedAt }] }`. The ciphertext is opaque to the api; the owner's id and name exist only inside it.
+- **Purpose:** Same-origin proxy of api `GET /me/held-shares`. Lists the caller's own share boxes, oldest first: `{ boxes: [{ id, ciphertext, ownerAccountId, updatedAt }] }`. The ciphertext is opaque to the api. `ownerAccountId` is the owner's account id the holder's app reported (`PUT /me/held-shares/[id]` or `PUT /me/held-shares/[id]/owner`), or `null` for a box without a label; the owner's username and the share exist only inside the ciphertext.
 - **Errors:** Upstream 401, 429, or 502 if the api is unreachable.
 - **Used by:** `fetchHeldShareBoxes`.
 - **Auth:** Bearer.
 
 ## Endpoint: PUT /me/held-shares/[id]
 
-- **Purpose:** Same-origin proxy of api `PUT /me/held-shares/:id`. Creates (201) or replaces (200) one box of the caller. JSON `{ ciphertext }`: base64url without padding of 29 to 1024 bytes whose first byte is `0x01`. `id` is 32 lower-case hex digits drawn by the app.
-- **Errors:** Upstream 400 for a bad id or body, 401, 409 `Box id in use` (the id belongs to another account) or `Too many held shares` (more than 50 on create), 429, or 502 if the api is unreachable.
+- **Purpose:** Same-origin proxy of api `PUT /me/held-shares/:id`. Creates (201) or replaces (200) one box of the caller. JSON `{ ciphertext, ownerAccountId? }`: `ciphertext` is base64url without padding of 29 to 1024 bytes whose first byte is `0x01`; `ownerAccountId` is the account whose share the box holds, stored beside the box (a replace without it keeps the stored label). `id` is 32 lower-case hex digits drawn by the app.
+- **Errors:** Upstream 400 for a bad id or body (also the caller's own account as owner), 401, 404 `No account with that id` for an unknown owner, 409 `Box id in use` (the id belongs to another account) or `Too many held shares` (more than 50 on create), 429, or 502 if the api is unreachable.
 - **Used by:** `putHeldShareBox`.
+- **Auth:** Bearer.
+
+## Endpoint: PUT /me/held-shares/[id]/owner
+
+- **Purpose:** Same-origin proxy of api `PUT /me/held-shares/:id/owner`. Labels one box the caller keeps with the account whose share it holds. JSON `{ ownerAccountId }`. The api writes only the label, never the ciphertext, the creation time, or `updatedAt`, and answers 200 `{ id, ownerAccountId }`; the same owner again is accepted.
+- **Errors:** Upstream 400 for a bad id or body or the caller's own account as owner, 401, 404 `Not found` (no such box of the caller) or `No account with that id` (unknown owner), 409 `Box has another owner`, 429, or 502 if the api is unreachable.
+- **Used by:** `labelHeldShareBox`.
 - **Auth:** Bearer.
 
 ## Endpoint: DELETE /me/held-shares/[id]
@@ -538,6 +570,13 @@
 - **Used by:** `setAmountUnit`.
 - **Auth:** Bearer.
 
+## Endpoint: POST /me/heart-sats
+
+- **Purpose:** Same-origin Bearer proxy of api POST `/me/heart-sats`. JSON body `{ sats }` with a whole number from 1 through 10,000,000 returns the owner Account with `heartSats`.
+- **Errors:** Upstream 401, 400 for a missing, empty, zero, fractional, negative, or too-large value, or 502 if the api is unreachable.
+- **Used by:** `saveHeartSats` through `setHeartSats`.
+- **Auth:** Bearer.
+
 ## Endpoint: POST /me/locale
 
 - **Purpose:** Same-origin Bearer proxy of api POST `/me/locale`. JSON body `{ locale, onlyIfUnset }` returns the owner Account. `onlyIfUnset: true` does not overwrite a stored locale.
@@ -561,7 +600,7 @@
 
 ## Endpoint: GET /pos/charge
 
-- **Purpose:** Same-origin proxy of api `GET /pos`. Returns `charge` (the pending charge, or one paid within the last minute, else `null`) and `history` (including paid rows). Each charge has `status` `pending`, `paid`, `cancelled`, or `expired`, and `paidAt` (ISO string or `null`). The till reads it on open, right before each create, on Try again after a failed load, when the session or the language changes, once when the open charge runs out, when the tab becomes visible again, after Cancel, once after a create or cancel whose answer was lost, once after a create the api refuses because a payment is already open (another tab's charge then shows), once when a payment pays the open charge only in its late minute (quiet once the till has an answer), once after a payment that names no charge pays the open charge or no charge this till knows, or names a charge no read listed (quiet once the till has an answer; it shows whether another device cancelled that charge and made a newer one of that amount, or opened the charge the payment pays, which then takes the payment), and after the paid confirmation is closed; never on a timer.
+- **Purpose:** Same-origin proxy of api `GET /pos`. Returns `charge` (the pending charge, or one paid within the last minute, else `null`), `history` (including paid rows), and `received`: the payments the member's own wallets received without a till charge in the last 24 hours, at most 20, newest first, each `{ id, amountSats, receivedAt, kind }` with `kind` `lightning` or `spark` and no fiat figure (an api that does not send it yet is read as none). Each charge has `status` `pending`, `paid`, `cancelled`, or `expired`, and `paidAt` (ISO string or `null`). The till reads it on open, right before each create, on Try again after a failed load, when the session or the language changes, once when the open charge runs out, when the tab becomes visible again, after every read of this tab's wallet (a received payment, each wallet sync, and the five-minute wallet refresh; quiet once the till has an answer), after Cancel, once after a create or cancel whose answer was lost, once after a create the api refuses because a payment is already open (another tab's charge then shows), once after a payment that names a charge no read listed (quiet once the till has an answer; it shows whether another tab or device opened the charge the payment names), while a Lightning payment that names no charge could be the open charge's (its amount, made from the second the charge was created to one minute after its end) at once and then `PAY_POLL_MS` (2 s) after each ask settled, one ask at a time for a payment as every pay poll does (a newer such payment asks at once, also while an ask of the one before is still on its way), each ask a read of its own that cuts no other read off (answers are ordered by `applyRead`, a failed ask is quiet), until a read shows the charge paid, cancelled or gone before its end, and at most until one minute after that payment, and after the paid confirmation is closed. `GET /pos` returns no payment hash of the charge's BOLT11 invoices, so the till confirms a Lightning payment of the charge by the `paid` status this endpoint returns; amount and time alone never pay a charge.
 - **Errors:** Upstream 401, or 502 if the api is unreachable.
 - **Used by:** `fetchPosState` (`PosTill`, `PosAmount`).
 - **Auth:** Bearer.
@@ -650,6 +689,13 @@
 - **Used by:** `fetchPlaces`.
 - **Auth:** Bearer.
 
+## Endpoint: GET /forum/messages/shops/public
+
+- **Purpose:** Same-origin proxy of the public api GET `/messages/shops/public`: the listed 21.gifts shops, newest first, as `{ shops: [{ id, name, description, lat, lng, street, houseNumber, postalCode, city, country, countryCode, shopNpub, photoUrl? }] }`. The api's `Cache-Control: public, max-age=60` is passed on.
+- **Errors:** Upstream 503 `{ error: 'Messages are unavailable' }`, or 502 if the api is unreachable.
+- **Used by:** `fetchPublicShops` (the homepage shop map and table, `HomeShops`).
+- **Auth:** None.
+
 ## Endpoint: GET /maps/key
 
 - **Purpose:** Returns `{ key }` for the browser map, or `{ key: null }` when `GOOGLE_MAPS_API_KEY` is unset or blank. An empty value does not fail container boot. The key is not logged.
@@ -673,7 +719,7 @@
 
 ## Endpoint: GET /forum/messages/[id]/replies
 
-- **Purpose:** Same-origin Bearer proxy of api GET `/messages/:id/replies` (oldest-first replies for one note).
+- **Purpose:** Same-origin Bearer proxy of api GET `/messages/:id/replies` (oldest-first replies for one note). The body also carries `hearts`, the note's paid hearts newest first; each heart has `accountId`, `name`, optional `username` and `role`, the exact `sats`, `createdAt`, and the frozen `amountUsd`, `amountChf`, `amountEur`, and `amountPhp` strings (two decimals or `null`). A missing `hearts` field is `[]`.
 - **Errors:** Upstream 401/404, or 502 if the api is unreachable.
 - **Used by:** `fetchReplies`.
 - **Auth:** Bearer.
@@ -722,7 +768,7 @@
 
 ## Endpoint: GET /public-messages/[id]/replies
 
-- **Purpose:** Same-origin public proxy of api GET `/messages/:id/replies` (oldest-first live replies, no Bearer). The HTML public thread is `/messages/[id]`.
+- **Purpose:** Same-origin public proxy of api GET `/messages/:id/replies` (oldest-first live replies, no Bearer). The body also carries the note's `hearts` newest first with the same fields as the Bearer proxy, including the frozen `amountUsd`, `amountChf`, `amountEur`, and `amountPhp` strings. The HTML public thread is `/messages/[id]`.
 - **Errors:** Upstream 404 `{ error: "Not found" }`, or 502 if the api is unreachable.
 - **Used by:** `fetchPublicReplies`.
 - **Auth:** Public.
@@ -750,21 +796,21 @@
 
 ## Endpoint: GET /messages/[id]/repayment
 
-- **Purpose:** Same-origin proxy of api GET `/messages/:id/repayment`. Public ledger of givers and each bitcoin repayment; a `due` line whose giver cannot receive yet carries `waiting: true`, and `waitingShares` counts those lines. The body is passed through unchanged.
+- **Purpose:** Same-origin proxy of api GET `/messages/:id/repayment`. Public ledger of givers and each bitcoin repayment, including loan `closedAt` and each line's `paidSats`/`paidAmount`; a partially paid line remains due/scheduled and its `dueSats` is the remainder. A `due` line whose giver cannot receive yet carries `waiting: true`, and `waitingShares` counts those lines. The body is passed through unchanged.
 - **Errors:** Upstream 404/503, or 502 if the api is unreachable.
 - **Used by:** `getRepayment`.
 - **Auth:** Public.
 
 ## Endpoint: POST /messages/[id]/repayment
 
-- **Purpose:** Same-origin Bearer proxy of api POST `/messages/:id/repayment`. The author pays the next giver their share of the next due day. Success `{ pr, amountSats, sparkInvoice? }`; `sparkInvoice` is the request the in-app wallet pays instead of `pr`, or `null`, and may be absent.
-- **Errors:** Upstream 401/400/404/409/429/503, or 502 if the api is unreachable.
-- **Used by:** No screen since `/loans/repay` asks for every payable bill at once (`POST /messages/[id]/repayment/due`); kept as the api's single-share proxy.
+- **Purpose:** Same-origin Bearer proxy of api POST `/messages/:id/repayment`. Without a body (or with an empty body), the author pays the next giver their share of the next due day and receives `{ pr, amountSats, sparkInvoice? }`. With JSON `{ amount }`, it requests a freely chosen repayment amount in whole sats for BTC or at most two decimals in the loan currency and returns `{ amountSats, amount, bills, waiting }` with the due endpoint's bill shapes. `amountSats` is the sum of `bills` only: waiting shares are allocated by the requested loan-currency amount but are not paid now, so an all-waiting answer has `amountSats: 0` and an empty `bills` array. The first free-amount payment of a collecting loan also closes collecting in the api. The optional body is passed through unchanged.
+- **Errors:** The no-body form keeps its upstream 401/400/404/409/429/503 errors. The amount form can also return 400 `amount_too_high`, `invalid_amount`, `too_many_shares`, or `Nothing is due`; 403 `SUNDAY_REST`; 409 `missing_requirements` or an open share payment; 429/503; or 502 if the api is unreachable. Max errors carry `maxSats` and `maxAmount`.
+- **Used by:** `prepayLoan` through `useLoanRepay.prepay`, before the shared wallet send path. No screen uses the no-body single-share form because `/loans/repay` asks for every payable bill at once (`POST /messages/[id]/repayment/due`).
 - **Auth:** Bearer.
 
 ## Endpoint: POST /messages/[id]/invoice
 
-- **Purpose:** Same-origin Bearer proxy of api POST `/messages/:id/invoice` (pay a forum note; optional `text` is the zap comment and is omitted when empty). Success `{ pr, amountSats, sparkInvoice? }`; `sparkInvoice` is the request the in-app wallet pays instead of `pr`, or `null`, and may be absent.
+- **Purpose:** Same-origin Bearer proxy of api POST `/messages/:id/invoice` (pay a forum note; optional `text` is the zap comment and is omitted when empty). Success `{ pr, amountSats, sparkInvoice? }`; `sparkInvoice` is the request the in-app wallet pays instead of `pr` (it pays `pr` when the wallet refuses it, except for a heart, which is paid by the Spark invoice only), or `null`, and may be absent.
 - **Errors:** Upstream 401/400/404/409/429/503, or 502 if the api is unreachable. 409 `missing_requirements` is a setup overlay, not a pay-sheet error. A heart (`heart: true`) the api cannot issue as a fee-free Spark invoice is 503 `{ error: 'HEART_UNAVAILABLE' }` with no `pr`; the proxy passes it through unchanged.
 - **Used by:** `postMessageInvoice`.
 - **Auth:** Bearer.
@@ -778,7 +824,7 @@
 
 ## Endpoint: GET /me/loans
 
-- **Purpose:** Same-origin proxy of api `GET /me/loans`, listing the signed-in member's loans that are still collecting or being repaid plus the Sunday-rest flag. Each loan's `due.waitingShares` counts the shares waiting for a lender's wallet, and `lenderWaiting` `{ shares, loans, sats }` counts the repayments owed to the caller while the caller cannot receive. The body is passed through unchanged.
+- **Purpose:** Same-origin proxy of api `GET /me/loans`, listing the signed-in member's loans that are still collecting or being repaid plus the Sunday-rest flag. Each loan includes `closedAt`, current free-repayment `maxSats`, and fiat `maxAmount`; `due.waitingShares` counts the shares waiting for a lender's wallet, and `lenderWaiting` `{ shares, loans, sats }` counts repayments owed to the caller while the caller cannot receive. For a fiat loan without a usable rate, the api leaves exactly the currently priced unpaid sat fields `totalSats`, `due.payableSats`, `due.waitingSats`, and `next.sats` null; their stored loan-currency amounts remain available. The body is passed through unchanged.
 - **Errors:** Upstream 401 or service errors, or 502 if the api is unreachable.
 - **Used by:** `getMyLoans` through `useMyLoans` for the loans card, the lender card, Menu row, and `/loans/repay`.
 - **Auth:** Bearer.
@@ -788,6 +834,13 @@
 - **Purpose:** Same-origin proxy of api `POST /messages/:id/repayment/due`. It returns every currently payable recipient bill for the author's funded loan, oldest first, plus waiting shares whose recipients cannot receive; one call is capped at 60 bills.
 - **Errors:** Upstream 401/400/404/409/429/503, or 502 if the api is unreachable.
 - **Used by:** `postRepaymentDue` through `useLoanRepay` before wallet preparation.
+- **Auth:** Bearer.
+
+## Endpoint: POST /messages/[id]/repayment/close
+
+- **Purpose:** Same-origin proxy of api `POST /messages/:id/repayment/close`. With no body, it permanently stops an ask from collecting and returns `{ fundedAt, closedAt, collectedSats, collectedAmount }`; repayment remains available.
+- **Errors:** Upstream 401, 404, 409 `missing_requirements`, 429, or 503; 502 if the api is unreachable.
+- **Used by:** `closeLoan` through `useLoanRepay.closeCollecting`, followed by `GET /me/loans`.
 - **Auth:** Bearer.
 
 ## Endpoint: POST /lnurl/invoice
@@ -815,7 +868,7 @@
 
 - **Purpose:** Same-origin proxy of the api file of that extension. Authorization is removed before the upstream call so the edge can store the public still; `cache-control` is copied from the api.
 - **Errors:** Upstream 404, or 502 when the api is unreachable.
-- **Used by:** `forumPhotoSrc`.
+- **Used by:** `forumPhotoSrc` (forum cards, quoted notes, the public note page, and the homepage shop popup in `HomeShops`).
 - **Auth:** None.
 
 ## Endpoint: GET /messages/[id]/photo/[file]
@@ -857,8 +910,8 @@
 
 - **Purpose:** Same-origin Bearer proxy of api GET `/conversations/moderator-group` (singleton closed staff room as `{ conversation }`, same item fields as GET `/conversations` including `unread` and `unreadMessageCount`).
 - **Errors:** Upstream 401/403/404, or 502 if the api is unreachable.
-- **Used by:** `fetchModeratorGroup` via `ModeratorGroupScreen` on `/moderate/group` and via `InboxLoader` on `/messages` (unlisted `?c=` guard for a moderator).
-- **Auth:** Bearer; moderator on the api.
+- **Used by:** `fetchModeratorGroup` via `ModeratorGroupScreen` on `/moderate/group`, via `InboxLoader` on `/messages` (unlisted `?c=` guard for a Moderators group member), and for the group's unread count via `useUnreadCount`, `refreshUnreadAppBadge`, and `NotificationsLoader`.
+- **Auth:** Bearer; Moderators group member on the api (at least director, platform account excluded).
 
 ## Endpoint: POST /conversations
 
@@ -897,7 +950,7 @@
 
 ## Endpoint: POST /conversations/[id]/invoice
 
-- **Purpose:** Same-origin Bearer proxy of api POST `/conversations/:id/invoice` with `{ sats, text? }`. Success `{ pr, amountSats, messageId, sparkInvoice? }` for the inbox pay sheet; `sparkInvoice` is the request the in-app wallet pays instead of `pr`, or `null`, and may be absent.
+- **Purpose:** Same-origin Bearer proxy of api POST `/conversations/:id/invoice` with `{ sats, text? }`. Success `{ pr, amountSats, messageId, sparkInvoice? }` for the inbox pay sheet; `sparkInvoice` is the request the in-app wallet pays instead of `pr` (it pays `pr` when the wallet refuses it), or `null`, and may be absent.
 - **Errors:** Upstream 400/401/404/429/503, or 502 if the api is unreachable.
 - **Used by:** `postConversationInvoice` in the inbox composer.
 - **Auth:** Bearer.
@@ -925,7 +978,7 @@
 
 ## Endpoint: GET /forum/notifications
 
-- **Purpose:** Same-origin Bearer proxy of api GET `/notifications` (posts, replies, payments, moderator appointment, and moderator proposal for the session). App path is `/forum/notifications` so HTML `/notifications` can serve the page.
+- **Purpose:** Same-origin Bearer proxy of api GET `/notifications` (posts, replies, payments, moderator appointment, and moderator proposal for the session). App path is `/forum/notifications` so HTML `/notifications` can serve the page. Each row may carry a boolean `personal` (true for a mention of the member, a heart, a moderator appointment or proposal, and a reply to or payment on the member's own note); `notificationSchema` reads a missing `personal` as `false`.
 - **Errors:** Upstream 401/503, or 502 if the api is unreachable.
 - **Used by:** `fetchNotifications` via `NotificationsLoader` on `/notifications`, via `useUnreadCount` in `SignedInChrome`, via `ForumLoader` on `/welcome`, and via `refreshUnreadAppBadge` (from `InboxLoader` after mark-read).
 - **Auth:** Bearer.
@@ -1021,124 +1074,138 @@
 - **Used by:** `postFundingApply`. `FundingApplyScreen` calls it after Yes on the truth question for a verified account with status `none` or `rejected`. A basis account does not call it.
 - **Auth:** Bearer session; the api requires a role other than `basis`.
 
+## Endpoint: POST /funding/withdraw
+
+- **Purpose:** Same-origin Bearer proxy of api `POST /funding/withdraw`. The caller withdraws their own grant: an open application, a one-day trial, or an admitted place. No body. 200 `{ funding }` with status `none`.
+- **Errors:** Upstream 401/403/409/503 unchanged (409: nothing to withdraw, or a staff decision at the same moment), 404 while the api does not have the endpoint yet, or 502 if the api is unreachable.
+- **Used by:** `postFundingWithdraw`. `FundingWithdrawControl` calls it after the member confirms **Withdraw my application** or **Leave the grant** on `/grants`.
+- **Auth:** Bearer session; the api refuses `basis` with 403.
+
 ## Endpoint: GET /funding/payout-days
 
 - **Purpose:** Same-origin Bearer proxy of api `GET /funding/payout-days` (seven-day grant payout matrix for moderators). Lives under `/funding/payout-days` because Next.js forbids a `route.ts` beside the HTML page at `/moderate/payouts`.
-- **Errors:** Upstream 401 without a Bearer session, 403 when the account is not founder or moderator, 503 when the api is unavailable, or 502 JSON if this proxy cannot reach the api origin.
+- **Errors:** Upstream 401 without a Bearer session, 403 when the account is below moderator, 503 when the api is unavailable, or 502 JSON if this proxy cannot reach the api origin.
 - **Used by:** `fetchFundingPayoutDays` via `FundingPayoutsScreen` on `/moderate/payouts`.
-- **Auth:** Bearer session; the api requires founder or moderator. The app does not fetch this list for other signed-in roles (forbidden copy, no request).
+- **Auth:** Bearer session; the api requires at least moderator. The app does not fetch this list for other signed-in roles (forbidden copy, no request).
+
+## Endpoint: GET /shops/activity/shops
+
+- **Purpose:** Same-origin Bearer proxy of api `GET /shops/activity/shops` (per-shop POS activity for staff: `windowDays`, `today`, and one row per shop with `noteId`, `name`, `npub`, `accountId`, `username`, `activeDays`, `lastChargeDay`, never used first, then oldest last charge first). The HTML table lives at `/moderate/shops`.
+- **Errors:** Upstream 401 without a Bearer session, 403 when the account is not staff, 503 when the api is unavailable, or 502 JSON if this proxy cannot reach the api origin.
+- **Used by:** `fetchShopActivityShops` via `ShopActivityShopsScreen` on `/moderate/shops`.
+- **Auth:** Bearer session; the api requires staff. The app does not fetch this list for signed-in roles below moderator (forbidden copy, no request).
 
 ## Endpoint: GET /funding/applications
 
 - **Purpose:** Same-origin Bearer proxy of api `GET /funding/applications` (open grant applications for moderators). Lives under `/funding/applications` because Next.js forbids a `route.ts` beside the HTML page at `/grants/applications` (`/moderate/applications` redirects there).
-- **Errors:** Upstream 401 without a Bearer session, 403 when the account is not founder or moderator, 503 when the api is unavailable, or 502 JSON if this proxy cannot reach the api origin.
+- **Errors:** Upstream 401 without a Bearer session, 403 when the account is below moderator, 503 when the api is unavailable, or 502 JSON if this proxy cannot reach the api origin.
 - **Used by:** `fetchFundingApplications` via `FundingApplicationsScreen` on `/grants/applications`. `ModerateScreen` on `/moderate` does not call this GET.
-- **Auth:** Bearer session; the api requires founder or moderator. The app does not fetch this list for other signed-in roles (forbidden copy, no request).
+- **Auth:** Bearer session; the api requires at least moderator. The app does not fetch this list for other signed-in roles (forbidden copy, no request).
 
 ## Endpoint: GET /funding/daily-roster
 
 - **Purpose:** Same-origin Bearer proxy of api `GET /funding/daily-roster` (daily payout comment, payments switch, `defaultAmountUsd`, recipient rows, moderator payments switch, and moderator rows). Lives under `/funding/daily-roster` because Next.js forbids a `route.ts` beside the HTML pages at `/grants/payments/comment`, `/grants/payments/amounts`, and `/grants/payments/moderators`.
-- **Errors:** Upstream 401 without a Bearer session, 403 when the account is not an initiator or founder, 503 when the api is unavailable, or 502 JSON if this proxy cannot reach the api origin.
+- **Errors:** Upstream 401 without a Bearer session, 403 when the account is below initiator, 503 when the api is unavailable, or 502 JSON if this proxy cannot reach the api origin.
 - **Used by:** `fetchDailyRoster` via `DailyPaymentCommentScreen` on `/grants/payments/comment`, `DailyPaymentAmountsScreen` on `/grants/payments/amounts`, and `DailyPaymentModeratorsScreen` on `/grants/payments/moderators`.
-- **Auth:** Bearer session. The api allows an initiator or founder only. The app does not fetch this roster for other signed-in roles (forbidden copy, no request).
+- **Auth:** Bearer session. The api allows at least initiator (initiator and founder) only; fond and software_developer are below that minimum. The app does not fetch this roster for other signed-in roles (forbidden copy, no request).
 
 ## Endpoint: POST /funding/daily-roster/comment
 
 - **Purpose:** Same-origin Bearer proxy of api `POST /funding/daily-roster/comment` with `{ comment }`.
 - **Errors:** Upstream 400 `Invalid comment`, 401, 403, 503, or 502 if the api is unreachable.
 - **Used by:** `saveDailyRosterComment` in `DailyPaymentCommentScreen`.
-- **Auth:** Bearer session. The api allows an initiator or founder only.
+- **Auth:** Bearer session. The api allows at least initiator (initiator and founder) only; fond and software_developer are below that minimum.
 
 ## Endpoint: POST /funding/daily-roster/payments
 
 - **Purpose:** Same-origin Bearer proxy of api `POST /funding/daily-roster/payments` with `{ enabled }` (boolean). Sets the daily payments switch only.
 - **Errors:** Upstream 400 `Invalid payments switch`, 401, 403, 503, or 502 if the api is unreachable.
 - **Used by:** `saveDailyRosterPayments` in `DailyPaymentAmountsScreen`.
-- **Auth:** Bearer session. The api allows an initiator or founder only.
+- **Auth:** Bearer session. The api allows at least initiator (initiator and founder) only; fond and software_developer are below that minimum.
 
 ## Endpoint: POST /funding/daily-roster/recipients
 
 - **Purpose:** Same-origin Bearer proxy of api `POST /funding/daily-roster/recipients` with `{ accountId, amountUsd }`. Appends one daily recipient for that person.
 - **Errors:** Upstream 400 `Invalid person or amount`, `Unknown person`, `Person has no Lightning address`, or `Address already listed`, 401, 403, 503, or 502 if the api is unreachable.
 - **Used by:** `addDailyRosterRecipient` in `DailyPaymentAmountsScreen`.
-- **Auth:** Bearer session. The api allows an initiator or founder only.
+- **Auth:** Bearer session. The api allows at least initiator (initiator and founder) only; fond and software_developer are below that minimum.
 
 ## Endpoint: POST /funding/daily-roster/recipients/update
 
 - **Purpose:** Same-origin Bearer proxy of api `POST /funding/daily-roster/recipients/update` with `{ address, amountUsd }`. Changes one daily amount.
 - **Errors:** Upstream 400 `Unknown address` or `Invalid address or amount`, 401, 403, 503, or 502 if the api is unreachable.
 - **Used by:** `updateDailyRosterRecipient` in `DailyPaymentAmountsScreen`.
-- **Auth:** Bearer session. The api allows an initiator or founder only.
+- **Auth:** Bearer session. The api allows at least initiator (initiator and founder) only; fond and software_developer are below that minimum.
 
 ## Endpoint: POST /funding/daily-roster/recipients/delete
 
 - **Purpose:** Same-origin Bearer proxy of api `POST /funding/daily-roster/recipients/delete` with `{ address }`. Removes one daily recipient.
 - **Errors:** Upstream 400 `Unknown address`, 401, 403, 503, or 502 if the api is unreachable.
 - **Used by:** `deleteDailyRosterRecipient` in `DailyPaymentAmountsScreen`.
-- **Auth:** Bearer session. The api allows an initiator or founder only.
+- **Auth:** Bearer session. The api allows at least initiator (initiator and founder) only; fond and software_developer are below that minimum.
 
 ## Endpoint: POST /funding/daily-roster/moderators
 
 - **Purpose:** Same-origin Bearer proxy of api `POST /funding/daily-roster/moderators` with `{ accountId, amountUsd }`. Appends one moderator stipend for that person.
 - **Errors:** Upstream 400 `Invalid person or amount`, `Unknown person`, `Person has no Lightning address`, or `Address already listed`, 401, 403, 503, or 502 if the api is unreachable.
 - **Used by:** `addDailyRosterModerator` in `DailyPaymentModeratorsScreen`.
-- **Auth:** Bearer session. The api allows an initiator or founder only.
+- **Auth:** Bearer session. The api allows at least initiator (initiator and founder) only; fond and software_developer are below that minimum.
 
 ## Endpoint: POST /funding/daily-roster/moderators/update
 
 - **Purpose:** Same-origin Bearer proxy of api `POST /funding/daily-roster/moderators/update` with `{ address, amountUsd }`. Changes one moderator stipend.
 - **Errors:** Upstream 400 `Unknown address` or `Invalid address or amount`, 401, 403, 503, or 502 if the api is unreachable.
 - **Used by:** `updateDailyRosterModerator` in `DailyPaymentModeratorsScreen`.
-- **Auth:** Bearer session. The api allows an initiator or founder only.
+- **Auth:** Bearer session. The api allows at least initiator (initiator and founder) only; fond and software_developer are below that minimum.
 
 ## Endpoint: POST /funding/daily-roster/moderators/delete
 
 - **Purpose:** Same-origin Bearer proxy of api `POST /funding/daily-roster/moderators/delete` with `{ address }`. Removes one moderator.
 - **Errors:** Upstream 400 `Unknown address`, 401, 403, 503, or 502 if the api is unreachable.
 - **Used by:** `deleteDailyRosterModerator` in `DailyPaymentModeratorsScreen`.
-- **Auth:** Bearer session. The api allows an initiator or founder only.
+- **Auth:** Bearer session. The api allows at least initiator (initiator and founder) only; fond and software_developer are below that minimum.
 
 ## Endpoint: POST /funding/daily-roster/moderators/payments
 
 - **Purpose:** Same-origin Bearer proxy of api `POST /funding/daily-roster/moderators/payments` with `{ enabled }` (boolean). Sets the moderator payments switch only.
 - **Errors:** Upstream 400 `Invalid payments switch`, 401, 403, 503, or 502 if the api is unreachable.
 - **Used by:** `saveDailyRosterModeratorPayments` in `DailyPaymentModeratorsScreen`.
-- **Auth:** Bearer session. The api allows an initiator or founder only.
+- **Auth:** Bearer session. The api allows at least initiator (initiator and founder) only; fond and software_developer are below that minimum.
 
 ## Endpoint: GET /funding/applications/[accountId]
 
 - **Purpose:** Same-origin Bearer proxy of api `GET /funding/applications/:accountId` (staff review payload: account, grant, living-room posts).
 - **Errors:** Upstream 401/403/404/503, or 502 if the api is unreachable.
 - **Used by:** `fetchFundingApplication` via `FundingApplicationDetailScreen` on `/grants/applications/[accountId]`.
-- **Auth:** Bearer session; the api requires founder or moderator.
+- **Auth:** Bearer session; the api requires at least moderator.
 
 ## Endpoint: POST /funding/trial
 
 - **Purpose:** Same-origin Bearer proxy of api `POST /funding/trial` with `{ accountId }`. Target must be effective pending.
 - **Errors:** Upstream 400/401/403/404/409/503, or 502 if the api is unreachable.
 - **Used by:** `proxyFundingTrialPost` (API still exposes trial; the staff UI no longer calls it).
-- **Auth:** Bearer (founder or moderator).
+- **Auth:** Bearer (at least moderator).
 
 ## Endpoint: POST /funding/admit
 
 - **Purpose:** Same-origin Bearer proxy of api `POST /funding/admit` with `{ accountId }`. Target pending or trial.
 - **Errors:** Upstream 400/401/403/404/409/503, or 502 if the api is unreachable. A 409 `{ error: 'All grant places are taken' }` means the round has no free place; `postFundingAdmit` throws `FUNDING_PLACES_FULL_ERROR` for it.
 - **Used by:** `postFundingAdmit` in `FundingApplicationDetailScreen`.
-- **Auth:** Bearer (founder or moderator).
+- **Auth:** Bearer (at least moderator).
 
 ## Endpoint: POST /funding/reject
 
 - **Purpose:** Same-origin Bearer proxy of api `POST /funding/reject` with `{ accountId }`. The subject may re-apply.
 - **Errors:** Upstream 400/401/403/404/409/503, or 502 if the api is unreachable.
 - **Used by:** `postFundingReject` in `FundingApplicationDetailScreen`.
-- **Auth:** Bearer (founder or moderator).
+- **Auth:** Bearer (at least moderator).
 
 ## Endpoint: GET /forum/messages/[id]
 
-- **Purpose:** Same-origin Bearer proxy of api GET `/messages/:id`. App path is `/forum/messages/[id]` so HTML `/messages/[id]` can stay the page. Staff (founder/moderator) receive a soft-hidden row with `deletedAt` / `deletedBy`; unsigned/non-staff hidden ids stay 404.
+- **Purpose:** Same-origin Bearer proxy of api GET `/messages/:id`. App path is `/forum/messages/[id]` so HTML `/messages/[id]` can stay the page. Staff (at least moderator) receive a soft-hidden row with `deletedAt` / `deletedBy`; unsigned/non-staff hidden ids stay 404.
 - **Errors:** Upstream 401/403/404, or 502 if the api is unreachable.
 - **Used by:** `fetchForumMessage` via `PublicMessageLoader` on `/messages/[id]`.
-- **Auth:** Bearer; staff hide-stamps only when the api role is founder or moderator.
+- **Auth:** Bearer; staff hide-stamps only when the api role is at least moderator.
 
 ## Endpoint: DELETE /forum/messages/[id]
 
@@ -1202,3 +1269,34 @@
 - **Errors:** 400 invalid body, 401 without a session, 404 when the thread or message is missing, 503 not configured, 502 upstream.
 - **Used by:** `translateConversationMessage` from `NoteTranslate` on inbox and moderator-room prose.
 - **Auth:** Forwards Bearer authorization. The api requires a participant session.
+
+## Endpoint: GET /fond/payouts
+
+- **Purpose:** Same-origin Bearer proxy of api `GET /fond/payouts`. Lists today's open Fond payout rows (`id`, `kind`, `status`, `utcDay`, `paymentHash`) in the api's order; it carries no amounts. `paymentHash` is a string or null and may be absent from an older api.
+- **Auth:** Bearer session of the account named `FOND_USERNAME`. The api answers 403 `Fond only` for another session and 404 when its Fond surface is off.
+- **Returns:** Upstream 200 `{ payouts: [{ id, kind, status, utcDay, paymentHash }] }`, where `paymentHash` is a string or null and may be absent from an older api.
+- **Errors:** Upstream 401 without a Bearer session, 403 for another account, 404 when the surface is off, 503 when the queue is unavailable, or 502 when this proxy cannot reach the api.
+- **Used by:** `fetchFondPayouts` through `runFondPayoutTick`; the route is also covered by the e2e proxy spec.
+
+## Endpoint: POST /fond/payouts/[id]/invoice
+
+- **Purpose:** Same-origin Bearer proxy of api `POST /fond/payouts/:id/invoice`. The api converts the row's stored USD amount at the current spot and returns `{ id, bolt11, paymentHash, sparkInvoice }`; the app pays `sparkInvoice`, or `bolt11` without one or after the wallet refused it at prepare, once and sends no proof.
+- **Auth:** Bearer session of the Fond account. The api answers 403 `Fond only` for another session.
+- **Returns:** Upstream 200 `{ id, bolt11, paymentHash, sparkInvoice }`, with `sparkInvoice` a string or null. After the payment, the api detects the send by payment hash, BOLT11, or Spark invoice string and settles the row itself.
+- **Errors:** Upstream 404 for an unknown or malformed id, 409 in progress / not payable / amount below one sat, 401, 403, 503, or 502 when unreachable.
+
+## Endpoint: PUT /fond/deposit-address
+
+- **Purpose:** Same-origin Bearer proxy of api `PUT /fond/deposit-address`. Body `{ address }`: the Fond wallet's static Bitcoin deposit address, read from the wallet SDK in the Fond member's signed-in app. The api stores it idempotently and returns it as `onchainAddress` in `GET /fond/summary`.
+- **Auth:** Bearer session of the Fond account. The api answers 403 for another session and 404 when its Fond surface is off.
+- **Returns:** Upstream 200 `{ address }`.
+- **Errors:** Upstream 400 for an invalid address, 401 without a Bearer session, 403 for another account, 404 when the surface is off, 503 when the api cannot store it now, or 502 when this proxy cannot reach the api.
+- **Used by:** `putFondDepositAddress` through `registerFondDepositAddress` in `FondDepositSync`.
+
+## Endpoint: GET /fonds/[username]/summary
+
+- **Purpose:** Same-origin public proxy of api `GET /fond/summary` for the Fond page. The 200 body is `{ username, receivedSats, paidOutSats, feesSats, balanceSats, balanceSyncedAt, payoutsPaid, payoutsPaidUsd, onchainAddress }`; `balanceSats` and `balanceSyncedAt` may be null, and `payoutsPaidUsd` is the stored two-decimal figure. `onchainAddress` is the Fond wallet's registered deposit address or null; an api that does not send it yet reads as null. The route answers 404 when the body's `username` is not the path handle, and answers a malformed 200 body with 502.
+- **Auth:** Public, no session.
+- **Returns:** Upstream 200 with `Cache-Control: no-store`, or the route's own 404 `{ error: "Not found" }`.
+- **Errors:** Upstream 404 when the api runs without the Fond, 503 `{ error }` on failure, 502 when the api is unreachable or its 200 body is invalid, or the route's 404 for another handle.
+- **Used by:** `fetchFondSummary` through `FondSummaryLoader` on `/fonds/[username]`.

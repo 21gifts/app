@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { listenForHeldShareLabels } from '@/lib/held-shares';
 import { reportWallet } from '@/lib/wallet/wallet-report';
 import { listenForWalletPhrase, refreshWallet } from '@/lib/wallet/wallet-service';
 import { listenForWalletSetup } from '@/lib/wallet/wallet-setup';
@@ -12,7 +13,9 @@ export const WALLET_REPORT_INTERVAL_MS = 5 * 60_000;
 /**
  * Keeps the wallet connection synchronized with the tab-memory phrase, and
  * runs the one-time wallet setup in the background once the phrase is there
- * and the account needs it. The phrase listener is added first, so it opens
+ * and the account needs it, and labels the boxes the member keeps for others
+ * that have no owner on the api yet ({@link listenForHeldShareLabels}). The
+ * phrase listener is added first, so it opens
  * the connection the setup then reuses. While signed in, it sends the wallet
  * data report after every successful wallet read (login, each sync, after a
  * payment) and reads the synced balance every
@@ -24,7 +27,9 @@ export function WalletSync(): null {
   useEffect(() => {
     const stopPhrase = listenForWalletPhrase();
     const stopSetup = listenForWalletSetup();
+    const stopLabels = listenForHeldShareLabels();
     return () => {
+      stopLabels();
       stopSetup();
       stopPhrase();
     };

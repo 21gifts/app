@@ -3956,12 +3956,15 @@ describe('ForumBoard', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('shows Founder, Moderator, and Verified tags for those roles', () => {
+  it('shows Founder, Moderator, Director, Fond, Software Developer, Initiator, and Verified tags', () => {
     renderWithLocale(
       <ForumBoard
         messages={[
           { ...SAMPLE, id: 'm-founder', role: 'founder' },
           { ...SAMPLE, id: 'm-mod', name: 'Bob', role: 'moderator' },
+          { ...SAMPLE, id: 'm-dir', name: 'Dora', role: 'director' },
+          { ...SAMPLE, id: 'm-fond', name: 'Fiona', role: 'fond' },
+          { ...SAMPLE, id: 'm-dev', name: 'Dev', role: 'software_developer' },
           { ...SAMPLE, id: 'm-init', name: 'Ivy', role: 'initiator' },
           { ...SAMPLE, id: 'm-ver', name: 'Carol', role: 'verified' },
         ]}
@@ -3979,16 +3982,29 @@ describe('ForumBoard', () => {
     );
     expect(screen.getByRole('button', { name: 'Founder' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Moderator' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Director' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fond' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Software Developer' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Initiator' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Verified' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Director' }));
+    expect(screen.getByRole('status').textContent).toBe(
+      'This person is a member of the closed Moderators group, not a moderator.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Director' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fond' }));
+    expect(screen.getByRole('status').textContent).toBe(
+      'This account pays the daily gifts from the 21.gifts fund.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Fond' }));
     fireEvent.click(screen.getByRole('button', { name: 'Initiator' }));
     expect(screen.getByRole('status').textContent).toBe('This person was named an initiator.');
   });
 
-  it('shows a Software Developer label on a basis top-level note as text, not a button', () => {
+  it('shows one Software Developer tag with hint on a note', () => {
     renderWithLocale(
       <ForumBoard
-        messages={[{ ...SAMPLE, staffTag: 'software_developer' }]}
+        messages={[{ ...SAMPLE, role: 'software_developer' }]}
         error={false}
         loading={false}
         posting={false}
@@ -4001,11 +4017,17 @@ describe('ForumBoard', () => {
         {...modeProps('all')}
       />,
     );
-    expect(screen.getByText('Software Developer')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Software Developer' })).toBeNull();
+    const tag = screen.getByRole('button', { name: 'Software Developer' });
+    expect(screen.getAllByText('Software Developer')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Verified' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Moderator' })).toBeNull();
+    fireEvent.click(tag);
+    expect(
+      screen.getByText('This person builds 21.gifts and moderates the living room.'),
+    ).toBeTruthy();
   });
 
-  it('omits the Software Developer label when staffTag is absent', () => {
+  it('omits the Software Developer tag for a basis note', () => {
     renderWithLocale(
       <ForumBoard
         messages={[SAMPLE]}
@@ -4024,7 +4046,7 @@ describe('ForumBoard', () => {
     expect(screen.queryByText('Software Developer')).toBeNull();
   });
 
-  it('shows a Software Developer label on a reply', () => {
+  it('shows one Software Developer tag with hint on a reply', () => {
     renderWithLocale(
       <ForumBoard
         messages={[{ ...SAMPLE, replyCount: 1 }]}
@@ -4041,100 +4063,33 @@ describe('ForumBoard', () => {
         replies={[
           {
             ...SAMPLE,
-            id: 'r-staff',
+            id: 'r-dev',
             name: 'Bob',
-            role: 'basis',
             replyCount: 0,
-            staffTag: 'software_developer',
+            role: 'software_developer',
           },
         ]}
         {...modeProps('all')}
       />,
     );
-    expect(screen.getByText('Software Developer')).toBeTruthy();
-  });
-
-  it('hides the Verified button when Software Developer is shown on a top-level note', () => {
-    renderWithLocale(
-      <ForumBoard
-        messages={[{ ...SAMPLE, role: 'verified', staffTag: 'software_developer' }]}
-        error={false}
-        loading={false}
-        posting={false}
-        draft=""
-        onDraftChange={() => undefined}
-        onPost={() => undefined}
-        onRetry={() => undefined}
-        formError={null}
-        {...idleProps}
-        {...modeProps('all')}
-      />,
-    );
-    expect(screen.getByText('Software Developer')).toBeTruthy();
+    const tag = screen.getByRole('button', { name: 'Software Developer' });
+    expect(screen.getAllByText('Software Developer')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Verified' })).toBeNull();
+    fireEvent.click(tag);
+    expect(
+      screen.getByText('This person builds 21.gifts and moderates the living room.'),
+    ).toBeTruthy();
   });
 
-  it('hides the Verified button when Software Developer is shown on a reply', () => {
-    renderWithLocale(
-      <ForumBoard
-        messages={[{ ...SAMPLE, replyCount: 1 }]}
-        error={false}
-        loading={false}
-        posting={false}
-        draft=""
-        onDraftChange={() => undefined}
-        onPost={() => undefined}
-        onRetry={() => undefined}
-        formError={null}
-        {...idleProps}
-        expandedId="m1"
-        replies={[
-          {
-            ...SAMPLE,
-            id: 'r-staff-verified',
-            name: 'Bob',
-            role: 'verified',
-            replyCount: 0,
-            staffTag: 'software_developer',
-          },
-        ]}
-        {...modeProps('all')}
-      />,
-    );
-    expect(screen.getByText('Software Developer')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Verified' })).toBeNull();
-  });
-
-  it('keeps the Moderator button and Software Developer label together', () => {
-    renderWithLocale(
-      <ForumBoard
-        messages={[{ ...SAMPLE, role: 'moderator', staffTag: 'software_developer' }]}
-        error={false}
-        loading={false}
-        posting={false}
-        draft=""
-        onDraftChange={() => undefined}
-        onPost={() => undefined}
-        onRetry={() => undefined}
-        formError={null}
-        {...idleProps}
-        {...modeProps('all')}
-      />,
-    );
-    expect(screen.getByRole('button', { name: 'Moderator' })).toBeTruthy();
-    expect(screen.getByText('Software Developer')).toBeTruthy();
-  });
-
-  it('hides Verified and External when Software Developer is shown on a verified nostr note', () => {
+  it('shows one Software Developer tag and no Verified or External badge on a nostr note', () => {
     renderWithLocale(
       <ForumBoard
         messages={[
           {
             ...SAMPLE,
             via: 'nostr',
-            role: 'verified',
+            role: 'software_developer',
             payable: false,
-            staffTag: 'software_developer',
           },
         ]}
         error={false}
@@ -4149,29 +4104,9 @@ describe('ForumBoard', () => {
         {...modeProps('all')}
       />,
     );
-    expect(screen.getByText('Software Developer')).toBeTruthy();
+    expect(screen.getAllByText('Software Developer')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Verified' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'External' })).toBeNull();
-  });
-
-  it('keeps the External button and Software Developer label together', () => {
-    renderWithLocale(
-      <ForumBoard
-        messages={[{ ...SAMPLE, via: 'nostr', payable: false, staffTag: 'software_developer' }]}
-        error={false}
-        loading={false}
-        posting={false}
-        draft=""
-        onDraftChange={() => undefined}
-        onPost={() => undefined}
-        onRetry={() => undefined}
-        formError={null}
-        {...idleProps}
-        {...modeProps('all')}
-      />,
-    );
-    expect(screen.getByRole('button', { name: 'External' })).toBeTruthy();
-    expect(screen.getByText('Software Developer')).toBeTruthy();
   });
 
   it('shows Founder, Moderator, and Verified tags on replies', () => {
@@ -4247,7 +4182,7 @@ describe('ForumBoard', () => {
     expect(screen.getByRole('status').textContent).toContain('not paid back');
   });
 
-  it("shows the loan repayment link only for the viewer's own funded live credit", () => {
+  it("shows funded and collecting repayment links only for the viewer's own live credit", () => {
     const funded = {
       ...SAMPLE,
       accountId: 'acc-ada',
@@ -4285,9 +4220,12 @@ describe('ForumBoard', () => {
     rerender(board({ ...funded, accountId: 'acc-bob' }));
     expect(screen.queryByRole('link', { name: 'Repay your loan' })).toBeNull();
     rerender(board({ ...funded, sats: 20999 }));
-    expect(screen.queryByRole('link', { name: 'Repay your loan' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Pay early or end collecting' })).toBeTruthy();
+    rerender(board({ ...funded, sats: 20999, goalClosedAt: '2026-10-03T10:00:00.000Z' }));
+    expect(screen.getByRole('link', { name: 'Repay your loan' })).toBeTruthy();
     rerender(board({ ...funded, deletedAt: '2026-08-29T15:00:00.000Z' }));
     expect(screen.queryByRole('link', { name: 'Repay your loan' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Pay early or end collecting' })).toBeNull();
   });
 
   it('shows a #Shop pill on a top-level shop note and hides the raw hashtag', () => {
@@ -9866,7 +9804,7 @@ describe('ForumBoard in-app wallet pay', () => {
     expect(payFromWallet).toHaveBeenCalledWith({ type: 'input', input: SPARK_INVOICE });
   });
 
-  it('shows Send ₿1 on a post and on a reply', () => {
+  it('shows Send ₿1 on a post and on a reply without a loaded account amount', () => {
     renderWithLocale(
       <ForumBoard
         messages={[{ ...SAMPLE, accountId: 'acc-ada' }]}
@@ -9898,6 +9836,80 @@ describe('ForumBoard in-app wallet pay', () => {
     );
     expect(screen.getAllByRole('button', { name: 'Send ₿1' })).toHaveLength(2);
     expect(screen.queryByText('Send ₿1')).toBeNull();
+  });
+
+  it.each([
+    ['en', 'Send ₿21'],
+    ['de', '₿21 senden'],
+    ['es', 'Enviar ₿21'],
+    ['fil', 'Magpadala ng ₿21'],
+  ] as const)('names the stored heart amount in %s', (locale, label) => {
+    renderWithLocale(
+      <ForumBoard
+        messages={[{ ...SAMPLE, accountId: 'acc-ada' }]}
+        error={false}
+        loading={false}
+        posting={false}
+        draft=""
+        onDraftChange={() => undefined}
+        onPost={() => undefined}
+        onRetry={() => undefined}
+        formError={null}
+        {...idleProps}
+        heartViewerId="acc_viewer"
+        heartViewerSats={21}
+        onHeartTip={() => undefined}
+        {...modeProps('all')}
+      />,
+      locale,
+    );
+    const heart = screen.getByRole('button', { name: label });
+    expect(heart.getAttribute('title')).toBe(label);
+  });
+
+  it('keeps the plain heart name without an account', () => {
+    renderWithLocale(
+      <ForumBoard
+        messages={[{ ...SAMPLE, accountId: 'acc-ada' }]}
+        error={false}
+        loading={false}
+        posting={false}
+        draft=""
+        onDraftChange={() => undefined}
+        onPost={() => undefined}
+        onRetry={() => undefined}
+        formError={null}
+        {...idleProps}
+        heartViewerId="acc_viewer"
+        onHeartTip={() => undefined}
+        {...modeProps('all')}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Send ₿1' })).toBeTruthy();
+  });
+
+  it('formats the named heart amount with the app grouping style', () => {
+    renderWithLocale(
+      <ForumBoard
+        messages={[{ ...SAMPLE, accountId: 'acc-ada' }]}
+        error={false}
+        loading={false}
+        posting={false}
+        draft=""
+        onDraftChange={() => undefined}
+        onPost={() => undefined}
+        onRetry={() => undefined}
+        formError={null}
+        {...idleProps}
+        heartViewerId="acc_viewer"
+        heartViewerSats={1_000}
+        onHeartTip={() => undefined}
+        {...modeProps('all')}
+      />,
+      'en',
+    );
+    const heart = screen.getByRole('button', { name: "Send ₿1'000" });
+    expect(heart.getAttribute('title')).toBe("Send ₿1'000");
   });
 
   it('hides Send ₿1 on a post and a reply whose author cannot receive', () => {
@@ -10775,6 +10787,86 @@ describe('ForumBoard loan block', () => {
     expect(screen.getByLabelText('Amount to lend')).toBe(amountField());
   });
 
+  it('hides every contribution entry point on an unexpanded closed loan card', () => {
+    const onPayOpen = vi.fn();
+    const onHeartTip = vi.fn();
+    renderWithLocale(
+      board({
+        messages: [{ ...LOAN, goalClosedAt: '2026-10-03T10:00:00.000Z' }],
+        onPayOpen,
+        onHeartTip,
+      }),
+    );
+    expect(screen.getByRole('region', { name: 'Loan request' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Lend' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send ₿1' })).toBeNull();
+    expect(screen.queryByLabelText('Amount to lend')).toBeNull();
+    expect(onPayOpen).not.toHaveBeenCalled();
+    expect(onHeartTip).not.toHaveBeenCalled();
+  });
+
+  it('cancels and hides a contribution sheet when its loan is already closed', () => {
+    const onPayCancel = vi.fn();
+    renderWithLocale(
+      board({
+        messages: [{ ...LOAN, goalClosedAt: '2026-10-03T10:00:00.000Z' }],
+        expandedId: 'loan1',
+        replies: [],
+        payMessageId: 'loan1',
+        payHost: 'card',
+        payDraft: '210',
+        payInvoice: { messageId: 'loan1', pr: 'lnbc1', amountSats: 210 },
+        replyPayPreview: 'Count me in!',
+        onPayCancel,
+      }),
+    );
+    expect(onPayCancel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    expect(screen.queryByLabelText('Amount to lend')).toBeNull();
+    expect(document.querySelector('[data-loan-notice]')).toBeNull();
+  });
+
+  it('posts a free text reaction after an expanded loan refreshes to closed', () => {
+    const freeReaction = vi.fn();
+    const paidReply = vi.fn();
+
+    function RefreshingLoan({ closed }: { closed: boolean }): ReactElement {
+      const [amount, setAmount] = useState('');
+      return board({
+        messages: [
+          {
+            ...LOAN,
+            ...(closed ? { goalClosedAt: '2026-10-03T10:00:00.000Z' } : {}),
+          },
+        ],
+        expandedId: 'loan1',
+        replies: [],
+        replyDraft: 'Count me in!',
+        replyAmountDraft: amount,
+        onReplyAmountDraftChange: setAmount,
+        onReplyPost: () => {
+          if (amount === '') {
+            freeReaction();
+          } else {
+            paidReply();
+          }
+        },
+      });
+    }
+
+    const view = renderWithLocale(<RefreshingLoan closed={false} />);
+    const amount = screen.getByLabelText('Amount to lend') as HTMLInputElement;
+    fireEvent.change(amount, { target: { value: '210' } });
+    expect(amount.value).toBe('210');
+    view.rerender(<RefreshingLoan closed />);
+    expect(screen.queryByLabelText('Amount to lend')).toBeNull();
+    const reactionForm = screen.getByLabelText('Your reaction').closest('form');
+    expect(reactionForm).not.toBeNull();
+    fireEvent.click(within(reactionForm as HTMLFormElement).getByRole('button', { name: 'Post' }));
+    expect(freeReaction).toHaveBeenCalledTimes(1);
+    expect(paidReply).not.toHaveBeenCalled();
+  });
+
   it('focuses the amount field of an open card and reveals its form in the scrollport', () => {
     const onToggleExpand = vi.fn();
     renderWithLocale(
@@ -11046,6 +11138,97 @@ describe('ForumBoard author who cannot receive', () => {
     expect((screen.getByLabelText('Amount') as HTMLInputElement).disabled).toBe(true);
   });
 
+  it('renders the shared hearts section under an expanded thread and hides it when empty', () => {
+    const { rerender } = renderWithLocale(
+      board({
+        expandedId: 'm1',
+        replies: [],
+        replyHearts: [
+          {
+            accountId: 'acc_grace',
+            name: 'Grace',
+            role: 'moderator' as const,
+            sats: 21,
+            createdAt: '2026-08-28T12:02:00.000Z',
+            amountUsd: '0.02',
+            amountChf: null,
+            amountEur: null,
+            amountPhp: null,
+          },
+        ],
+      }),
+    );
+    expect(screen.getByRole('heading', { name: 'Hearts (1)' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Grace' }).getAttribute('href')).toBe(
+      '/members/acc_grace',
+    );
+    expect(screen.getByRole('region', { name: 'Hearts (1)' }).textContent).toContain('₿21');
+    rerender(
+      <LocaleProvider locale="en" messages={getCatalog('en')}>
+        <ThemeProvider>{board({ expandedId: 'm1', replies: [] })}</ThemeProvider>
+      </LocaleProvider>,
+    );
+    expect(screen.queryByRole('heading', { name: /^Hearts/ })).toBeNull();
+  });
+
+  it('uses USD for signed-out hearts on an English surface despite a stale CHF preference', () => {
+    renderWithLocale(
+      board({
+        viewerAccountId: null,
+        expandedId: 'm1',
+        replies: [],
+        replyHearts: [
+          {
+            accountId: 'acc_grace',
+            name: 'Grace',
+            role: 'moderator',
+            sats: 21,
+            createdAt: '2026-08-28T12:02:00.000Z',
+            amountUsd: '0.02',
+            amountChf: '0.01',
+            amountEur: null,
+            amountPhp: null,
+          },
+        ],
+      }),
+      'en',
+      'ch',
+      'CHF',
+    );
+    const hearts = screen.getByRole('region', { name: 'Hearts (1)' });
+    expect(hearts.textContent).toContain('$0.02');
+    expect(hearts.textContent).not.toContain('CHF 0.01');
+  });
+
+  it('uses the signed-in member fiat preference for hearts', () => {
+    renderWithLocale(
+      board({
+        heartViewerId: 'acc-ada',
+        expandedId: 'm1',
+        replies: [],
+        replyHearts: [
+          {
+            accountId: 'acc_grace',
+            name: 'Grace',
+            role: 'moderator',
+            sats: 21,
+            createdAt: '2026-08-28T12:02:00.000Z',
+            amountUsd: '0.02',
+            amountChf: '0.01',
+            amountEur: null,
+            amountPhp: null,
+          },
+        ],
+      }),
+      'en',
+      'ch',
+      'CHF',
+    );
+    const hearts = screen.getByRole('region', { name: 'Hearts (1)' });
+    expect(hearts.textContent).toContain('CHF 0.01');
+    expect(hearts.textContent).not.toContain('$0.02');
+  });
+
   it('shows the label and a disabled gift on a reply in the thread', () => {
     const onPayOpen = vi.fn();
     renderWithLocale(
@@ -11144,6 +11327,77 @@ describe('ForumBoard author who cannot receive', () => {
     expect(screen.getByRole('alert').textContent).toBe(
       "The author's wallet cannot receive this Bitcoin payment",
     );
+  });
+
+  it('shows the localized closed-loan line after a refused heart', () => {
+    renderWithLocale(
+      board({
+        messages: [{ ...SAMPLE, accountId: 'acc-bob' }],
+        onHeartTip: () => undefined,
+        heartTipViews: {
+          m1: { pressed: false, plusOne: false, needsBalance: false, creditClosed: true },
+        },
+      }),
+      'de',
+    );
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Dieser Kredit sammelt nicht mehr und kann kein weiteres Geld erhalten.',
+    );
+  });
+
+  it('keeps a refused-heart alert after a refresh closes the stale-open loan', () => {
+    const loan: ForumMessage = {
+      ...NOTE,
+      id: 'loan1',
+      sats: 10_500,
+      goalSats: 21_000,
+      goalRepayable: true,
+      goalTermDays: 30,
+    };
+    const props: Partial<ForumBoardProps> = {
+      messages: [loan],
+      onHeartTip: () => undefined,
+    };
+    const view = renderWithLocale(board(props));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Send ₿1' })).toBeTruthy();
+
+    const refused = {
+      ...props,
+      heartTipViews: {
+        loan1: { pressed: false, plusOne: false, needsBalance: false, creditClosed: true },
+      },
+    };
+    view.rerender(
+      <LocaleProvider locale="en" messages={getCatalog('en')}>
+        <ThemeProvider>{board(refused)}</ThemeProvider>
+      </LocaleProvider>,
+    );
+    expect(screen.getByRole('alert').textContent).toBe(
+      'This loan is no longer collecting and cannot receive more money.',
+    );
+    expect(screen.getByRole('button', { name: 'Send ₿1' })).toBeTruthy();
+
+    view.rerender(
+      <LocaleProvider locale="en" messages={getCatalog('en')}>
+        <ThemeProvider>
+          {board({
+            ...refused,
+            messages: [
+              {
+                ...loan,
+                goalClosedAt: '2026-10-03T10:00:00.000Z',
+              },
+            ],
+          })}
+        </ThemeProvider>
+      </LocaleProvider>,
+    );
+    expect(screen.getByRole('alert').textContent).toBe(
+      'This loan is no longer collecting and cannot receive more money.',
+    );
+    expect(screen.queryByRole('button', { name: 'Send ₿1' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Lend' })).toBeNull();
   });
 
   it('cancels an open gift sheet when a refresh says the reply author cannot receive', () => {

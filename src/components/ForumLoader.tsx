@@ -34,6 +34,7 @@ import {
 } from '@/lib/stats-money';
 import {
   CannotReceiveError,
+  CreditClosedError,
   dismissForumLaws,
   fetchComposeTarget,
   fetchMessages,
@@ -55,9 +56,11 @@ import {
 } from '@/lib/api';
 import {
   FORUM_MESSAGE_MAX_LENGTH,
+  accountHeartSats,
   type AmountUnit,
   type ForumGoalCurrency,
   type ForumMessage,
+  type HeartSender,
   type ForumPlacePin,
 } from '@/lib/api-types';
 import { bumpUnreadAppBadgeEpoch, refreshUnreadAppBadge } from '@/lib/app-badge';
@@ -97,7 +100,7 @@ import { MissingRequirementsError, nextPostRequirement } from '@/lib/missing-req
 import { closeLocalPushNotifications, pushTagForNotification } from '@/lib/push';
 import { replyTextIsTooLong } from '@/lib/entry-text';
 import { authorCannotReceive, isOwnNote, isReplyPaymentExempt, roleAtLeast } from '@/lib/roles';
-import { returnToView } from '@/lib/view-history';
+import { loginHref, returnToView } from '@/lib/view-history';
 import { useAuthStore } from '@/stores/auth-store';
 import { PAY_POLL_MS } from '@/lib/payment-link';
 
@@ -161,6 +164,15 @@ function revokeObjectUrlIfPresent(url: string | undefined): void {
   if (url !== undefined && url !== '') {
     URL.revokeObjectURL(url);
   }
+}
+
+/**
+ * `/login` for a signed-out visitor, carrying this view so a login returns here.
+ *
+ * @returns {@link loginHref} of the current pathname and query.
+ */
+function currentLoginHref(): string {
+  return loginHref(`${window.location.pathname}${window.location.search}`);
 }
 
 /**
@@ -577,6 +589,7 @@ export function ForumLoader({
   expandedIdRef.current = expandedId;
   const prevExpandedIdRef = useRef<string | null>(null);
   const [replies, setReplies] = useState<ForumMessage[] | null>(null);
+  const [replyHearts, setReplyHearts] = useState<HeartSender[]>([]);
   const repliesRef = useRef(replies);
   repliesRef.current = replies;
   const heartCounts = useMemo(() => {
@@ -603,6 +616,11 @@ export function ForumLoader({
   const { onHeartTip, heartTipViews } = useHeartTip({
     readOnly: session === null,
     heartCounts,
+    onPaid: () => {
+      if (expandedIdRef.current !== null) {
+        setRepliesAttempt((n) => n + 1);
+      }
+    },
   });
   const [repliesLoading, setRepliesLoading] = useState(false);
   const [repliesError, setRepliesError] = useState(false);
@@ -991,7 +1009,7 @@ export function ForumLoader({
           }
         } catch (err) {
           if (!cancelled && activeSession === null && err instanceof PublicForumUnauthorizedError) {
-            returnToView('/login', router);
+            returnToView(currentLoginHref(), router);
             return;
           }
           // Keep the current pages and cursor so a later intersection may retry.
@@ -1035,7 +1053,7 @@ export function ForumLoader({
       return;
     }
     if (session === null && feedMode !== 'active') {
-      returnToView('/login', router);
+      returnToView(currentLoginHref(), router);
       return;
     }
     let cancelled = false;
@@ -1314,6 +1332,7 @@ export function ForumLoader({
     setRepliesError(false);
     if (expandedChanged) {
       setReplies(null);
+      setReplyHearts([]);
     }
     void (async () => {
       try {
@@ -1327,6 +1346,7 @@ export function ForumLoader({
           }
           const filtered = next.filter((row) => !deletedIds.current.has(row.id));
           setReplies(filtered);
+          setReplyHearts(next.hearts ?? []);
           const hiddenForThread = hiddenReplyCounts.current.get(expandedId);
           if (hiddenForThread !== undefined && hiddenForThread > 0) {
             setMessages((prev) => {
@@ -2290,6 +2310,10 @@ export function ForumLoader({
           if (generation !== payPollGeneration.current) {
             return null;
           }
+          if (err instanceof CreditClosedError) {
+            setPayError('creditClosed');
+            return null;
+          }
           if (err instanceof MissingRequirementsError) {
             if (!isRetry && openOverlayForMissing(err.missing)) {
               pendingPostRef.current = () => continuePay(true).then(() => undefined);
@@ -2334,7 +2358,7 @@ export function ForumLoader({
       return;
     }
     if (session === null) {
-      returnToView('/login', router);
+      returnToView(currentLoginHref(), router);
       return;
     }
     const listedParent =
@@ -2379,6 +2403,7 @@ export function ForumLoader({
     if (expandedId === messageId) {
       setExpandedId(null);
       setReplies(null);
+      setReplyHearts([]);
       setRepliesError(false);
       setRepliesLoading(false);
       setReplyDraft('');
@@ -2391,6 +2416,7 @@ export function ForumLoader({
     }
     setExpandedId(messageId);
     setReplies(null);
+    setReplyHearts([]);
     setRepliesLoading(true);
     setRepliesError(false);
     setReplyDraft('');
@@ -2569,6 +2595,12 @@ export function ForumLoader({
       startPayPoll(parentId, baselineSats, false, null, false, true);
     } catch (err) {
       if (generation !== payPollGeneration.current) {
+        return;
+      }
+      if (err instanceof CreditClosedError) {
+        setPayMessageId(parentId);
+        setPayHost('card');
+        setPayError('creditClosed');
         return;
       }
       if (err instanceof WalletRequiredError) {
@@ -3116,6 +3148,7 @@ export function ForumLoader({
           }}
           viewerAccountId={account?.id ?? null}
           heartViewerId={account?.id ?? null}
+          heartViewerSats={account === null ? null : accountHeartSats(account)}
           onHeartTip={onHeartTip}
           heartTipViews={heartTipViews}
           repayLink
@@ -3143,6 +3176,7 @@ export function ForumLoader({
           expandedId={expandedId}
           onToggleExpand={onToggleExpand}
           replies={expandedId === null ? null : replies}
+          replyHearts={expandedId === null ? [] : replyHearts}
           repliesLoading={expandedId !== null && repliesLoading}
           repliesError={expandedId !== null && repliesError}
           onRetryReplies={() => {

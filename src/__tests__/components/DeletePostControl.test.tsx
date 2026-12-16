@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 describe('DeletePostControl', () => {
-  it.each(['basis', 'verified'] as const)('hides deletion for %s', (role) => {
+  it.each(['basis', 'verified', 'director'] as const)('hides deletion for %s', (role) => {
     useAuthStore.setState({ session: 'token', account: { ...account, role } });
     renderWithLocale(<DeletePostControl messageId="post" onDeleted={vi.fn()} />);
     expect(screen.queryByRole('button')).toBeNull();
@@ -113,7 +113,7 @@ describe('DeletePostControl', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm deletion' }));
     await waitFor(() => expect(onDeleted).toHaveBeenCalledWith('post'));
   });
-  it.each(['basis', 'verified'] as const)('hides reply deletion for %s', (role) => {
+  it.each(['basis', 'verified', 'director'] as const)('hides reply deletion for %s', (role) => {
     useAuthStore.setState({ session: 'token', account: { ...account, role } });
     renderWithLocale(<DeletePostControl kind="reply" messageId="r1" onDeleted={vi.fn()} />);
     expect(screen.queryByRole('button')).toBeNull();

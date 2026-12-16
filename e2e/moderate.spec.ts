@@ -19,7 +19,7 @@ const HIDDEN = {
 
 async function seedAdaSession(
   page: import('@playwright/test').Page,
-  role: 'basis' | 'verified' | 'moderator' | 'founder' = 'basis',
+  role: 'basis' | 'verified' | 'director' | 'moderator' | 'fond' | 'founder' = 'basis',
 ): Promise<void> {
   await page.addInitScript(() => {
     localStorage.setItem('21gifts.session', 'sess-e2e');
@@ -97,6 +97,15 @@ test('Function: ModerateScreen — staff tools include payout per person', async
   );
   await expect(page.getByText('12%')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Goal/ })).toHaveCount(0);
+});
+
+test('Function: ModerateScreen — staff tools include activity per shop', async ({ page }) => {
+  await seedAdaSession(page, 'moderator');
+  await page.goto('/moderate');
+  await expect(page.getByRole('link', { name: 'Show activity per shop' })).toHaveAttribute(
+    'href',
+    '/moderate/shops',
+  );
 });
 
 test('Function: ModerateScreen — basis visitors see the forbidden copy', async ({ page }) => {
@@ -331,7 +340,6 @@ async function stubModeratorGroupStipend(page: import('@playwright/test').Page):
             cumulativePhp: '280.00',
           },
         ],
-        byRecipient: [],
         byMonth: [],
         fx: {
           quote: 'BTC-USD',
@@ -551,10 +559,45 @@ test('Function: roleAtLeast — a founder opens the Moderators tool from the hub
   await expect(page.getByText('Hello mods')).toBeVisible();
 });
 
+test('Function: roleAtLeast — a fond account inherits the moderator tools', async ({ page }) => {
+  await seedAdaSession(page, 'fond');
+  await stubModeratorGroup(page);
+  await page.goto('/moderate');
+  await page.getByRole('link', { name: 'Moderators chat group' }).click();
+  await expect(page.getByText('Hello mods')).toBeVisible();
+});
+
 test('Function: roleRank — a verified member ranks below the staff room', async ({ page }) => {
   await seedAdaSession(page, 'verified');
   await page.goto('/moderate/group');
   await expect(page.getByText('This room is for moderators.')).toBeVisible();
+});
+
+test('Function: isModeratorGroupMember — a director uses the group from the Menu but gets no staff hub', async ({
+  page,
+}) => {
+  await seedAdaSession(page, 'director');
+  await stubModeratorGroup(page);
+  await page.goto('/moderate');
+  await expect(page.getByText('This page is for moderators.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Hidden notes' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await expect(page.getByRole('link', { name: /^Moderation/ })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Moderators chat group', exact: true }).click();
+  await expect(page).toHaveURL(/\/moderate\/group$/);
+  await expect(page.getByText('Hello mods')).toBeVisible();
+  await expect(page.getByLabel('Your message')).toBeVisible();
+  await expect(page.getByText('This room is for moderators.')).toHaveCount(0);
+});
+
+test('Function: isModeratorGroupMember — a verified member is not in the group', async ({
+  page,
+}) => {
+  await seedAdaSession(page, 'verified');
+  await page.goto('/moderate/group');
+  await expect(page.getByText('This room is for moderators.')).toBeVisible();
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await expect(page.getByRole('link', { name: /^Moderators chat group/ })).toHaveCount(0);
 });
 
 test('Function: fetchModeratorGroup — moderators see Hello mods', async ({ page }) => {

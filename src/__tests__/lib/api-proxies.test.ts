@@ -14,6 +14,7 @@ import {
   proxyAuthPasskeySeedFinishPost,
   proxyMeWalletBackupSeenPost,
   proxyMeWalletHeartsPost,
+  proxyMeWalletCounterpartiesPost,
   proxyMeWalletReportPost,
   proxyMeEventsPost,
   proxyMeWalletPut,
@@ -26,8 +27,13 @@ import {
   proxyMePasskeyRenewAckPost,
   proxyMePasskeyRenewReportPost,
   proxyMeHeldShareDelete,
+  proxyMeHeldShareOwnerPut,
   proxyMeHeldSharePut,
   proxyMeHeldSharesGet,
+  proxyFondPayoutInvoicePost,
+  proxyFondDepositAddressPut,
+  proxyFondPayoutsGet,
+  proxyFondSummaryGet,
   proxyMePreviousWalletDelete,
   proxyMePreviousWalletsGet,
   proxyMeRecoverySharePut,
@@ -43,6 +49,7 @@ import {
   proxyMeForumLawsDismissedPost,
   proxyMeWalletIntroSeenPost,
   proxyMeAmountUnitPost,
+  proxyMeHeartSatsPost,
   proxyMeFiatPost,
   proxyMeLocalePost,
   proxyMeNotificationLevelPost,
@@ -88,8 +95,13 @@ import {
   proxyMessagesGet,
   proxyMessagesHiddenGet,
   proxyMessagesPlacesGet,
+  proxyPublicShopsGet,
+  proxyWalletStatsGet,
+  proxyWalletUsageGet,
   proxyMessagesInvoicePost,
+  proxyMessagesRepaymentClosePost,
   proxyMessagesRepaymentDuePost,
+  proxyMessagesRepaymentPost,
   proxyMessagesPhotoGet,
   proxyMessagesPhotoExtGet,
   proxyMessagesPost,
@@ -121,7 +133,9 @@ import {
   proxyFundingApplicationGet,
   proxyFundingApplicationsGet,
   proxyFundingPayoutDaysGet,
+  proxyShopActivityShopsGet,
   proxyFundingApplyPost,
+  proxyFundingWithdrawPost,
   proxyFundingRejectPost,
   proxyFundingTrialPost,
   proxyViewAboutPhotoGet,
@@ -196,6 +210,24 @@ describe('api proxy wrappers', () => {
     );
     const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
     expect(url.pathname).toBe('/me/wallet/report');
+    expect(new TextDecoder().decode(init.body as ArrayBuffer)).toBe(body);
+    expect((init.headers as Headers).get('authorization')).toBe('Bearer sess');
+  });
+
+  it('proxyMeWalletCounterpartiesPost forwards the body and bearer', async () => {
+    const fetchMock = stubApi();
+    const body = JSON.stringify({
+      payments: [{ id: 'p1', direction: 'in', invoice: 'spark1', paymentHash: null }],
+    });
+    await proxyMeWalletCounterpartiesPost(
+      new Request('http://localhost/me/wallet/counterparties', {
+        method: 'POST',
+        headers: { authorization: 'Bearer sess', 'content-type': 'application/json' },
+        body,
+      }),
+    );
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe('/me/wallet/counterparties');
     expect(new TextDecoder().decode(init.body as ArrayBuffer)).toBe(body);
     expect((init.headers as Headers).get('authorization')).toBe('Bearer sess');
   });
@@ -382,6 +414,22 @@ describe('api proxy wrappers', () => {
     expect(new Headers(init.headers).get('authorization')).toBe('Bearer token');
   });
 
+  it('proxyMeHeldShareOwnerPut hits PUT /me/held-shares/:id/owner', async () => {
+    const fetchMock = stubApi();
+    await proxyMeHeldShareOwnerPut(
+      new Request('http://localhost/me/held-shares/x/owner', {
+        method: 'PUT',
+        headers: { authorization: 'Bearer token' },
+        body: '{"ownerAccountId":"acc_bob"}',
+      }),
+      'a/b',
+    );
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe('/me/held-shares/a%2Fb/owner');
+    expect(init.method).toBe('PUT');
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer token');
+  });
+
   it('proxyMeHeldShareDelete hits DELETE /me/held-shares/:id', async () => {
     const fetchMock = stubApi();
     await proxyMeHeldShareDelete(
@@ -394,6 +442,59 @@ describe('api proxy wrappers', () => {
     const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
     expect(url.pathname).toBe('/me/held-shares/a%2Fb');
     expect(init.method).toBe('DELETE');
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer token');
+  });
+
+  it('proxyFondDepositAddressPut hits PUT /fond/deposit-address with the body', async () => {
+    const fetchMock = stubApi();
+    await proxyFondDepositAddressPut(
+      new Request('http://localhost/fond/deposit-address', {
+        method: 'PUT',
+        headers: { authorization: 'Bearer token', 'content-type': 'application/json' },
+        body: JSON.stringify({ address: 'bc1qx' }),
+      }),
+    );
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe('/fond/deposit-address');
+    expect(init.method).toBe('PUT');
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer token');
+    expect(new TextDecoder().decode(init.body as ArrayBuffer)).toBe('{"address":"bc1qx"}');
+  });
+
+  it('proxyFondPayoutsGet hits GET /fond/payouts', async () => {
+    const fetchMock = stubApi();
+    await proxyFondPayoutsGet(
+      new Request('http://localhost/fond/payouts', {
+        headers: { authorization: 'Bearer token' },
+      }),
+    );
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe('/fond/payouts');
+    expect(init.method).toBe('GET');
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer token');
+  });
+
+  it('proxyFondSummaryGet hits GET /fond/summary without adding auth', async () => {
+    const fetchMock = stubApi();
+    await proxyFondSummaryGet(new Request('http://localhost/fonds/tondo-fond/summary'));
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe('/fond/summary');
+    expect(init.method).toBe('GET');
+    expect(new Headers(init.headers).get('authorization')).toBeNull();
+  });
+
+  it('proxyFondPayoutInvoicePost hits the encoded /fond/payouts/:id/invoice', async () => {
+    const fetchMock = stubApi();
+    await proxyFondPayoutInvoicePost(
+      new Request('http://localhost/fond/payouts/x/invoice', {
+        method: 'POST',
+        headers: { authorization: 'Bearer token' },
+      }),
+      'a/b',
+    );
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe('/fond/payouts/a%2Fb/invoice');
+    expect(init.method).toBe('POST');
     expect(new Headers(init.headers).get('authorization')).toBe('Bearer token');
   });
 
@@ -734,6 +835,13 @@ describe('api proxy wrappers', () => {
     expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/me/amount-unit');
   });
 
+  it('proxyMeHeartSatsPost hits POST /me/heart-sats', async () => {
+    const fetchMock = stubApi();
+    await proxyMeHeartSatsPost(new Request('http://localhost/me/heart-sats', { method: 'POST' }));
+    expect((fetchMock.mock.calls[0]?.[1] as RequestInit).method).toBe('POST');
+    expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/me/heart-sats');
+  });
+
   it('proxyMeLocalePost hits POST /me/locale', async () => {
     const fetchMock = stubApi();
     await proxyMeLocalePost(new Request('http://localhost/me/locale', { method: 'POST' }));
@@ -767,6 +875,18 @@ describe('api proxy wrappers', () => {
     const fetchMock = stubApi();
     await proxyGiftsStatsGet(new Request('http://localhost/gifts/stats'));
     expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/gifts/stats');
+  });
+
+  it('proxyWalletStatsGet hits /wallets/stats', async () => {
+    const fetchMock = stubApi();
+    await proxyWalletStatsGet(new Request('http://localhost/wallets/stats'));
+    expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/wallets/stats');
+  });
+
+  it('proxyWalletUsageGet hits /wallets/usage', async () => {
+    const fetchMock = stubApi();
+    await proxyWalletUsageGet(new Request('http://localhost/wallets/usage'));
+    expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/wallets/usage');
   });
 
   it('proxyGiftsStatsGet forwards recipient', async () => {
@@ -807,6 +927,12 @@ describe('api proxy wrappers', () => {
     const fetchMock = stubApi();
     await proxyMessagesPlacesGet(new Request('http://localhost/forum/messages/places'));
     expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/messages/places');
+  });
+
+  it('proxyPublicShopsGet hits /messages/shops/public', async () => {
+    const fetchMock = stubApi();
+    await proxyPublicShopsGet(new Request('http://localhost/forum/messages/shops/public'));
+    expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/messages/shops/public');
   });
 
   it('proxyMessagesPost hits POST /messages', async () => {
@@ -1218,6 +1344,31 @@ describe('api proxy wrappers', () => {
     expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/messages/a%2Fb/repayment/due');
   });
 
+  it('proxyMessagesRepaymentClosePost hits POST /messages/:id/repayment/close', async () => {
+    const fetchMock = stubApi();
+    await proxyMessagesRepaymentClosePost(
+      new Request('http://localhost/messages/m1/repayment/close', { method: 'POST' }),
+      'a/b',
+    );
+    expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/messages/a%2Fb/repayment/close');
+  });
+
+  it('proxyMessagesRepaymentPost forwards a free-amount body to POST /messages/:id/repayment', async () => {
+    const fetchMock = stubApi();
+    await proxyMessagesRepaymentPost(
+      new Request('http://localhost/messages/m1/repayment', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{"amount":"21"}',
+      }),
+      'a/b',
+    );
+    expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/messages/a%2Fb/repayment');
+    expect(
+      new TextDecoder().decode((fetchMock.mock.calls[0]?.[1] as RequestInit).body as ArrayBuffer),
+    ).toBe('{"amount":"21"}');
+  });
+
   it('proxyViewGet hits /view/:viewKey (encoded)', async () => {
     const fetchMock = stubApi();
     const viewKey = 'a'.repeat(64);
@@ -1360,10 +1511,31 @@ describe('api proxy wrappers', () => {
     expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/funding/apply');
   });
 
+  it('proxyFundingWithdrawPost hits POST /funding/withdraw with the Bearer session', async () => {
+    const fetchMock = stubApi();
+    await proxyFundingWithdrawPost(
+      new Request('http://localhost/funding/withdraw', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer sess' },
+      }),
+    );
+    expect((fetchMock.mock.calls[0]?.[1] as RequestInit).method).toBe('POST');
+    expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/funding/withdraw');
+    expect(
+      new Headers((fetchMock.mock.calls[0]?.[1] as RequestInit).headers).get('authorization'),
+    ).toBe('Bearer sess');
+  });
+
   it('proxyFundingPayoutDaysGet hits GET /funding/payout-days', async () => {
     const fetchMock = stubApi();
     await proxyFundingPayoutDaysGet(new Request('http://localhost/funding/payout-days'));
     expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/funding/payout-days');
+  });
+
+  it('proxyShopActivityShopsGet hits GET /shops/activity/shops', async () => {
+    const fetchMock = stubApi();
+    await proxyShopActivityShopsGet(new Request('http://localhost/shops/activity/shops'));
+    expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/shops/activity/shops');
   });
 
   it('proxyFundingApplicationsGet hits GET /funding/applications', async () => {

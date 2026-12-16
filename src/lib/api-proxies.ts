@@ -383,12 +383,23 @@ export async function proxyMeHeldSharesGet(request: Request): Promise<Response> 
 /**
  * Proxies PUT /me/held-shares/:id (create or replace one share box) to the 21.gifts api.
  *
- * @param request - Incoming App Router request (Bearer session + JSON `{ ciphertext }`).
+ * @param request - Incoming App Router request (Bearer session + JSON `{ ciphertext, ownerAccountId? }`).
  * @param id - Box id from the path.
  * @returns The upstream response.
  */
 export async function proxyMeHeldSharePut(request: Request, id: string): Promise<Response> {
   return proxyApiRequest(request, `/me/held-shares/${encodeURIComponent(id)}`);
+}
+
+/**
+ * Proxies PUT /me/held-shares/:id/owner (label one share box with its owner) to the 21.gifts api.
+ *
+ * @param request - Incoming App Router request (Bearer session + JSON `{ ownerAccountId }`).
+ * @param id - Box id from the path.
+ * @returns The upstream response.
+ */
+export async function proxyMeHeldShareOwnerPut(request: Request, id: string): Promise<Response> {
+  return proxyApiRequest(request, `/me/held-shares/${encodeURIComponent(id)}/owner`);
 }
 
 /**
@@ -400,6 +411,37 @@ export async function proxyMeHeldSharePut(request: Request, id: string): Promise
  */
 export async function proxyMeHeldShareDelete(request: Request, id: string): Promise<Response> {
   return proxyApiRequest(request, `/me/held-shares/${encodeURIComponent(id)}`);
+}
+
+/**
+ * Proxies GET /fond/payouts to the 21.gifts api.
+ *
+ * @param request - Incoming App Router request (Bearer session).
+ * @returns The upstream response.
+ */
+export async function proxyFondPayoutsGet(request: Request): Promise<Response> {
+  return proxyApiRequest(request, '/fond/payouts');
+}
+
+/**
+ * Proxies POST /fond/payouts/:id/invoice to the 21.gifts api.
+ *
+ * @param request - Incoming App Router request (Bearer session).
+ * @param id - Payout row id from the path.
+ * @returns The upstream response.
+ */
+export async function proxyFondPayoutInvoicePost(request: Request, id: string): Promise<Response> {
+  return proxyApiRequest(request, `/fond/payouts/${encodeURIComponent(id)}/invoice`);
+}
+
+/**
+ * Proxies PUT /fond/deposit-address to the 21.gifts api.
+ *
+ * @param request - Incoming App Router request (Bearer session + JSON `{ address }`).
+ * @returns The upstream response.
+ */
+export async function proxyFondDepositAddressPut(request: Request): Promise<Response> {
+  return proxyApiRequest(request, '/fond/deposit-address');
 }
 
 /**
@@ -421,6 +463,16 @@ export async function proxyMeWalletReportPost(request: Request): Promise<Respons
  */
 export async function proxyMeWalletHeartsPost(request: Request): Promise<Response> {
   return proxyApiRequest(request, '/me/wallet/hearts');
+}
+
+/**
+ * Proxies the signed-in member's payment counterparty lookup to the api.
+ *
+ * @param request - Incoming request with session and payment identifiers.
+ * @returns The upstream response.
+ */
+export async function proxyMeWalletCounterpartiesPost(request: Request): Promise<Response> {
+  return proxyApiRequest(request, '/me/wallet/counterparties');
 }
 
 /**
@@ -676,6 +728,16 @@ export function proxyMeAmountUnitPost(request: Request): Promise<Response> {
 }
 
 /**
+ * Proxies POST /me/heart-sats to the 21.gifts api.
+ *
+ * @param request - Incoming App Router request (Bearer session + JSON `{ sats }`).
+ * @returns The upstream response.
+ */
+export function proxyMeHeartSatsPost(request: Request): Promise<Response> {
+  return proxyApiRequest(request, '/me/heart-sats');
+}
+
+/**
  * Proxies POST /me/locale to the 21.gifts api.
  *
  * @param request - Incoming App Router request (Bearer session + JSON body).
@@ -740,6 +802,16 @@ export async function proxyShopActivityGet(request: Request): Promise<Response> 
 }
 
 /**
+ * Proxies GET /shops/activity/shops to the 21.gifts api (staff Bearer).
+ *
+ * @param request - Incoming App Router request (Bearer session).
+ * @returns The upstream response.
+ */
+export async function proxyShopActivityShopsGet(request: Request): Promise<Response> {
+  return proxyApiRequest(request, '/shops/activity/shops');
+}
+
+/**
  * Proxies GET /funding/places to the 21.gifts api.
  *
  * No session is required. The incoming request is forwarded as received.
@@ -784,6 +856,26 @@ export async function proxyFundingGoalGet(request: Request): Promise<Response> {
  */
 export async function proxyMessagesStatsGet(request: Request): Promise<Response> {
   return proxyApiRequest(request, '/messages/stats');
+}
+
+/**
+ * Proxies GET /wallets/stats to the 21.gifts api.
+ *
+ * @param request - Incoming App Router request.
+ * @returns The upstream response.
+ */
+export async function proxyWalletStatsGet(request: Request): Promise<Response> {
+  return proxyApiRequest(request, '/wallets/stats');
+}
+
+/**
+ * Proxies GET /wallets/usage to the 21.gifts api.
+ *
+ * @param request - Incoming App Router request.
+ * @returns The upstream response.
+ */
+export async function proxyWalletUsageGet(request: Request): Promise<Response> {
+  return proxyApiRequest(request, '/wallets/usage');
 }
 
 /**
@@ -869,6 +961,16 @@ export async function proxyFundingApplyPost(request: Request): Promise<Response>
 }
 
 /**
+ * Proxies POST /funding/withdraw to the 21.gifts api.
+ *
+ * @param request - Incoming App Router request (Bearer session, no body).
+ * @returns The upstream response.
+ */
+export async function proxyFundingWithdrawPost(request: Request): Promise<Response> {
+  return proxyApiRequest(request, '/funding/withdraw');
+}
+
+/**
  * Proxies GET /funding/applications to the 21.gifts api (staff Bearer).
  *
  * @param request - Incoming App Router request (Bearer session).
@@ -879,7 +981,7 @@ export async function proxyFundingApplicationsGet(request: Request): Promise<Res
 }
 
 /**
- * Proxies GET /funding/daily-roster to the 21.gifts api (founder/initiator Bearer).
+ * Proxies GET /funding/daily-roster to the 21.gifts api (at least initiator).
  *
  * @param request - Incoming App Router request (Bearer session).
  * @returns The upstream response.
@@ -1190,6 +1292,18 @@ export async function proxyMessagesPlacesGet(request: Request): Promise<Response
 }
 
 /**
+ * Proxies the public GET /messages/shops/public (app path
+ * `/forum/messages/shops/public`). No session; the api's `Cache-Control` is
+ * passed on.
+ *
+ * @param request - Incoming App Router request.
+ * @returns The proxied upstream response.
+ */
+export async function proxyPublicShopsGet(request: Request): Promise<Response> {
+  return proxyApiRequest(request, '/messages/shops/public');
+}
+
+/**
  * Proxies POST /messages to the 21.gifts api (app path `/forum/messages`).
  *
  * @param request - Incoming App Router request (Bearer session + JSON body).
@@ -1382,7 +1496,7 @@ export async function proxyMessagesRepaymentGet(
 /**
  * Proxies POST /messages/:id/repayment to the 21.gifts api.
  *
- * @param request - Incoming App Router request (Bearer session).
+ * @param request - Incoming App Router request (Bearer session, optional JSON `{ amount }`).
  * @param messageId - Credit note id.
  * @returns The upstream response.
  */
@@ -1405,6 +1519,20 @@ export async function proxyMessagesRepaymentDuePost(
   messageId: string,
 ): Promise<Response> {
   return proxyApiRequest(request, `/messages/${encodeURIComponent(messageId)}/repayment/due`);
+}
+
+/**
+ * Proxies POST /messages/:id/repayment/close to the 21.gifts api.
+ *
+ * @param request - Incoming App Router request (Bearer session, no body).
+ * @param messageId - Credit note id.
+ * @returns The upstream response.
+ */
+export async function proxyMessagesRepaymentClosePost(
+  request: Request,
+  messageId: string,
+): Promise<Response> {
+  return proxyApiRequest(request, `/messages/${encodeURIComponent(messageId)}/repayment/close`);
 }
 
 /**
@@ -1842,4 +1970,14 @@ export async function proxyMessagesEditsGet(
   messageId: string,
 ): Promise<Response> {
   return proxyApiRequest(request, `/messages/${encodeURIComponent(messageId)}/edits`);
+}
+
+/**
+ * Proxies GET /fond/summary to the 21.gifts api (public; no auth).
+ *
+ * @param request - Incoming App Router request.
+ * @returns The upstream response.
+ */
+export async function proxyFondSummaryGet(request: Request): Promise<Response> {
+  return proxyApiRequest(request, '/fond/summary');
 }

@@ -451,6 +451,24 @@ describe('useUnreadCount', () => {
     },
   );
 
+  it('loads the group unread for a director but never the proposals', async () => {
+    useAuthStore.setState({ session: 'tok', account: { ...STAFF_ACCOUNT, role: 'director' } });
+    fetchMock.mockResolvedValue({ notifications: [], unreadCount: 4 });
+    conversationsMock.mockResolvedValue([UNREAD_ROW]);
+    moderationMock.mockResolvedValue(STAFF_ROOM);
+    proposalsMock.mockResolvedValue([PROPOSAL]);
+    renderWithLocale(<Probe refreshKey={true} />);
+    await waitFor(() => {
+      expect(screen.getByText('moderation:1')).toBeTruthy();
+      expect(screen.getByText('proposals:0')).toBeTruthy();
+      expect(screen.getByText('count:4')).toBeTruthy();
+      expect(screen.getByText('inbox:1')).toBeTruthy();
+    });
+    expect(moderationMock).toHaveBeenCalledWith('tok');
+    expect(proposalsMock).not.toHaveBeenCalled();
+    expect(setBadgeMock).toHaveBeenCalledWith(6);
+  });
+
   it('waits for the staff-room fetch before writing the badge', async () => {
     useAuthStore.setState({ session: 'tok', account: STAFF_ACCOUNT });
     fetchMock.mockResolvedValue({ notifications: [], unreadCount: 4 });

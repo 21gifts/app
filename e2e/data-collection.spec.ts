@@ -251,6 +251,261 @@ async function routeGiftHeart(page: Page): Promise<{ hashes: string[] }> {
   return seen;
 }
 
+/** Lightning hash of the received-zap row in the history-rows fixture (no memo, so no purpose). */
+const ZAP_PAYMENT_HASH = '412527ec5d814b75f8641ebd875bffbf26a11b7c180380e31e833d777cfa9d89';
+
+/**
+ * Answers the wallet lookup with two repayments on history-rows payments: the
+ * received zap as a repayment to the member (giver) and the sent gift as one
+ * the member paid (borrower).
+ *
+ * @param page - The page.
+ * @returns The hashes the page submitted, filled when the request arrives.
+ */
+async function routeRepayments(page: Page): Promise<{ hashes: string[] }> {
+  const seen = { hashes: [] as string[] };
+  await page.route('**/me/wallet/hearts', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue();
+      return;
+    }
+    const body = route.request().postDataJSON() as { hashes?: string[] };
+    seen.hashes = body.hashes ?? [];
+    const row = (
+      paymentHash: string,
+      role: 'giver' | 'borrower',
+      authorName: string,
+      text: string,
+    ): { paymentHash: string } & Record<string, unknown> => ({
+      paymentHash,
+      messageId: '22222222-2222-4222-8222-222222222222',
+      dayIndex: 2,
+      termDays: 7,
+      role,
+      authorName,
+      text,
+      deleted: false,
+    });
+    const repayments = [
+      row(ZAP_PAYMENT_HASH, 'giver', 'Ben', 'New bike tyres'),
+      row(GIFT_PAYMENT_HASH, 'borrower', 'Ada', 'Rent until payday'),
+    ].filter((entry) => seen.hashes.includes(entry.paymentHash));
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ hearts: [], repayments }),
+    });
+  });
+  return seen;
+}
+
+test.describe('POST /me/wallet/counterparties', () => {
+  test('Function: SENT_TO_MEMBER_PAYMENT — the pin shows the sent payment', async ({ page }) => {
+    await stubHeartLookupWallet(page);
+    await page.goto(
+      '/wallet/payment?id=ab12ce00-1545-4000-8000-000000000015&visual=sent-to-member',
+    );
+    await expect(page.getByRole('link', { name: 'bob@21.gifts' })).toBeVisible();
+  });
+
+  test('Function: SENT_TO_MEMBER_COUNTERPARTY — the pin links to Bob', async ({ page }) => {
+    await stubHeartLookupWallet(page);
+    await page.goto(
+      '/wallet/payment?id=ab12ce00-1545-4000-8000-000000000015&visual=sent-to-member',
+    );
+    await expect(page.getByRole('link', { name: 'bob@21.gifts' })).toHaveAttribute(
+      'href',
+      '/members/acc_bob',
+    );
+  });
+
+  test('Function: isSparkPaymentRequest — hides the Spark request for a known member', async ({
+    page,
+  }) => {
+    await stubHeartLookupWallet(page);
+    await page.goto(
+      '/wallet/payment?id=ab12ce00-1545-4000-8000-000000000015&visual=sent-to-member',
+    );
+    await page.getByRole('button', { name: 'Details' }).click();
+    await expect(page.getByText('Payment ID')).toBeVisible();
+    await expect(page.getByText('Payment request')).toHaveCount(0);
+  });
+
+  test('Function: RECEIVED_FROM_MEMBER_PAYMENT — the pin shows a received payment', async ({
+    page,
+  }) => {
+    await stubHeartLookupWallet(page);
+    await page.goto(
+      '/wallet/payment?id=ab12ce00-1545-4000-8000-000000000014&visual=received-from-member',
+    );
+    await expect(page.getByRole('link', { name: 'alice@21.gifts' })).toBeVisible();
+  });
+
+  test('Function: RECEIVED_FROM_MEMBER_SENDER — the pin links to Alice', async ({ page }) => {
+    await stubHeartLookupWallet(page);
+    await page.goto(
+      '/wallet/payment?id=ab12ce00-1545-4000-8000-000000000014&visual=received-from-member',
+    );
+    await expect(page.getByRole('link', { name: 'alice@21.gifts' })).toHaveAttribute(
+      'href',
+      '/members/acc_e2e',
+    );
+  });
+
+  test('Function: proxyMeWalletCounterpartiesPost — forwards counterparty lookup', async ({
+    request,
+  }) => {
+    expect(
+      (await request.post('/me/wallet/counterparties', { data: { payments: [] } })).status(),
+    ).toBe(401);
+    const token = await newMember(request);
+    const res = await request.post('/me/wallet/counterparties', {
+      headers: { authorization: `Bearer ${token}` },
+      data: {
+        payments: [{ id: '6a6c3f1f-5841-415b-b8a6-f21d3e513bae', direction: 'in' }],
+      },
+    });
+    expect(await res.json()).toEqual({
+      counterparties: [
+        { id: '6a6c3f1f-5841-415b-b8a6-f21d3e513bae', accountId: 'acc_e2e', username: 'alice' },
+      ],
+    });
+    const trimmed = await request.post('/me/wallet/counterparties', {
+      headers: { authorization: `Bearer ${token}` },
+      data: {
+        payments: [
+          { id: ' 6a6c3f1f-5841-415b-b8a6-f21d3e513bae ', direction: 'in' },
+          { id: '6a6c3f1f-5841-415b-b8a6-f21d3e513bae', direction: 'out' },
+          { id: 'not-observed-yet', direction: 'out' },
+        ],
+      },
+    });
+    expect(await trimmed.json()).toEqual({
+      counterparties: [
+        { id: '6a6c3f1f-5841-415b-b8a6-f21d3e513bae', accountId: 'acc_e2e', username: 'alice' },
+      ],
+    });
+    for (const payments of [
+      [],
+      [{ id: 'x', direction: 'sideways' }],
+      Array.from({ length: 33 }, (_, index) => ({ id: `p${index}`, direction: 'in' })),
+    ]) {
+      const invalid = await request.post('/me/wallet/counterparties', {
+        headers: { authorization: `Bearer ${token}` },
+        data: { payments },
+      });
+      expect(invalid.status()).toBe(400);
+      expect(await invalid.json()).toEqual({ error: 'Invalid counterparty lookup' });
+    }
+  });
+
+  test('Function: usePaymentCounterparty — shows the sender once a later lookup names it', async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await stubHeartLookupWallet(page);
+    let lookups = 0;
+    await page.route('**/me/wallet/counterparties', async (route) => {
+      lookups += 1;
+      const body = route.request().postDataJSON() as {
+        payments: { id: string; direction: string }[];
+      };
+      await route.fulfill({
+        json: {
+          counterparties:
+            lookups < 2
+              ? []
+              : body.payments.map(({ id }) => ({ id, accountId: 'acc_e2e', username: 'alice' })),
+        },
+      });
+    });
+    await page.goto('/wallet/payment?id=6a6c3f1f-5841-415b-b8a6-f21d3e513bae&visual=history-rows');
+    await expect(page.getByText('Coffee & croissant')).toBeVisible();
+    await expect.poll(() => lookups).toBe(1);
+    await expect(page.getByText('From', { exact: true })).toHaveCount(0);
+    await expect(page.locator('dl').first()).not.toContainText('spark1');
+    await page.clock.runFor(15_000);
+    await expect(page.getByRole('link', { name: 'alice@21.gifts' })).toHaveAttribute(
+      'href',
+      '/members/acc_e2e',
+    );
+    await page.clock.runFor(300_000);
+    expect(lookups).toBe(2);
+  });
+
+  test('Function: fetchPaymentCounterparties — resolves the incoming payment', async ({ page }) => {
+    await stubHeartLookupWallet(page);
+    await page.route('**/me/wallet/counterparties', async (route) => {
+      const body = route.request().postDataJSON() as {
+        payments: { id: string; direction: string }[];
+      };
+      await route.fulfill({
+        json: {
+          counterparties: body.payments
+            .filter(({ direction }) => direction === 'in')
+            .map(({ id }) => ({ id, accountId: 'acc_e2e', username: 'alice' })),
+        },
+      });
+    });
+    await page.goto('/wallet/payment?id=6a6c3f1f-5841-415b-b8a6-f21d3e513bae&visual=history-rows');
+    await expect(page.getByRole('link', { name: 'alice@21.gifts' })).toHaveAttribute(
+      'href',
+      '/members/acc_e2e',
+    );
+  });
+
+  test('Function: walletReportSettled — allows a lookup without a wallet report', async ({
+    page,
+  }) => {
+    await stubHeartLookupWallet(page);
+    const reports: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().endsWith('/me/wallet/report')) reports.push(request.url());
+    });
+    await page.route('**/me/wallet/counterparties', async (route) => {
+      const body = route.request().postDataJSON() as {
+        payments: { id: string; direction: string }[];
+      };
+      expect(body.payments).toEqual([
+        { id: '6a6c3f1f-5841-415b-b8a6-f21d3e513bae', direction: 'in' },
+      ]);
+      await route.fulfill({
+        json: {
+          counterparties: body.payments.map(({ id }) => ({
+            id,
+            accountId: 'acc_e2e',
+            username: 'alice',
+          })),
+        },
+      });
+    });
+    await page.goto('/wallet/payment?id=6a6c3f1f-5841-415b-b8a6-f21d3e513bae&visual=history-rows');
+    await expect(page.getByRole('link', { name: 'alice@21.gifts' })).toHaveAttribute(
+      'href',
+      '/members/acc_e2e',
+    );
+    expect(reports).toEqual([]);
+  });
+
+  test('Function: usePaymentCounterparty — shows no sender for an unmatched incoming payment', async ({
+    page,
+  }) => {
+    await stubHeartLookupWallet(page);
+    let lookupFulfilled!: () => void;
+    const lookup = new Promise<void>((resolve) => {
+      lookupFulfilled = resolve;
+    });
+    await page.route('**/me/wallet/counterparties', async (route) => {
+      await route.fulfill({ json: { counterparties: [] } });
+      if (route.request().method() === 'POST') lookupFulfilled();
+    });
+    await page.goto('/wallet/payment?id=6a6c3f1f-5841-415b-b8a6-f21d3e513bae&visual=history-rows');
+    await expect(page.getByText('Coffee & croissant')).toBeVisible();
+    await lookup;
+    await expect(page.getByText('From', { exact: true })).toHaveCount(0);
+  });
+});
+
 test.describe('POST /me/wallet/hearts', () => {
   test('Function: proxyMeWalletHeartsPost — 401 without a session', async ({ request }) => {
     expect((await request.post('/me/wallet/hearts', { data: { hashes: [] } })).status()).toBe(401);
@@ -271,6 +526,34 @@ test.describe('POST /me/wallet/hearts', () => {
           messageId: '11111111-1111-4111-8111-111111111111',
           authorName: 'Ada',
           text: 'Sunday lunch',
+          deleted: false,
+        },
+      ],
+      repayments: [],
+    });
+  });
+
+  test('a signed-in lookup of the visual borrower repayment returns its credit note', async ({
+    request,
+  }) => {
+    const token = await newMember(request);
+    const paymentHash = 'f00dbabef00dbabef00dbabef00dbabef00dbabef00dbabef00dbabef00dbabe';
+    const res = await request.post('/me/wallet/hearts', {
+      headers: { authorization: `Bearer ${token}` },
+      data: { hashes: [paymentHash] },
+    });
+    expect(res.status()).toBe(200);
+    expect(await res.json()).toEqual({
+      hearts: [],
+      repayments: [
+        {
+          paymentHash,
+          messageId: '33333333-3333-4333-8333-333333333333',
+          dayIndex: 4,
+          termDays: 10,
+          role: 'borrower',
+          authorName: 'Mia',
+          text: 'Rent until payday',
           deleted: false,
         },
       ],
@@ -301,6 +584,39 @@ test.describe('POST /me/wallet/hearts', () => {
     await expect(page.getByText('Sunday lunch')).toBeVisible();
     expect(seen.hashes).toContain(GIFT_PAYMENT_HASH);
     await expect(page.getByText('Gift', { exact: true })).toHaveCount(0);
+  });
+
+  test('Function: paymentLookupHash — the history asks about memo-less payments and names repayments', async ({
+    page,
+  }) => {
+    const seen = await routeRepayments(page);
+    await stubHeartLookupWallet(page);
+    await page.goto('/wallet?visual=history-rows');
+    await expect(page.getByText('Loan repayment')).toHaveCount(2);
+    await expect(page.getByText('New bike tyres')).toBeVisible();
+    await expect(page.getByText('Rent until payday')).toBeVisible();
+    expect(seen.hashes).toContain(ZAP_PAYMENT_HASH);
+    expect(seen.hashes).toContain(GIFT_PAYMENT_HASH);
+    await expect(page.getByText('Gift on your post')).toHaveCount(0);
+    await expect(page.getByText('Great photo!')).toHaveCount(0);
+  });
+
+  test('Function: WalletPaymentDetails — a received repayment shows its day and the repayment list', async ({
+    page,
+  }) => {
+    await routeRepayments(page);
+    await stubHeartLookupWallet(page);
+    await page.goto('/wallet/payment?id=f43f0362-edf9-4387-8edb-e18af9bb4dbc&visual=history-rows');
+    await expect(page.getByText('Loan repayment')).toBeVisible();
+    await expect(page.getByText('3 of 7')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Repayment list' })).toHaveAttribute(
+      'href',
+      '/messages/22222222-2222-4222-8222-222222222222/repayment-list',
+    );
+    await expect(
+      page.locator('a[href="/messages/22222222-2222-4222-8222-222222222222"]'),
+    ).toBeVisible();
+    await expect(page.getByText('Great photo!')).toHaveCount(0);
   });
 });
 

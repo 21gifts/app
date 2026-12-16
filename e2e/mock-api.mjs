@@ -17,7 +17,7 @@ const byToken = new Map();
 const byPasskey = new Map();
 /** @type {Map<string, object>} */
 const byPasskeyCredential = new Map();
-/** @type {Array<{ id: string, accountId?: string, name: string, text: string, createdAt: string, sats: number, payable: boolean, hasPhoto: boolean, role: string, deletedAt?: string, inReplyTo?: string, parent?: string }>} */
+/** @type {Array<{ id: string, accountId?: string, name: string, text: string, createdAt: string, sats: number, payable: boolean, hasPhoto: boolean, role: string, goalSats?: number, goalRepayable?: true, goalClosedAt?: string, deletedAt?: string, inReplyTo?: string, parent?: string }>} */
 const forumMessages = [];
 /** @type {Array<{ id: string, name: string, text: string, createdAt: string }>} */
 const contactMessages = [];
@@ -35,8 +35,82 @@ const messageTranslations = new Map();
 const walletReports = new Map();
 /** accountId → interaction events received (`POST /me/events`). */
 const interactionEvents = new Map();
-/** Share boxes: box id → `{ accountId, ciphertext, createdAt, updatedAt }` (`/me/held-shares`). */
+/** Share boxes: box id → `{ accountId, ciphertext, ownerAccountId, createdAt, updatedAt }` (`/me/held-shares`). */
 const heldShareBoxes = new Map();
+
+/**
+ * Fixed mock fiat rate for every fiat currency: 100,000 currency units per BTC.
+ * Therefore one cent is exactly 10 sats and conversion stays integer-only.
+ */
+const MOCK_FIAT_SATS_PER_CENT = 10n;
+
+/** Mutable, explicitly known repayment fixtures used by the loan endpoint tests. */
+const repaymentLoans = new Map([
+  [
+    'loan-a',
+    {
+      currency: 'BTC',
+      fundedAt: '2026-09-26T10:00:00.000Z',
+      closedAt: '2026-09-26T10:00:00.000Z',
+      collectedSats: 30_000,
+      collectedAmount: null,
+      maxSats: 19_000,
+      maxAmount: null,
+    },
+  ],
+  [
+    'loan-b',
+    {
+      currency: 'PHP',
+      fundedAt: '2026-09-26T10:00:00.000Z',
+      closedAt: '2026-09-26T10:00:00.000Z',
+      collectedSats: 300_000,
+      collectedAmount: '300.00',
+      maxSats: 180_000,
+      maxAmount: '180.00',
+    },
+  ],
+  [
+    'loan-collecting',
+    {
+      currency: 'BTC',
+      fundedAt: null,
+      closedAt: null,
+      collectedSats: 8_000,
+      collectedAmount: null,
+      maxSats: 8_000,
+      maxAmount: null,
+    },
+  ],
+  [
+    'loan-closed-partial',
+    {
+      currency: 'BTC',
+      fundedAt: null,
+      closedAt: '2026-10-03T10:00:00.000Z',
+      collectedSats: 8_000,
+      collectedAmount: null,
+      maxSats: 7_900,
+      maxAmount: null,
+    },
+  ],
+]);
+
+/** Keep a public credit fixture's authoritative close stamp in step with its repayment fixture. */
+function syncForumLoanClosedAt(messageId, closedAt) {
+  if (closedAt === null) return;
+  const message = forumMessages.find((row) => row.id === messageId && row.goalRepayable === true);
+  if (message !== undefined) {
+    message.goalClosedAt = closedAt;
+  }
+}
+
+/** @param {string} text @returns {bigint | null} positive decimal cents, without floats. */
+function mockFiatCents(text) {
+  const match = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(text);
+  if (match === null) return null;
+  return BigInt(match[1]) * 100n + BigInt((match[2] ?? '').padEnd(2, '0') || '0');
+}
 
 /** Most boxes one account keeps, as the api allows. */
 const HELD_SHARES_MAX = 50;
@@ -56,11 +130,151 @@ function heldShareBoxIdFromPath(pathName) {
   }
 }
 
+/**
+ * Checks an owner account id a holder's app reports for one of its boxes, as
+ * the api does: a string naming another existing account.
+ *
+ * @param {unknown} ownerAccountId
+ * @param {string} holderAccountId
+ * @returns {{ status: 400 | 404, error: string } | null} The refusal, or `null` when accepted.
+ */
+function heldShareOwnerRefusal(ownerAccountId, holderAccountId) {
+  if (typeof ownerAccountId !== 'string' || ownerAccountId === '') {
+    return { status: 400, error: 'Expected an owner account id' };
+  }
+  if (ownerAccountId === holderAccountId) {
+    return { status: 400, error: 'The owner must be another account' };
+  }
+  if (![...byToken.values()].some((row) => row.id === ownerAccountId)) {
+    return { status: 404, error: 'No account with that id' };
+  }
+  return null;
+}
+
 /** Same order as `ROLE_ORDER` in `src/lib/roles.ts`: a named role means that role or higher. */
-const ROLE_ORDER = ['basis', 'verified', 'moderator', 'initiator', 'founder'];
+const ROLE_ORDER = [
+  'basis',
+  'verified',
+  'director',
+  'moderator',
+  'fond',
+  'software_developer',
+  'initiator',
+  'founder',
+];
+
+/** The one open payout each Fond fixture account sees today. */
+const FOND_PAYOUT_ROW = {
+  id: '11111111-1111-4111-8111-111111111111',
+  kind: 'daily',
+  status: 'owed',
+  utcDay: '2026-01-07',
+  paymentHash: null,
+};
+
+/** BOLT11 and fee-free Spark invoice the fixture returns. */
+const FOND_INVOICE = {
+  bolt11: 'lnbc1e2efondpayout',
+  sparkInvoice: 'spark1e2efondpayout',
+};
+
+/** The fixture invoice's payment hash, as the api identifies the send. */
+const FOND_PAYMENT_HASH = 'ab'.repeat(32);
+
+/** Public `GET /fond/summary` fixture, as the api answers for `/fonds/tondo-fond`. */
+const FOND_SUMMARY = {
+  username: 'tondo-fond',
+  onchainAddress: 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr',
+  receivedSats: 210000,
+  paidOutSats: 21000,
+  feesSats: 210,
+  balanceSats: 189000,
+  balanceSyncedAt: '2026-11-11T10:00:00.000Z',
+  payoutsPaid: 3,
+  payoutsPaidUsd: '3.00',
+};
+
+/**
+ * Per-session Fond fixture state. Keeping it per bearer lets parallel tests
+ * each invoice and settle their own fixture row.
+ *
+ * @type {Map<string, { lists: number, invoices: number, invoiceRequests: number, invoice: { id: string, bolt11: string, paymentHash: string, sparkInvoice: string | null } | null, sparkInvoice: string | null, settled: boolean }>}
+ */
+const fondPayoutStates = new Map();
+
+/**
+ * The Fond fixture state of one session, created empty on first use.
+ *
+ * @param {string} token - Bearer session.
+ * @returns The session's list, invoice, and settlement state.
+ */
+function fondPayoutState(token) {
+  let state = fondPayoutStates.get(token);
+  if (state === undefined) {
+    state = {
+      lists: 0,
+      invoices: 0,
+      invoiceRequests: 0,
+      invoice: null,
+      sparkInvoice: FOND_INVOICE.sparkInvoice,
+      settled: false,
+    };
+    fondPayoutStates.set(token, state);
+  }
+  return state;
+}
+
+/**
+ * The fixture row as the api would list it now: still owed before an invoice,
+ * `invoiced` with that invoice's payment hash after one, and gone once the
+ * worker records the send.
+ *
+ * @param {{ invoice: { paymentHash: string } | null, settled: boolean }} state - Session state.
+ * @returns The row, or `null` when the api worker has settled it.
+ */
+function fondPayoutRow(state) {
+  if (state.settled) {
+    return null;
+  }
+  if (state.invoice === null) {
+    return FOND_PAYOUT_ROW;
+  }
+  return {
+    ...FOND_PAYOUT_ROW,
+    status: 'invoiced',
+    paymentHash: state.invoice.paymentHash,
+  };
+}
 
 function roleAtLeast(role, min) {
   return ROLE_ORDER.indexOf(role) >= ROLE_ORDER.indexOf(min);
+}
+
+/**
+ * Deposit addresses the Fond sessions registered through
+ * `PUT /fond/deposit-address`, per bearer, with the number of calls.
+ *
+ * @type {Map<string, { address: string | null, puts: number }>}
+ */
+const fondDepositAddresses = new Map();
+
+/** Shape of a Bitcoin mainnet address, as the api checks it. */
+const MAINNET_ADDRESS_RE =
+  /^(?:bc1q[02-9ac-hj-np-z]{38}|bc1[qp][02-9ac-hj-np-z]{58}|[13][1-9A-HJ-NP-Za-km-z]{25,33})$/;
+
+/**
+ * Whether a bearer may use the Fond payout fixtures: an account minted by
+ * `/e2e/role-session` at rank `fond` or above.
+ *
+ * @param {string | null} token - Bearer session.
+ * @returns {boolean} Whether the Fond fixture handlers answer it.
+ */
+function fondPayer(token) {
+  if (token === null) {
+    return false;
+  }
+  const account = byToken.get(token);
+  return account !== undefined && roleAtLeast(account.role, 'fond');
 }
 
 function hex(bytes) {
@@ -338,6 +552,7 @@ function newAccount(linkingKey) {
     setup: 'name',
     walletRequired: true,
     walletBackupSeenAt: null,
+    heartSats: 1,
     missing: ['name', 'username', 'lightning-address', 'rules'],
   };
   return account;
@@ -447,6 +662,32 @@ const E2E_MEMBER_REPLIES = [
   },
 ];
 
+/** Paid hearts returned with the canned member's replies, newest first. */
+const E2E_MEMBER_REPLY_HEARTS = [
+  {
+    accountId: 'acc_grace',
+    name: 'Grace',
+    username: 'grace',
+    role: 'moderator',
+    sats: 21,
+    createdAt: '2026-08-03T10:02:00.000Z',
+    amountUsd: '0.02',
+    amountChf: '0.02',
+    amountEur: '0.02',
+    amountPhp: '1.18',
+  },
+  {
+    accountId: 'acc_deleted',
+    name: '',
+    sats: 1000,
+    createdAt: '2026-08-03T10:01:00.000Z',
+    amountUsd: null,
+    amountChf: null,
+    amountEur: null,
+    amountPhp: null,
+  },
+];
+
 /**
  * Canned member whose About me was saved empty: the profile note has no text,
  * no photo, no video, and 0 sats, so the app's note schema cannot show it.
@@ -527,6 +768,180 @@ function missingContactRequirements(account) {
  */
 function missingListRequirements(account) {
   return account.missing.includes('rules');
+}
+
+/**
+ * Public wallet-usage fixture for `GET /wallets/usage`.
+ * Four UTC days from the release, both accounts, and every purpose.
+ * @returns The canned usage payload.
+ */
+function walletUsageFixture() {
+  const zero = { count: 0, sats: 0 };
+  const cell = (count, sats) => ({ count, sats });
+  const day = (name, purposes, active, sending, receiving) => ({
+    day: name,
+    purposes: {
+      deposit: purposes.deposit,
+      withdrawal: purposes.withdrawal,
+      shop_purchase: purposes.shop,
+      forum_gift: purposes.forum,
+      transfer: purposes.transfer,
+      fund_deposit: purposes.fundDeposit,
+      fund_payout: purposes.fundPayout,
+      other: zero,
+    },
+    activeWalletCount: active,
+    sendingWalletCount: sending,
+    receivingWalletCount: receiving,
+  });
+  const flow = (name, from, to, purpose, count, sats, feeSats) => ({
+    day: name,
+    from,
+    to,
+    purpose,
+    count,
+    sats,
+    feeSats,
+  });
+  const isoDays = (start, count) => {
+    const startMs = Date.parse(`${start}T00:00:00.000Z`);
+    const days = [];
+    for (let offset = 0; offset < count; offset += 1) {
+      days.push(new Date(startMs + offset * 86400000).toISOString().slice(0, 10));
+    }
+    return days;
+  };
+  const hours = [];
+  for (let hourUtc = 0; hourUtc < 24; hourUtc += 1) {
+    hours.push({ hourUtc, count: ((hourUtc % 5) + 1) * 9 });
+  }
+  hours[14].count += 31;
+  return {
+    releasedAt: '2026-11-09T11:17:00.000Z',
+    asOf: '2026-11-12T08:00:00.000Z',
+    totals: {
+      paymentCount: 661,
+      volumeSats: 1875089,
+      feeSats: 215,
+      medianSats: 210,
+      averageSats: 2837,
+      activeWalletCount: 71,
+      sendingWalletCount: 33,
+      topFiveSenderShare: 0.806,
+      heartCount: 329,
+      paidShopChargeCount: 84,
+    },
+    days: [
+      day(
+        '2026-11-09',
+        {
+          deposit: cell(9, 413955),
+          withdrawal: zero,
+          shop: cell(20, 70000),
+          forum: cell(100, 12000),
+          transfer: cell(1, 2000),
+          fundDeposit: cell(1, 280500),
+          fundPayout: cell(30, 69121),
+        },
+        40,
+        10,
+        20,
+      ),
+      day(
+        '2026-11-10',
+        {
+          deposit: cell(8, 110000),
+          withdrawal: cell(1, 20000),
+          shop: cell(22, 72000),
+          forum: cell(102, 13000),
+          transfer: cell(2, 3000),
+          fundDeposit: zero,
+          fundPayout: cell(31, 69122),
+        },
+        52,
+        18,
+        30,
+      ),
+      day(
+        '2026-11-11',
+        {
+          deposit: cell(8, 147793),
+          withdrawal: cell(1, 25000),
+          shop: cell(22, 74439),
+          forum: cell(102, 13465),
+          transfer: cell(2, 4000),
+          fundDeposit: zero,
+          fundPayout: cell(31, 69121),
+        },
+        61,
+        25,
+        40,
+      ),
+      day(
+        '2026-11-12',
+        {
+          deposit: cell(7, 121000),
+          withdrawal: cell(1, 24130),
+          shop: cell(24, 75000),
+          forum: cell(103, 14000),
+          transfer: cell(1, 3321),
+          fundDeposit: cell(1, 100000),
+          fundPayout: cell(31, 69122),
+        },
+        71,
+        33,
+        55,
+      ),
+    ],
+    flows: [
+      flow('2026-11-09', 'outside', 'fund', 'deposit', 1, 293955, 0),
+      flow('2026-11-09', 'outside', 'members', 'deposit', 8, 120000, 0),
+      flow('2026-11-09', 'members', 'members', 'shop_purchase', 20, 70000, 0),
+      flow('2026-11-09', 'members', 'members', 'forum_gift', 100, 12000, 0),
+      flow('2026-11-09', 'members', 'members', 'transfer', 1, 2000, 0),
+      flow('2026-11-09', 'members', 'fund', 'fund_deposit', 1, 280500, 0),
+      flow('2026-11-09', 'fund', 'members', 'fund_payout', 30, 69121, 0),
+      flow('2026-11-09', 'platform', 'fund', 'other', 0, 0, 0),
+      flow('2026-11-10', 'outside', 'members', 'deposit', 8, 110000, 0),
+      flow('2026-11-10', 'members', 'outside', 'withdrawal', 1, 20000, 70),
+      flow('2026-11-10', 'members', 'members', 'shop_purchase', 22, 72000, 0),
+      flow('2026-11-10', 'members', 'members', 'forum_gift', 102, 13000, 0),
+      flow('2026-11-10', 'members', 'members', 'transfer', 2, 3000, 0),
+      flow('2026-11-10', 'fund', 'members', 'fund_payout', 31, 69122, 0),
+      flow('2026-11-11', 'outside', 'fund', 'deposit', 1, 27088, 0),
+      flow('2026-11-11', 'outside', 'members', 'deposit', 7, 120705, 0),
+      flow('2026-11-11', 'members', 'outside', 'withdrawal', 1, 25000, 70),
+      flow('2026-11-11', 'members', 'members', 'shop_purchase', 22, 74439, 0),
+      flow('2026-11-11', 'members', 'members', 'forum_gift', 102, 13465, 0),
+      flow('2026-11-11', 'members', 'members', 'transfer', 2, 4000, 0),
+      flow('2026-11-11', 'fund', 'members', 'fund_payout', 31, 69121, 0),
+      flow('2026-11-12', 'outside', 'members', 'deposit', 7, 121000, 0),
+      flow('2026-11-12', 'members', 'outside', 'withdrawal', 1, 24130, 75),
+      flow('2026-11-12', 'members', 'members', 'shop_purchase', 24, 75000, 0),
+      flow('2026-11-12', 'members', 'members', 'forum_gift', 103, 14000, 0),
+      flow('2026-11-12', 'members', 'members', 'transfer', 1, 3321, 0),
+      flow('2026-11-12', 'members', 'fund', 'fund_deposit', 1, 100000, 0),
+      flow('2026-11-12', 'fund', 'members', 'fund_payout', 31, 69122, 0),
+    ],
+    amountBuckets: [
+      { key: '1', minSats: 1, maxSats: 1, count: 40, sats: 40 },
+      { key: '2-10', minSats: 2, maxSats: 10, count: 80, sats: 400 },
+      { key: '11-100', minSats: 11, maxSats: 100, count: 120, sats: 6000 },
+      { key: '101-1k', minSats: 101, maxSats: 1000, count: 300, sats: 90000 },
+      { key: '1k-10k', minSats: 1000, maxSats: 10000, count: 90, sats: 400000 },
+      { key: '10k-100k', minSats: 10000, maxSats: 100000, count: 25, sats: 800000 },
+      { key: '100k+', minSats: 100000, maxSats: null, count: 6, sats: 578649 },
+    ],
+    hours,
+    forum: isoDays('2026-10-12', 32).map((name, index) =>
+      index < 28
+        ? { day: name, gifts: 2, hearts: 1, sats: 210 }
+        : { day: name, gifts: 80, hearts: 30, sats: 12000 },
+    ),
+    shopCharges: isoDays('2026-10-26', 18).map((name, index) =>
+      index < 14 ? { day: name, created: 3, paid: 1 } : { day: name, created: 24, paid: 21 },
+    ),
+  };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -927,7 +1342,9 @@ const server = http.createServer(async (req, res) => {
       filtered = living.filter((message) => message.sats === 0);
     } else if (mode === 'active') {
       filtered = living.filter(
-        (message) => message.sats > 0 || message.role === 'founder' || message.role === 'moderator',
+        (message) =>
+          message.sats > 0 ||
+          (message.goalSats === undefined && roleAtLeast(message.role, 'moderator')),
       );
     } else if (mode === 'popular') {
       filtered = living.filter((message) => message.sats > 0);
@@ -992,6 +1409,9 @@ const server = http.createServer(async (req, res) => {
       payable: false,
       hasPhoto,
       role: account.role,
+      ...(typeof parsed?.inReplyTo === 'string' && parsed.inReplyTo !== ''
+        ? { inReplyTo: parsed.inReplyTo }
+        : {}),
     };
     if (parsed?.place !== undefined && parsed?.place !== null) {
       created.place = parsed.place;
@@ -1004,6 +1424,60 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  const repaymentReadMatch = pathName.match(/^\/messages\/([^/]+)\/repayment$/);
+  if (repaymentReadMatch && method === 'GET') {
+    const messageId = decodeURIComponent(repaymentReadMatch[1]);
+    const loan = repaymentLoans.get(messageId);
+    if (loan === undefined) {
+      json(res, 404, { error: 'Not found' });
+      return;
+    }
+    const partial = messageId === 'loan-closed-partial';
+    json(res, 200, {
+      currency: loan.currency,
+      fundedAt: loan.fundedAt,
+      closedAt: loan.closedAt,
+      termDays: partial ? 16 : 30,
+      daysDue: partial ? 1 : 0,
+      daysPaid: 0,
+      waitingShares: 0,
+      unassignedSats: 0,
+      givers: [
+        {
+          accountId: 'acc_repayment_fixture',
+          name: 'Repayment fixture',
+          username: null,
+          givenSats: loan.collectedSats,
+          givenAmount: loan.collectedAmount,
+          canReceive: true,
+        },
+      ],
+      repayments: partial
+        ? [
+            {
+              dayIndex: 0,
+              dueOn: '2026-10-07',
+              accountId: 'acc_repayment_fixture',
+              name: 'Repayment fixture',
+              username: null,
+              amount: null,
+              sats: 500,
+              paidSats: 100,
+              paidAmount: null,
+              dueSats: 400,
+              status: 'due',
+              waiting: false,
+              via: 'lightning',
+            },
+          ]
+        : [],
+      next: partial
+        ? { dayIndex: 0, sats: 400, recipientAccountId: 'acc_repayment_fixture' }
+        : null,
+    });
+    return;
+  }
+
   const repaymentDueMatch = pathName.match(/^\/messages\/([^/]+)\/repayment\/due$/);
   if (repaymentDueMatch && method === 'POST') {
     const token = bearer(req);
@@ -1012,7 +1486,39 @@ const server = http.createServer(async (req, res) => {
       json(res, 401, { error: 'Unauthorized' });
       return;
     }
+    const messageId = decodeURIComponent(repaymentDueMatch[1]);
+    if (!repaymentLoans.has(messageId)) {
+      json(res, 404, { error: 'Not found' });
+      return;
+    }
     json(res, 200, { bills: [], waiting: [] });
+    return;
+  }
+
+  const repaymentCloseMatch = pathName.match(/^\/messages\/([^/]+)\/repayment\/close$/);
+  if (repaymentCloseMatch && method === 'POST') {
+    const token = bearer(req);
+    const account = token === null ? undefined : byToken.get(token);
+    if (!account) {
+      json(res, 401, { error: 'Unauthorized' });
+      return;
+    }
+    const messageId = decodeURIComponent(repaymentCloseMatch[1]);
+    const loan = repaymentLoans.get(messageId);
+    if (loan === undefined) {
+      json(res, 404, { error: 'Not found' });
+      return;
+    }
+    if (loan.closedAt === null) {
+      loan.closedAt = new Date().toISOString();
+    }
+    syncForumLoanClosedAt(messageId, loan.closedAt);
+    json(res, 200, {
+      fundedAt: loan.fundedAt,
+      closedAt: loan.closedAt,
+      collectedSats: loan.collectedSats,
+      collectedAmount: loan.collectedAmount,
+    });
     return;
   }
 
@@ -1024,7 +1530,68 @@ const server = http.createServer(async (req, res) => {
       json(res, 401, { error: 'Unauthorized' });
       return;
     }
-    json(res, 200, { pr: 'lnbc1', amountSats: 21 });
+    if (rawBody === '') {
+      json(res, 200, { pr: 'lnbc1', amountSats: 21 });
+      return;
+    }
+    const messageId = decodeURIComponent(repaymentMatch[1]);
+    const loan = repaymentLoans.get(messageId);
+    if (loan === undefined) {
+      json(res, 404, { error: 'Not found' });
+      return;
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      json(res, 400, { code: 'invalid_amount' });
+      return;
+    }
+    const amount = typeof parsed?.amount === 'string' ? parsed.amount.trim() : '';
+    const units =
+      loan.currency === 'BTC'
+        ? /^\d+$/.test(amount)
+          ? BigInt(amount)
+          : null
+        : mockFiatCents(amount);
+    const maxUnits =
+      loan.currency === 'BTC'
+        ? BigInt(loan.maxSats ?? 0)
+        : (mockFiatCents(loan.maxAmount ?? '') ?? 0n);
+    if (units === null || units <= 0n) {
+      json(res, 400, { code: 'invalid_amount' });
+      return;
+    }
+    if (units > maxUnits) {
+      json(res, 400, {
+        code: 'amount_too_high',
+        maxSats: loan.maxSats,
+        maxAmount: loan.maxAmount,
+      });
+      return;
+    }
+    if (loan.fundedAt === null && loan.closedAt === null) {
+      loan.closedAt = new Date().toISOString();
+    }
+    syncForumLoanClosedAt(messageId, loan.closedAt);
+    const amountSats = Number(loan.currency === 'BTC' ? units : units * MOCK_FIAT_SATS_PER_CENT);
+    json(res, 200, {
+      amountSats,
+      amount: loan.currency === 'BTC' ? null : amount.replace(',', '.'),
+      bills: [
+        {
+          dayIndex: 0,
+          recipientAccountId: 'acc_repayment_fixture',
+          name: 'Repayment fixture',
+          username: null,
+          amountSats,
+          amount: loan.currency === 'BTC' ? null : amount.replace(',', '.'),
+          pr: `lnbc${amountSats}nprepay`,
+          sparkInvoice: `spark-${messageId}-${amountSats}`,
+        },
+      ],
+      waiting: [],
+    });
     return;
   }
 
@@ -1041,6 +1608,10 @@ const server = http.createServer(async (req, res) => {
       (invoiceMatch[1] === COMPOSE_TARGET.id ? COMPOSE_TARGET : undefined);
     if (row === undefined) {
       json(res, 404, { error: 'Not found' });
+      return;
+    }
+    if (row.goalRepayable === true && typeof row.goalClosedAt === 'string') {
+      json(res, 409, { code: 'credit_closed' });
       return;
     }
     if (row.payable !== true) {
@@ -1687,6 +2258,34 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (method === 'GET' && pathName === '/messages/shops/public') {
+    // Public list of listed shops (no session), as the api answers it.
+    json(
+      res,
+      200,
+      {
+        shops: [
+          {
+            id: '5d2c0a52-7f4e-4f0a-9d55-0f3c3f0b6a11',
+            name: 'Mock Shop',
+            description: 'Coffee and cake',
+            lat: 47.3769,
+            lng: 8.5417,
+            street: 'Bahnhofstrasse',
+            houseNumber: '1',
+            postalCode: '8001',
+            city: 'Zürich',
+            country: 'Switzerland',
+            countryCode: 'CH',
+            shopNpub: `npub1${'q'.repeat(58)}`,
+          },
+        ],
+      },
+      { 'Cache-Control': 'public, max-age=60' },
+    );
+    return;
+  }
+
   if (method === 'GET' && pathName === '/messages/places') {
     if (bearer(req) === null) {
       json(res, 401, { error: 'Unauthorized' });
@@ -1708,6 +2307,16 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (method === 'GET' && pathName === '/wallets/usage') {
+    json(res, 200, walletUsageFixture());
+    return;
+  }
+
+  if (method === 'GET' && pathName === '/wallets/stats') {
+    json(res, 503, { error: 'Wallet stats are unavailable' });
+    return;
+  }
+
   const publicMessageMatch = pathName.match(/^\/messages\/([^/]+)$/);
   if (method === 'GET' && publicMessageMatch) {
     const id = decodeURIComponent(publicMessageMatch[1]);
@@ -1724,6 +2333,51 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  const repliesMatch = pathName.match(/^\/messages\/([^/]+)\/replies$/);
+  if (method === 'GET' && repliesMatch) {
+    const parentId = decodeURIComponent(repliesMatch[1]);
+    const token = bearer(req);
+    if (token === null || !byToken.has(token)) {
+      json(res, 401, { error: 'Unauthorized' });
+      return;
+    }
+    json(res, 200, {
+      messages: forumMessages
+        .filter(
+          (message) =>
+            (message.inReplyTo === parentId || message.parent === parentId) &&
+            message.deletedAt === undefined,
+        )
+        .map((message) => ({
+          ...message,
+          parentId,
+          shopNpub: message.shopNpub ?? null,
+        })),
+      hearts: parentId === E2E_MEMBER_PROFILE.profileMessage.id ? E2E_MEMBER_REPLY_HEARTS : [],
+    });
+    return;
+  }
+
+  const publicRepliesMatch = pathName.match(/^\/public-messages\/([^/]+)\/replies$/);
+  if (method === 'GET' && publicRepliesMatch) {
+    const parentId = decodeURIComponent(publicRepliesMatch[1]);
+    json(res, 200, {
+      messages: forumMessages
+        .filter(
+          (message) =>
+            (message.inReplyTo === parentId || message.parent === parentId) &&
+            message.deletedAt === undefined,
+        )
+        .map((message) => ({
+          ...message,
+          parentId,
+          shopNpub: message.shopNpub ?? null,
+        })),
+      hearts: parentId === E2E_MEMBER_PROFILE.profileMessage.id ? E2E_MEMBER_REPLY_HEARTS : [],
+    });
+    return;
+  }
+
   if (method === 'GET' && pathName === '/me') {
     const token = bearer(req);
     const account = token === null ? undefined : byToken.get(token);
@@ -1731,6 +2385,29 @@ const server = http.createServer(async (req, res) => {
       json(res, 401, { error: 'Unauthorized' });
       return;
     }
+    json(res, 200, account);
+    return;
+  }
+
+  if (method === 'POST' && pathName === '/me/heart-sats') {
+    const token = bearer(req);
+    const account = token === null ? undefined : byToken.get(token);
+    if (!account) {
+      json(res, 401, { error: 'Unauthorized' });
+      return;
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      json(res, 400, { error: 'Expected a JSON body with a whole "sats" amount' });
+      return;
+    }
+    if (!Number.isInteger(parsed?.sats) || parsed.sats < 1 || parsed.sats > 10_000_000) {
+      json(res, 400, { error: 'Expected a JSON body with a whole "sats" amount' });
+      return;
+    }
+    account.heartSats = parsed.sats;
     json(res, 200, account);
     return;
   }
@@ -1758,7 +2435,8 @@ const server = http.createServer(async (req, res) => {
       });
       return;
     }
-    json(res, 200, { charge: null, history: [] });
+    // `received`: payments the wallet got without a till charge (api `GET /pos`); none here.
+    json(res, 200, { charge: null, history: [], received: [] });
     return;
   }
 
@@ -2546,7 +3224,6 @@ const server = http.createServer(async (req, res) => {
       firstPaidAt: null,
       lastPaidAt: null,
       spendOverTime: [],
-      byRecipient: [],
       byMonth: [],
       fx: {
         quote: 'BTC-USD',
@@ -2871,6 +3548,43 @@ const server = http.createServer(async (req, res) => {
     const token = hex(randomBytes(32));
     byToken.set(token, account);
     json(res, 200, { viewKey: account.viewKey, id: account.id, name: 'Ada' });
+    return;
+  }
+
+  if (method === 'POST' && pathName === '/e2e/role-session') {
+    let parsed;
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      json(res, 400, { error: 'Expected a JSON body with role and name' });
+      return;
+    }
+    const role = parsed?.role;
+    const name = parsed?.name;
+    const sparkInvoice = parsed?.sparkInvoice;
+    if (
+      !ROLE_ORDER.includes(role) ||
+      typeof name !== 'string' ||
+      name === '' ||
+      (sparkInvoice !== undefined && sparkInvoice !== null && typeof sparkInvoice !== 'string')
+    ) {
+      json(res, 400, { error: 'Expected a JSON body with role and name' });
+      return;
+    }
+    const account = newAccount(null);
+    account.role = role;
+    account.name = name;
+    account.username = role === 'fond' ? 'fond' : 'mod';
+    account.rulesAgreedAt = Date.now();
+    account.forumLawsDismissed = true;
+    account.setup = null;
+    afterFieldWrite(account);
+    const token = hex(randomBytes(32));
+    byToken.set(token, account);
+    if (sparkInvoice !== undefined) {
+      fondPayoutState(token).sparkInvoice = sparkInvoice;
+    }
+    json(res, 200, { token, account });
     return;
   }
 
@@ -3247,6 +3961,7 @@ const server = http.createServer(async (req, res) => {
       .map(([id, box]) => ({
         id,
         ciphertext: box.ciphertext,
+        ownerAccountId: box.ownerAccountId,
         updatedAt: new Date(box.updatedAt).toISOString(),
       }));
     json(res, 200, { boxes });
@@ -3254,7 +3969,8 @@ const server = http.createServer(async (req, res) => {
   }
 
   // As the api: a 32-hex id and a base64url box of 29 to 1024 bytes that
-  // starts with 0x01; an id of another account is 409, as is a 51st box.
+  // starts with 0x01; an id of another account is 409, as is a 51st box. An
+  // optional `ownerAccountId` labels the box; a replace without one keeps it.
   if (method === 'PUT' && /^\/me\/held-shares\/[^/]+$/.test(pathName)) {
     const token = bearer(req);
     const account = token === null ? undefined : byToken.get(token);
@@ -3264,8 +3980,8 @@ const server = http.createServer(async (req, res) => {
     }
     const id = heldShareBoxIdFromPath(pathName);
     const parsed = jsonObject(rawBody);
-    const ciphertext =
-      parsed !== null && isStrictObject(parsed, ['ciphertext']) ? parsed.ciphertext : null;
+    const strict = parsed !== null && isStrictObject(parsed, ['ciphertext', 'ownerAccountId']);
+    const ciphertext = strict ? parsed.ciphertext : null;
     const bytes =
       typeof ciphertext === 'string' && /^[A-Za-z0-9_-]+$/.test(ciphertext)
         ? Buffer.from(ciphertext, 'base64url')
@@ -3278,6 +3994,13 @@ const server = http.createServer(async (req, res) => {
       bytes[0] !== 1
     ) {
       json(res, 400, { error: 'Expected a box id and a held share ciphertext' });
+      return;
+    }
+    const reportedOwner = parsed.ownerAccountId;
+    const ownerRefusal =
+      reportedOwner === undefined ? null : heldShareOwnerRefusal(reportedOwner, account.id);
+    if (ownerRefusal !== null) {
+      json(res, ownerRefusal.status, { error: ownerRefusal.error });
       return;
     }
     const existing = heldShareBoxes.get(id);
@@ -3294,13 +4017,61 @@ const server = http.createServer(async (req, res) => {
         json(res, 409, { error: 'Too many held shares' });
         return;
       }
-      heldShareBoxes.set(id, { accountId: account.id, ciphertext, createdAt: now, updatedAt: now });
+      heldShareBoxes.set(id, {
+        accountId: account.id,
+        ciphertext,
+        ownerAccountId: reportedOwner ?? null,
+        createdAt: now,
+        updatedAt: now,
+      });
       json(res, 201, {});
       return;
     }
     existing.ciphertext = ciphertext;
+    if (reportedOwner !== undefined) {
+      existing.ownerAccountId = reportedOwner;
+    }
     existing.updatedAt = now;
     json(res, 200, {});
+    return;
+  }
+
+  // As the api: labels a box the caller keeps with its owner and writes
+  // nothing else; the same owner again is accepted, another owner is 409, and
+  // a box of another account (or none) is 404.
+  if (method === 'PUT' && /^\/me\/held-shares\/[^/]+\/owner$/.test(pathName)) {
+    const token = bearer(req);
+    const account = token === null ? undefined : byToken.get(token);
+    if (!account) {
+      json(res, 401, { error: 'Unauthorized' });
+      return;
+    }
+    const id = heldShareBoxIdFromPath(pathName.slice(0, -'/owner'.length));
+    const parsed = jsonObject(rawBody);
+    if (
+      !/^[0-9a-f]{32}$/.test(id) ||
+      parsed === null ||
+      !isStrictObject(parsed, ['ownerAccountId'])
+    ) {
+      json(res, 400, { error: 'Expected an owner account id' });
+      return;
+    }
+    const ownerRefusal = heldShareOwnerRefusal(parsed.ownerAccountId, account.id);
+    if (ownerRefusal !== null) {
+      json(res, ownerRefusal.status, { error: ownerRefusal.error });
+      return;
+    }
+    const existing = heldShareBoxes.get(id);
+    if (existing === undefined || existing.accountId !== account.id) {
+      json(res, 404, { error: 'Not found' });
+      return;
+    }
+    if (existing.ownerAccountId !== null && existing.ownerAccountId !== parsed.ownerAccountId) {
+      json(res, 409, { error: 'Box has another owner' });
+      return;
+    }
+    existing.ownerAccountId = parsed.ownerAccountId;
+    json(res, 200, { id, ownerAccountId: parsed.ownerAccountId });
     return;
   }
 
@@ -3378,6 +4149,56 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (method === 'POST' && pathName === '/me/wallet/counterparties') {
+    // The merged api (21gifts/api#605) names the other side only from the
+    // transfer its own wallet read observed. Here the only observed transfer is
+    // the received fixture payment from alice; every other id gets no name,
+    // as a payment the server has not read yet, or one from outside 21.gifts.
+    const token = bearer(req);
+    const account = token === null ? undefined : byToken.get(token);
+    if (!account) {
+      json(res, 401, { error: 'Unauthorized' });
+      return;
+    }
+    if (Buffer.byteLength(rawBody) > 16384) {
+      json(res, 413, { error: 'Request body is too large' });
+      return;
+    }
+    let body;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      json(res, 400, { error: 'Invalid counterparty lookup' });
+      return;
+    }
+    const payments = body?.payments;
+    const valid =
+      Array.isArray(payments) &&
+      payments.length >= 1 &&
+      payments.length <= 32 &&
+      payments.every(
+        (payment) =>
+          typeof payment?.id === 'string' &&
+          payment.id.trim().length >= 1 &&
+          payment.id.trim().length <= 256 &&
+          (payment.direction === 'in' || payment.direction === 'out'),
+      );
+    if (!valid) {
+      json(res, 400, { error: 'Invalid counterparty lookup' });
+      return;
+    }
+    const counterparties = payments
+      .map((payment) => ({ id: payment.id.trim(), direction: payment.direction }))
+      .filter(
+        (payment) =>
+          payment.id === '6a6c3f1f-5841-415b-b8a6-f21d3e513bae' && payment.direction === 'in',
+      )
+      .slice(0, 1)
+      .map((payment) => ({ id: payment.id, accountId: 'acc_e2e', username: 'alice' }));
+    json(res, 200, { counterparties });
+    return;
+  }
+
   if (method === 'POST' && pathName === '/me/wallet/hearts') {
     const token = bearer(req);
     const account = token === null ? undefined : byToken.get(token);
@@ -3405,7 +4226,25 @@ const server = http.createServer(async (req, res) => {
             },
           ]
         : [];
-    json(res, 200, { hearts });
+    // The borrower repayment fixture (REPAYMENT_BORROWER_VISUAL_PAYMENT). Its hash
+    // is in no other fixture list, so no other screen turns into a repayment.
+    const repaymentHash = 'f00dbabef00dbabef00dbabef00dbabef00dbabef00dbabef00dbabef00dbabe';
+    const repayments =
+      Array.isArray(body?.hashes) && body.hashes.includes(repaymentHash)
+        ? [
+            {
+              paymentHash: repaymentHash,
+              messageId: '33333333-3333-4333-8333-333333333333',
+              dayIndex: 4,
+              termDays: 10,
+              role: 'borrower',
+              authorName: 'Mia',
+              text: 'Rent until payday',
+              deleted: false,
+            },
+          ]
+        : [];
+    json(res, 200, { hearts, repayments });
     return;
   }
 
@@ -3690,6 +4529,23 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (method === 'POST' && pathName === '/funding/withdraw') {
+    const token = bearer(req);
+    const account = token === null ? undefined : byToken.get(token);
+    if (!account) {
+      json(res, 401, { error: 'Unauthorized' });
+      return;
+    }
+    if (account.role === 'basis') {
+      json(res, 403, { error: 'Forbidden' });
+      return;
+    }
+    json(res, 200, {
+      funding: { status: 'none', trialUtcDate: null, admittedAt: null, reviewedByName: null },
+    });
+    return;
+  }
+
   if (method === 'GET' && pathName === '/funding/payout-days') {
     const token = bearer(req);
     const account = token === null ? undefined : byToken.get(token);
@@ -3716,6 +4572,21 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (method === 'GET' && pathName === '/shops/activity/shops') {
+    const token = bearer(req);
+    const account = token === null ? undefined : byToken.get(token);
+    if (!account) {
+      json(res, 401, { error: 'Unauthorized' });
+      return;
+    }
+    if (!roleAtLeast(account.role, 'moderator')) {
+      json(res, 403, { error: 'Forbidden' });
+      return;
+    }
+    json(res, 200, { windowDays: 30, today: '2026-09-26', shops: [] });
+    return;
+  }
+
   if (pathName === '/funding/daily-roster' || pathName.startsWith('/funding/daily-roster/')) {
     const token = bearer(req);
     const account = token === null ? undefined : byToken.get(token);
@@ -3723,7 +4594,7 @@ const server = http.createServer(async (req, res) => {
       json(res, 401, { error: 'Unauthorized' });
       return;
     }
-    if (account.role !== 'initiator' && account.role !== 'founder') {
+    if (!roleAtLeast(account.role, 'initiator')) {
       json(res, 403, { error: 'Forbidden' });
       return;
     }
@@ -3744,6 +4615,128 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     json(res, 404, { error: 'Not found' });
+    return;
+  }
+
+  if (method === 'GET' && pathName === '/fond/summary') {
+    json(res, 200, FOND_SUMMARY, { 'cache-control': 'no-store' });
+    return;
+  }
+
+  if (method === 'GET' && pathName === '/fond/payouts') {
+    const token = bearer(req);
+    if (token === null) {
+      json(res, 401, { error: 'Unauthorized' });
+      return;
+    }
+    if (!fondPayer(token)) {
+      json(res, 403, { error: 'Fond only' });
+      return;
+    }
+    const state = fondPayoutState(token);
+    state.lists += 1;
+    const row = fondPayoutRow(state);
+    json(res, 200, { payouts: row === null ? [] : [row] });
+    return;
+  }
+
+  const fondInvoiceMatch = pathName.match(/^\/fond\/payouts\/([^/]+)\/invoice$/);
+  if (method === 'POST' && fondInvoiceMatch) {
+    const token = bearer(req);
+    if (token === null) {
+      json(res, 401, { error: 'Unauthorized' });
+      return;
+    }
+    if (!fondPayer(token)) {
+      json(res, 403, { error: 'Fond only' });
+      return;
+    }
+    let id;
+    try {
+      id = decodeURIComponent(fondInvoiceMatch[1] ?? '');
+    } catch {
+      id = '';
+    }
+    const state = fondPayoutState(token);
+    state.invoiceRequests += 1;
+    if (id !== FOND_PAYOUT_ROW.id || state.settled) {
+      json(res, 404, { error: 'Not found' });
+      return;
+    }
+    if (state.invoice === null) {
+      state.invoice = {
+        id,
+        bolt11: FOND_INVOICE.bolt11,
+        paymentHash: FOND_PAYMENT_HASH,
+        sparkInvoice: state.sparkInvoice,
+      };
+      state.invoices += 1;
+    }
+    json(res, 200, state.invoice);
+    return;
+  }
+
+  if (method === 'PUT' && pathName === '/fond/deposit-address') {
+    const token = bearer(req);
+    if (token === null) {
+      json(res, 401, { error: 'Unauthorized' });
+      return;
+    }
+    // The api accepts only the configured Fond account here, not every rank at or above `fond`.
+    if (byToken.get(token)?.role !== 'fond') {
+      json(res, 403, { error: 'Fond only' });
+      return;
+    }
+    const body = jsonObject(rawBody);
+    const address = body?.address;
+    const state = fondDepositAddresses.get(token) ?? { address: null, puts: 0 };
+    state.puts += 1;
+    fondDepositAddresses.set(token, state);
+    if (typeof address !== 'string' || !MAINNET_ADDRESS_RE.test(address)) {
+      json(res, 400, { error: 'Invalid address' });
+      return;
+    }
+    state.address = address;
+    json(res, 200, { address });
+    return;
+  }
+
+  if (method === 'GET' && pathName === '/e2e/fond-deposit-address') {
+    const token = bearer(req);
+    if (token === null || !fondPayer(token)) {
+      json(res, 401, { error: 'Unauthorized' });
+      return;
+    }
+    json(res, 200, fondDepositAddresses.get(token) ?? { address: null, puts: 0 });
+    return;
+  }
+
+  if (method === 'GET' && pathName === '/e2e/fond-payouts') {
+    const token = bearer(req);
+    if (token === null || !fondPayer(token)) {
+      json(res, 401, { error: 'Unauthorized' });
+      return;
+    }
+    const state = fondPayoutState(token);
+    json(res, 200, {
+      lists: state.lists,
+      invoices: state.invoices,
+      invoiceRequests: state.invoiceRequests,
+      invoice: state.invoice,
+      paid: state.settled,
+    });
+    return;
+  }
+
+  if (method === 'POST' && pathName === '/e2e/fond-payouts/settle') {
+    const token = bearer(req);
+    if (token === null || !fondPayer(token)) {
+      json(res, 401, { error: 'Unauthorized' });
+      return;
+    }
+    const state = fondPayoutState(token);
+    state.settled = true;
+    json(res, 200, { paid: state.settled, invoice: state.invoice });
     return;
   }
 

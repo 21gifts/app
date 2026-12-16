@@ -242,6 +242,37 @@ describe('MemberTrustActions', () => {
     expect(screen.getByRole('link', { name: 'Already on the Trust Chain.' })).toBeTruthy();
   });
 
+  it('links Already on the Trust Chain for a director subject, with no write control', () => {
+    for (const role of ['moderator', 'founder'] as const) {
+      useAuthStore.setState({ session: 'sess', account: { ...account, role } });
+      const { unmount } = renderWithLocale(
+        <MemberTrustActions profile={{ ...profile, role: 'director' }} />,
+      );
+      openStaffFunctions();
+      expect(
+        screen.getByRole('link', { name: 'Already on the Trust Chain.' }).getAttribute('href'),
+      ).toBe('/trust-chain');
+      expect(screen.queryByRole('link', { name: 'Verify' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Propose as moderator' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Confirm as moderator' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Appoint as moderator' })).toBeNull();
+      unmount();
+    }
+  });
+
+  it('returns null for a director viewer: no Moderator functions disclosure', () => {
+    useAuthStore.setState({ session: 'sess', account: { ...account, role: 'director' } });
+    for (const role of ['basis', 'verified'] as const) {
+      const { container, unmount } = renderWithLocale(
+        <MemberTrustActions profile={{ ...profile, role }} />,
+      );
+      expect(container.firstChild).toBeNull();
+      expectStaffRegionAbsent();
+      expect(screen.queryByText('Moderator functions')).toBeNull();
+      unmount();
+    }
+  });
+
   it('links Already on the Trust Chain for an initiator subject', () => {
     useAuthStore.setState({ session: 'sess', account: { ...account, role: 'founder' } });
     renderWithLocale(<MemberTrustActions profile={{ ...profile, role: 'initiator' }} />);

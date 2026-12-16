@@ -153,6 +153,10 @@ describe('useRecoveryFlow', () => {
       { step: 'found', username: 'ada', restart: false, error: 'wallet', busy: false },
     ],
     [
+      'recover-key-in-use',
+      { step: 'found', username: 'ada', restart: false, error: 'key_in_use', busy: false },
+    ],
+    [
       'recover-transfer',
       { step: 'transfer', done: NONE, busy: false, waiting: false, error: null },
     ],

@@ -8,6 +8,7 @@ import { PAY_SHEET_HOLD_MS } from '@/components/PaySheet';
 import {
   agreeToRules,
   CannotReceiveError,
+  CreditClosedError,
   fetchComposeTarget,
   NoteDeletedError,
   fetchFxSpot,
@@ -35,6 +36,7 @@ import {
   memberProfileSchema,
   type Account,
   type ForumMessage,
+  type ForumReplies,
   type MemberProfile,
 } from '@/lib/api-types';
 import { formatForumTimeFromMs } from '@/lib/forum-time';
@@ -98,6 +100,12 @@ vi.mock('@/lib/api', () => ({
     constructor() {
       super('cannot_receive');
       this.name = 'CannotReceiveError';
+    }
+  },
+  CreditClosedError: class CreditClosedError extends Error {
+    constructor() {
+      super('credit_closed');
+      this.name = 'CreditClosedError';
     }
   },
   WalletRequiredError: class WalletRequiredError extends Error {
@@ -530,31 +538,38 @@ describe('MemberProfileScreen', () => {
     expect(screen.getByText('carol@21.gifts')).toBeTruthy();
   });
 
-  it('shows Software Developer on a basis full card with only the staff tag', () => {
+  it('shows one Software Developer pill with hint on the full card', () => {
     renderWithLocale(
       <MemberProfileScreen
-        profile={{ ...profile, role: 'basis', staffTag: 'software_developer' }}
+        profile={{ ...profile, role: 'software_developer' }}
         received={[]}
         donated={[]}
       />,
     );
-    expect(screen.getByText('Software Developer')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Software Developer' })).toBeNull();
+    const tag = screen.getByRole('button', { name: 'Software Developer' });
+    expect(screen.getAllByText('Software Developer')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Verified' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Moderator' })).toBeNull();
+    fireEvent.click(tag);
+    expect(
+      screen.getByText('This person builds 21.gifts and moderates the living room.'),
+    ).toBeTruthy();
   });
 
-  it('factsOnly shows Software Developer for a basis profile with only the staff tag', () => {
+  it('factsOnly shows one Software Developer pill', () => {
     renderWithLocale(
       <MemberProfileScreen
         factsOnly
-        profile={{ ...profile, role: 'basis', staffTag: 'software_developer' }}
+        profile={{ ...profile, role: 'software_developer' }}
         received={[]}
         donated={[]}
       />,
     );
-    expect(screen.getByText('Software Developer')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Software Developer' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Verified' })).toBeNull();
   });
 
-  it('omits Software Developer on the full card and factsOnly when staffTag is absent', () => {
+  it('omits Software Developer for a basis member', () => {
     const { unmount } = renderWithLocale(
       <MemberProfileScreen profile={{ ...profile, role: 'basis' }} received={[]} donated={[]} />,
     );
@@ -569,43 +584,6 @@ describe('MemberProfileScreen', () => {
       />,
     );
     expect(screen.queryByText('Software Developer')).toBeNull();
-  });
-
-  it('hides the Verified button when Software Developer is shown on a verified profile', () => {
-    renderWithLocale(
-      <MemberProfileScreen
-        profile={{ ...profile, staffTag: 'software_developer' }}
-        received={[]}
-        donated={[]}
-      />,
-    );
-    expect(screen.getByText('Software Developer')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Verified' })).toBeNull();
-  });
-
-  it('factsOnly hides the Verified button when Software Developer is shown on a verified profile', () => {
-    renderWithLocale(
-      <MemberProfileScreen
-        factsOnly
-        profile={{ ...profile, staffTag: 'software_developer' }}
-        received={[]}
-        donated={[]}
-      />,
-    );
-    expect(screen.getByText('Software Developer')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Verified' })).toBeNull();
-  });
-
-  it('keeps the Moderator button and Software Developer label on a moderator profile', () => {
-    renderWithLocale(
-      <MemberProfileScreen
-        profile={{ ...profile, role: 'moderator', staffTag: 'software_developer' }}
-        received={[]}
-        donated={[]}
-      />,
-    );
-    expect(screen.getByRole('button', { name: 'Moderator' })).toBeTruthy();
-    expect(screen.getByText('Software Developer')).toBeTruthy();
   });
 
   it('factsOnly shows the reviewed pill without a role pill', () => {
@@ -1244,6 +1222,48 @@ describe('MemberProfileScreen', () => {
     expect(fetchMemberReplies).toHaveBeenCalledTimes(1);
   });
 
+  it('renders the hearts section inside an expanded profile note', async () => {
+    vi.mocked(fetchReplies).mockResolvedValue(
+      Object.assign([{ ...activityReply, parentId: note.id }], {
+        hearts: [
+          {
+            accountId: 'acc_grace',
+            name: 'Grace',
+            role: 'verified' as const,
+            sats: 21,
+            createdAt: '2026-08-28T12:02:00.000Z',
+            amountUsd: '0.02',
+            amountChf: null,
+            amountEur: null,
+            amountPhp: null,
+          },
+          {
+            accountId: 'acc_deleted',
+            name: '',
+            sats: 1000,
+            createdAt: '2026-08-28T12:01:00.000Z',
+            amountUsd: null,
+            amountChf: null,
+            amountEur: null,
+            amountPhp: null,
+          },
+        ],
+      }) as ForumReplies,
+    );
+    renderWithLocale(
+      <MemberProfileScreen profile={{ ...profileWithNote, replyCount: 1 }} received={[]} />,
+    );
+    await expandNote();
+    expect(await screen.findByRole('heading', { name: 'Hearts (2)' })).toBeTruthy();
+    const heartsSection = screen.getByRole('region', { name: 'Hearts (2)' });
+    const heartRows = within(within(heartsSection).getByRole('list')).getAllByRole('listitem');
+    expect(heartRows).toHaveLength(2);
+    expect(within(heartsSection).getByText('Grace').closest('li')?.textContent).toContain('₿21');
+    expect(within(heartsSection).getByText('Deleted account').closest('li')?.textContent).toContain(
+      "₿1'000",
+    );
+  });
+
   it('updates a replies-feed card after a pay-sheet gift confirms', async () => {
     const payableActivity = { ...activityReply, payable: true, sats: 0 };
     vi.mocked(fetchMemberReplies).mockResolvedValue([
@@ -1876,6 +1896,23 @@ describe('MemberProfileScreen', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toBe('This note was deleted.');
     });
+  });
+
+  it('shows the closed-credit pay error when the invoice target stopped collecting', async () => {
+    vi.mocked(postMessageInvoice).mockRejectedValue(new CreditClosedError());
+    renderWithLocale(
+      <MemberProfileScreen
+        profile={{ ...profile, profileMessage: note }}
+        received={[]}
+        donated={[]}
+      />,
+    );
+    const replyCard = await expandAndClickReplyGift();
+    fireEvent.change(within(replyCard).getByLabelText('Amount'), { target: { value: '21' } });
+    fireEvent.click(within(replyCard).getByRole('button', { name: 'Continue' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'This loan is no longer collecting and cannot receive more money.',
+    );
   });
 
   it('retries replies after a failed expand', async () => {
@@ -3065,6 +3102,23 @@ describe('MemberProfileScreen', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toBe('This note was deleted.');
     });
+  });
+
+  it('moves a paid reply onto the card when the loan stopped collecting', async () => {
+    vi.mocked(postMessageInvoice).mockRejectedValue(new CreditClosedError());
+    renderWithLocale(
+      <MemberProfileScreen
+        profile={{ ...profile, profileMessage: note }}
+        received={[]}
+        donated={[]}
+      />,
+    );
+    await expandNote();
+    fillPaidReply('reply', '1');
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'This loan is no longer collecting and cannot receive more money.',
+    );
   });
 
   it('opens the wallet overlay when a paid reply invoice requires a wallet', async () => {
@@ -5573,6 +5627,33 @@ describe('MemberProfileScreen in-app wallet pay', () => {
   });
 
   afterEach(resetWallet);
+
+  it('reloads the expanded replies after a heart on the note is paid', async () => {
+    vi.mocked(postMessageInvoice).mockResolvedValue({
+      pr: 'lnbc1',
+      amountSats: 1,
+      sparkInvoice: SPARK_INVOICE,
+    });
+    vi.mocked(payFromWallet).mockResolvedValue(confirmResult(undefined, 1));
+    renderWithLocale(
+      <MemberProfileScreen
+        profile={{ ...profileWithNote, replyCount: 1 }}
+        received={[]}
+        donated={[]}
+      />,
+    );
+    await expandNote();
+    expect(fetchReplies).toHaveBeenCalledTimes(1);
+    const noteCard = document.querySelector(`[data-message-id="${note.id}"]`) as HTMLElement;
+
+    fireEvent.click(within(noteCard).getByRole('button', { name: 'Send ₿1' }));
+
+    await waitFor(() => {
+      expect(fetchReplies).toHaveBeenCalledTimes(2);
+    });
+    expect(fetchReplies).toHaveBeenLastCalledWith('sess', note.id);
+    expect(postMessageInvoice).toHaveBeenCalledWith('sess', note.id, 1, undefined, undefined, true);
+  });
 
   it('pays a Gift from the wallet when the api issues a sparkInvoice', async () => {
     vi.mocked(postMessageInvoice).mockResolvedValue({

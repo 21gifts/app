@@ -14,6 +14,14 @@ const ENFORCED = 'content-security-policy';
 /** Header the default mode sends instead. */
 const REPORT_ONLY = 'content-security-policy-report-only';
 
+test('the page policy names no OpenCryptoPay image origin', async ({ request }) => {
+  const response = await request.get('/');
+  const policy = response.headers()[ENFORCED] ?? '';
+  const images = policy.split('; ').find((part) => part.startsWith('img-src '));
+  expect(images?.split(' ')).toContain("'self'");
+  expect(policy).not.toContain('opencryptopay');
+});
+
 /**
  * Routes without a URL parameter that a signed-out visitor can open, and the
  * not-found screen.
@@ -23,6 +31,7 @@ const PUBLIC_PAGES = [
   '/404',
   '/about',
   '/donate',
+  '/fonds/tondo-fond',
   '/habit-tracker',
   '/handbook',
   '/handbook/endpoints',

@@ -30,6 +30,8 @@ import {
   fetchGrantPlaces,
   FUNDING_PLACES_FULL_ERROR,
   fetchPostStats,
+  fetchWalletStats,
+  fetchWalletUsage,
   fetchAboutMePhoto,
   fetchProfilePhoto,
   fetchWideBanner,
@@ -47,8 +49,10 @@ import {
   fetchFundingApplication,
   fetchFundingApplications,
   fetchFundingPayoutDays,
+  fetchShopActivityShops,
   postFundingAdmit,
   postFundingApply,
+  postFundingWithdraw,
   postFundingReject,
   fetchMessagePhoto,
   fetchMessages,
@@ -69,10 +73,12 @@ import {
   fetchViewActivity,
   fetchViewForumList,
   fetchViewProfile,
+  fetchFondSummary,
   fetchPreviousWallets,
   deletePreviousWallet,
   fetchHeldShareBoxes,
   putHeldShareBox,
+  labelHeldShareBox,
   deleteHeldShareBox,
   finishPasskeyAuthentication,
   finishPasskeyRecovery,
@@ -106,6 +112,7 @@ import {
   LnurlRelayError,
   postConversationMessage,
   fetchPlaces,
+  fetchPublicShops,
   postMessage,
   fetchComposeTarget,
   NoteDeletedError,
@@ -114,14 +121,19 @@ import {
   CANNOT_RECEIVE_CODE,
   WalletRequiredError,
   CannotReceiveError,
+  CreditClosedError,
   throwIfWalletAnswer,
   postMessageInvoice,
   getRepayment,
   getMyLoans,
+  closeLoan,
+  LoanRepaymentError,
+  prepayLoan,
   postRepaymentDue,
   postMessageVideo,
   postNotificationLevel,
   postHeartNotifications,
+  setHeartSats,
   setAccountFiat,
   setAccountLocale,
   setAmountUnit,
@@ -288,6 +300,45 @@ describe('fetchViewProfile', () => {
   it('throws when the body fails validation', async () => {
     stubFetch({ ok: true, status: 200, body: { name: '' } });
     await expect(fetchViewProfile(viewKey)).rejects.toThrow();
+  });
+});
+
+describe('fetchFondSummary', () => {
+  const summary = {
+    username: 'tondo-fond',
+    receivedSats: 210_000,
+    paidOutSats: 21_000,
+    feesSats: 210,
+    balanceSats: 189_000,
+    balanceSyncedAt: '2026-11-11T10:00:00.000Z',
+    payoutsPaid: 3,
+    payoutsPaidUsd: '3.00',
+  };
+
+  it('returns the validated summary from the same-origin proxy path', async () => {
+    const fetchMock = stubFetch({ ok: true, status: 200, body: summary });
+    await expect(fetchFondSummary('tondo-fond')).resolves.toEqual({
+      ...summary,
+      onchainAddress: null,
+    });
+    expect(fetchMock).toHaveBeenCalledWith('/fonds/tondo-fond/summary');
+  });
+
+  it('returns null on 404', async () => {
+    stubFetch({ ok: false, status: 404, body: { error: 'Not found' } });
+    await expect(fetchFondSummary('other-fond')).resolves.toBeNull();
+  });
+
+  it('throws on a non-404 non-ok response', async () => {
+    stubFetch({ ok: false, status: 503, body: { error: 'unavailable' } });
+    await expect(fetchFondSummary('tondo-fond')).rejects.toThrow(
+      'Failed to fetch Fond summary: 503',
+    );
+  });
+
+  it('throws when the body fails validation', async () => {
+    stubFetch({ ok: true, status: 200, body: { username: 'tondo-fond' } });
+    await expect(fetchFondSummary('tondo-fond')).rejects.toThrow();
   });
 });
 
@@ -1147,6 +1198,28 @@ describe('setAmountUnit', () => {
   });
 });
 
+describe('setHeartSats', () => {
+  it('posts the whole sats and returns the validated account', async () => {
+    const updated = { ...account, heartSats: 21 };
+    const fetchMock = stubFetch({ ok: true, status: 200, body: updated });
+
+    await expect(setHeartSats('sess', 21)).resolves.toEqual(updated);
+    expect(fetchMock).toHaveBeenCalledWith('/me/heart-sats', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer sess',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ sats: 21 }),
+    });
+  });
+
+  it('throws on a non-ok response', async () => {
+    stubFetch({ ok: false, status: 400, body: {} });
+    await expect(setHeartSats('sess', 21)).rejects.toThrow('Could not save the heart amount.');
+  });
+});
+
 describe('setAccountLocale', () => {
   it('posts the locale and onlyIfUnset flag and returns the validated account', async () => {
     const updated = { ...account, locale: 'de' as const };
@@ -1303,18 +1376,6 @@ describe('fetchGiftStats', () => {
         cumulativePhp: '0.50',
       },
     ],
-    byRecipient: [
-      {
-        recipient: 'alice',
-        giftCount: 1,
-        sats: 10,
-        btc: '0.00000010',
-        usd: '0.01',
-        chf: '0.01',
-        eur: '0.01',
-        php: '0.50',
-      },
-    ],
     byMonth: [
       {
         month: '2026-06',
@@ -1346,28 +1407,27 @@ describe('fetchGiftStats', () => {
     expect(fetchMock).toHaveBeenCalledWith('/gifts/stats');
   });
 
-  it('appends recipient when the handle is non-empty after trim', async () => {
-    const fetchMock = stubFetch({ ok: true, status: 200, body: stats });
-    await expect(fetchGiftStats('alice')).resolves.toEqual(stats);
-    expect(fetchMock).toHaveBeenCalledWith('/gifts/stats?recipient=alice');
-  });
-
-  it('trims recipient spaces before appending', async () => {
-    const fetchMock = stubFetch({ ok: true, status: 200, body: stats });
-    await expect(fetchGiftStats('  alice  ')).resolves.toEqual(stats);
-    expect(fetchMock).toHaveBeenCalledWith('/gifts/stats?recipient=alice');
-  });
-
-  it('URL-encodes special characters in recipient', async () => {
-    const fetchMock = stubFetch({ ok: true, status: 200, body: stats });
-    await expect(fetchGiftStats('a b/c')).resolves.toEqual(stats);
-    expect(fetchMock).toHaveBeenCalledWith(`/gifts/stats?recipient=${encodeURIComponent('a b/c')}`);
-  });
-
-  it('omits recipient when blank after trim', async () => {
-    const fetchMock = stubFetch({ ok: true, status: 200, body: stats });
-    await expect(fetchGiftStats('   ')).resolves.toEqual(stats);
-    expect(fetchMock).toHaveBeenCalledWith('/gifts/stats');
+  it('accepts a payload that still includes byRecipient', async () => {
+    stubFetch({
+      ok: true,
+      status: 200,
+      body: {
+        ...stats,
+        byRecipient: [
+          {
+            recipient: 'alice',
+            giftCount: 1,
+            sats: 10,
+            btc: '0.00000010',
+            usd: '0.01',
+            chf: null,
+            eur: null,
+            php: null,
+          },
+        ],
+      },
+    });
+    await expect(fetchGiftStats()).resolves.toEqual(stats);
   });
 
   it('throws visitor copy on a non-ok response', async () => {
@@ -1658,6 +1718,110 @@ describe('fetchPostStats', () => {
     await expect(fetchPostStats()).rejects.toThrow('Could not load post stats. Please try again.');
     stubFetch({ ok: true, status: 200, body: { postCount: -1 } });
     await expect(fetchPostStats()).rejects.toThrow('Could not load post stats. Please try again.');
+  });
+});
+
+describe('fetchWalletStats', () => {
+  const stats = {
+    walletCount: 61,
+    fundedWalletCount: 32,
+    totalSats: 89096,
+    totalBtc: '0.00089096',
+    asOf: '2026-11-10T06:21:04.985Z',
+    balanceOverTime: [
+      {
+        day: '2026-11-09',
+        totalSats: 80000,
+        totalBtc: '0.00080000',
+        walletCount: 55,
+        fundedWalletCount: 30,
+      },
+    ],
+  };
+
+  it('returns the validated wallet series', async () => {
+    const fetchMock = stubFetch({ ok: true, status: 200, body: stats });
+    await expect(fetchWalletStats()).resolves.toEqual(stats);
+    expect(fetchMock).toHaveBeenCalledWith('/wallets/stats');
+  });
+
+  it('throws visitor copy on a non-ok response, a failed fetch, and a bad body', async () => {
+    stubFetch({ ok: false, status: 503, body: { error: 'Wallet stats are unavailable' } });
+    await expect(fetchWalletStats()).rejects.toThrow(
+      'Could not load wallet stats. Please try again.',
+    );
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(fetchWalletStats()).rejects.toThrow(
+      'Could not load wallet stats. Please try again.',
+    );
+    stubFetch({ ok: true, status: 200, body: { ...stats, totalSats: -1 } });
+    await expect(fetchWalletStats()).rejects.toThrow(
+      'Could not load wallet stats. Please try again.',
+    );
+  });
+});
+
+describe('fetchWalletUsage', () => {
+  const zero = { count: 0, sats: 0 };
+  const usage = {
+    releasedAt: '2026-11-09T11:17:00.000Z',
+    asOf: null,
+    totals: {
+      paymentCount: 1,
+      volumeSats: 10,
+      feeSats: 0,
+      medianSats: 10,
+      averageSats: 2.5,
+      activeWalletCount: 1,
+      sendingWalletCount: 1,
+      topFiveSenderShare: 0,
+      heartCount: 0,
+      paidShopChargeCount: 0,
+    },
+    days: [
+      {
+        day: '2026-11-09',
+        purposes: {
+          deposit: { count: 1, sats: 10 },
+          withdrawal: zero,
+          shop_purchase: zero,
+          forum_gift: zero,
+          transfer: zero,
+          fund_deposit: zero,
+          fund_payout: zero,
+          other: zero,
+        },
+        activeWalletCount: 1,
+        sendingWalletCount: 1,
+        receivingWalletCount: 0,
+      },
+    ],
+    flows: [],
+    amountBuckets: [],
+    hours: Array.from({ length: 24 }, (_, hourUtc) => ({ hourUtc, count: 0 })),
+    forum: [],
+    shopCharges: [],
+  };
+
+  it('returns the validated usage payload', async () => {
+    const fetchMock = stubFetch({ ok: true, status: 200, body: usage });
+    await expect(fetchWalletUsage()).resolves.toEqual(usage);
+    expect(fetchMock).toHaveBeenCalledWith('/wallets/usage');
+  });
+
+  it('throws visitor copy on a non-ok response, a failed fetch, and a bad body', async () => {
+    stubFetch({ ok: false, status: 503, body: { error: 'down' } });
+    await expect(fetchWalletUsage()).rejects.toThrow(
+      'Could not load wallet usage. Please try again.',
+    );
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(fetchWalletUsage()).rejects.toThrow(
+      'Could not load wallet usage. Please try again.',
+    );
+    stubFetch({ ok: true, status: 200, body: { releasedAt: '2026-11-09' } });
+    await expect(fetchWalletUsage()).rejects.toThrow(
+      'Could not load wallet usage. Please try again.',
+    );
   });
 });
 
@@ -1955,6 +2119,111 @@ describe('fetchPlaces', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     await expect(fetchPlaces('tok')).rejects.toThrow('Could not load places. Please try again.');
     vi.unstubAllGlobals();
+  });
+});
+
+describe('fetchPublicShops', () => {
+  const shop = {
+    id: 'm-shop-1',
+    name: 'Sample',
+    description: 'Coffee',
+    lat: 47.37,
+    lng: 8.54,
+    street: 'Bahnhofstrasse',
+    houseNumber: '1',
+    postalCode: '8001',
+    city: 'Zürich',
+    country: 'Switzerland',
+    countryCode: 'CH',
+    shopNpub: `npub1${'q'.repeat(58)}`,
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('fetches the same-origin public list without credentials', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ shops: [shop, { ...shop, id: 'm-2', photoUrl: 'x' }] }),
+    } as unknown as Response);
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(fetchPublicShops()).resolves.toEqual([
+      shop,
+      { ...shop, id: 'm-2', photoUrl: 'x' },
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith('/forum/messages/shops/public', { credentials: 'omit' });
+  });
+
+  it('passes the abort signal on', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ shops: [] }),
+    } as unknown as Response);
+    vi.stubGlobal('fetch', fetchMock);
+    const controller = new AbortController();
+    await expect(fetchPublicShops(controller.signal)).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledWith('/forum/messages/shops/public', {
+      credentials: 'omit',
+      signal: controller.signal,
+    });
+  });
+
+  it('leaves out rows that do not match the contract', async () => {
+    stubFetch({
+      ok: true,
+      status: 200,
+      body: { shops: [shop, { ...shop, id: 'm-bad', lat: 200 }, 'x', { ...shop, shopNpub: 'n' }] },
+    });
+    await expect(fetchPublicShops()).resolves.toEqual([shop]);
+  });
+
+  it('keeps a shop whose photo URL is null or empty, without a photo', async () => {
+    stubFetch({
+      ok: true,
+      status: 200,
+      body: {
+        shops: [
+          { ...shop, photoUrl: null },
+          { ...shop, id: 'm-2', photoUrl: '' },
+        ],
+      },
+    });
+    const shops = await fetchPublicShops();
+    expect(shops.map((row) => [row.id, row.photoUrl])).toEqual([
+      [shop.id, undefined],
+      ['m-2', undefined],
+    ]);
+  });
+
+  it('rejects on status 503', async () => {
+    stubFetch({ ok: false, status: 503, body: { error: 'Messages are unavailable' } });
+    await expect(fetchPublicShops()).rejects.toThrow('Could not load places. Please try again.');
+  });
+
+  it('rejects a body without a shops array', async () => {
+    stubFetch({ ok: true, status: 200, body: { places: [] } });
+    await expect(fetchPublicShops()).rejects.toThrow('Could not load places. Please try again.');
+  });
+
+  it('rejects when fetch rejects', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    await expect(fetchPublicShops()).rejects.toThrow('Could not load places. Please try again.');
+  });
+
+  it('rethrows the abort of the caller unchanged', async () => {
+    const controller = new AbortController();
+    const abort = new DOMException('aborted', 'AbortError');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() => {
+        controller.abort();
+        return Promise.reject(abort);
+      }),
+    );
+    await expect(fetchPublicShops(controller.signal)).rejects.toBe(abort);
   });
 });
 
@@ -2334,6 +2603,7 @@ describe('fetchComposeTarget', () => {
 const LEDGER = {
   currency: 'BTC',
   fundedAt: '2026-09-26T12:00:00.000Z',
+  closedAt: null,
   termDays: 1,
   daysDue: 1,
   daysPaid: 0,
@@ -2356,6 +2626,8 @@ const LEDGER = {
       username: 'bea',
       amount: null,
       sats: 21,
+      paidSats: 0,
+      paidAmount: null,
       status: 'due',
       via: 'lightning',
     },
@@ -2477,6 +2749,9 @@ const MY_LOAN = {
   amountPhp: null,
   termDays: 30,
   fundedAt: '2026-10-02T12:00:00.000Z',
+  closedAt: null,
+  maxSats: 19_000,
+  maxAmount: null,
   daysDue: 12,
   daysPaid: 11,
   repaidSats: 11_000,
@@ -2518,6 +2793,32 @@ describe('getMyLoans', () => {
       body: { ...body, lenderWaiting: { shares: -1, loans: 0, sats: 0 } },
     });
     await expect(getMyLoans('sess')).rejects.toThrow('Could not load your loans');
+  });
+
+  it('accepts the nullable priced sat fields of a fiat loan without a rate', async () => {
+    const body = {
+      sundayRest: false,
+      loans: [
+        {
+          ...MY_LOAN,
+          goalCurrency: 'PHP',
+          goalAmount: '300.00',
+          totalSats: null,
+          maxSats: null,
+          maxAmount: '180.00',
+          due: {
+            ...MY_LOAN.due,
+            payableSats: null,
+            payableAmount: '30.00',
+            waitingSats: null,
+            waitingAmount: '15.00',
+          },
+          next: { dueOn: '2026-10-11', sats: null, amount: '30.00' },
+        },
+      ],
+    };
+    stubFetch({ ok: true, status: 200, body });
+    await expect(getMyLoans('sess')).resolves.toEqual(body);
   });
 
   it('uses one stable error for non-ok, invalid, and rejected reads', async () => {
@@ -2646,7 +2947,164 @@ describe('postRepaymentDue', () => {
   });
 });
 
+describe('closeLoan', () => {
+  it('posts without a body and validates the final collecting state', async () => {
+    const result = {
+      fundedAt: null,
+      closedAt: '2026-11-11T10:00:00.000Z',
+      collectedSats: 900,
+      collectedAmount: null,
+    };
+    const fetchMock = stubFetch({ ok: true, status: 200, body: result });
+    await expect(closeLoan('sess', 'a/b')).resolves.toEqual(result);
+    expect(fetchMock).toHaveBeenCalledWith('/messages/a%2Fb/repayment/close', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer sess' },
+    });
+  });
+
+  it('keeps missing requirements typed and rejects malformed success bodies', async () => {
+    stubFetch({
+      ok: false,
+      status: 409,
+      body: { error: 'missing_requirements', missing: ['rules'] },
+    });
+    await expect(closeLoan('sess', 'm1')).rejects.toBeInstanceOf(MissingRequirementsError);
+    stubFetch({ ok: true, status: 200, body: { closedAt: null } });
+    await expect(closeLoan('sess', 'm1')).rejects.toThrow();
+  });
+});
+
+describe('prepayLoan', () => {
+  const success = {
+    amountSats: 500,
+    amount: '12.50',
+    bills: [
+      {
+        dayIndex: 3,
+        recipientAccountId: 'acc_1',
+        name: 'Bruno',
+        username: 'bruno',
+        amountSats: 500,
+        amount: '12.50',
+        pr: 'lnbc500n1prepay',
+      },
+    ],
+    waiting: [],
+  };
+
+  it('posts the amount and validates bills with the due response shape', async () => {
+    const fetchMock = stubFetch({ ok: true, status: 200, body: success });
+    await expect(prepayLoan('sess', 'a/b', '12,50')).resolves.toEqual({
+      ...success,
+      bills: [{ ...success.bills[0]!, sparkInvoice: null }],
+    });
+    expect(fetchMock).toHaveBeenCalledWith('/messages/a%2Fb/repayment', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer sess', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount: '12,50' }),
+    });
+  });
+
+  it.each([
+    [{ code: 'invalid_amount' }, 400, 'invalid_amount'],
+    [{ error: 'Nothing is due' }, 400, 'nothing_due'],
+    [{ error: 'SUNDAY_REST' }, 403, 'sunday_rest'],
+    [{ code: 'SUNDAY_REST' }, 403, 'sunday_rest'],
+    [{ error: 'A payment for this share is still open' }, 409, 'payment_open'],
+    [{ error: 'slow down' }, 429, 'rate_limited'],
+    [{ error: 'offline' }, 503, 'service_unavailable'],
+    [{ error: 'not found' }, 404, 'request_failed'],
+  ] as const)('maps %j at %i to typed code %s', async (errorBody, status, code) => {
+    stubFetch({ ok: false, status, body: errorBody });
+    const error = await prepayLoan('sess', 'm1', '1').catch((reason: unknown) => reason);
+    expect(error).toMatchObject({
+      name: 'LoanRepaymentError',
+      code,
+      status,
+      maxSats: null,
+      maxAmount: null,
+    });
+  });
+
+  it.each(['amount_too_high', 'too_many_shares'] as const)(
+    'carries the api maximum for %s',
+    async (code) => {
+      stubFetch({
+        ok: false,
+        status: 400,
+        body: { code, maxSats: 750, maxAmount: '18.75' },
+      });
+      const error = await prepayLoan('sess', 'm1', '20').catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(LoanRepaymentError);
+      expect(error).toMatchObject({ code, maxSats: 750, maxAmount: '18.75' });
+    },
+  );
+
+  it('drops unusable maximum fields from a typed max refusal', async () => {
+    stubFetch({
+      ok: false,
+      status: 400,
+      body: { code: 'amount_too_high', maxSats: -1, maxAmount: 20 },
+    });
+    await expect(prepayLoan('sess', 'm1', '20')).rejects.toMatchObject({
+      maxSats: null,
+      maxAmount: null,
+    });
+    stubFetch({
+      ok: false,
+      status: 400,
+      body: { code: 'amount_too_high', maxSats: 1.5, maxAmount: null },
+    });
+    await expect(prepayLoan('sess', 'm1', '20')).rejects.toMatchObject({ maxSats: null });
+  });
+
+  it('keeps wallet and missing-requirements refusals typed', async () => {
+    stubFetch({ ok: false, status: 400, body: { code: 'wallet_required' } });
+    await expect(prepayLoan('sess', 'm1', '1')).rejects.toBeInstanceOf(WalletRequiredError);
+    stubFetch({
+      ok: false,
+      status: 409,
+      body: { error: 'missing_requirements', missing: ['name'] },
+    });
+    await expect(prepayLoan('sess', 'm1', '1')).rejects.toBeInstanceOf(MissingRequirementsError);
+  });
+
+  it('uses a typed fallback for an unreadable refusal and rejects invalid success', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 400,
+        json: () => Promise.reject(new SyntaxError('bad json')),
+        clone() {
+          return this;
+        },
+      } as unknown as Response),
+    );
+    await expect(prepayLoan('sess', 'm1', '1')).rejects.toMatchObject({
+      code: 'request_failed',
+    });
+    stubFetch({ ok: true, status: 200, body: { ...success, amountSats: -1 } });
+    await expect(prepayLoan('sess', 'm1', '1')).rejects.toThrow();
+  });
+
+  it('accepts zero billed sats when every allocated share is waiting', async () => {
+    const waiting = success.bills.map(({ pr: _pr, ...row }) => row);
+    const body = { amountSats: 0, amount: '12.50', bills: [], waiting };
+    stubFetch({ ok: true, status: 200, body });
+    await expect(prepayLoan('sess', 'm1', '12.50')).resolves.toEqual(body);
+  });
+});
+
 describe('postMessageInvoice', () => {
+  it('throws CreditClosedError on a 409 credit_closed invoice refusal', async () => {
+    stubFetch({ ok: false, status: 409, body: { code: 'credit_closed' } });
+    await expect(postMessageInvoice('sess', 'm1', 21)).rejects.toBeInstanceOf(CreditClosedError);
+    stubFetch({ ok: false, status: 409, body: { error: 'credit_closed' } });
+    await expect(postMessageInvoice('sess', 'm1', 21)).rejects.toBeInstanceOf(CreditClosedError);
+  });
+
   it('returns sparkInvoice when the api issues one', async () => {
     stubFetch({
       ok: true,
@@ -2728,6 +3186,19 @@ describe('postMessageInvoice', () => {
     await postMessageInvoice('sess', 'm1', 1, undefined, undefined, true);
     expect(JSON.parse((fetchMock.mock.calls[0]?.[1] as RequestInit).body as string)).toEqual({
       sats: 1,
+      heart: true,
+    });
+  });
+
+  it('accepts any positive whole sats for a heart', async () => {
+    const fetchMock = stubFetch({
+      ok: true,
+      status: 200,
+      body: { pr: 'lnbc21', amountSats: 21 },
+    });
+    await postMessageInvoice('sess', 'm1', 21, undefined, undefined, true);
+    expect(JSON.parse((fetchMock.mock.calls[0]?.[1] as RequestInit).body as string)).toEqual({
+      sats: 21,
       heart: true,
     });
   });
@@ -4332,14 +4803,16 @@ describe('fetchPublicReplies', () => {
       status: 200,
       body: { messages: [forumMessage] },
     });
-    await expect(fetchPublicReplies('parent')).resolves.toEqual([forumMessage]);
+    const replies = await fetchPublicReplies('parent');
+    expect([...replies]).toEqual([forumMessage]);
+    expect(replies.hearts).toEqual([]);
     expect(fetchMock).toHaveBeenCalledWith('/public-messages/parent/replies');
     expect(fetchMock.mock.calls[0]?.[1]).toBeUndefined();
   });
 
   it('returns an empty list on HTTP 200 with messages: []', async () => {
     stubFetch({ ok: true, status: 200, body: { messages: [] } });
-    await expect(fetchPublicReplies('parent')).resolves.toEqual([]);
+    await expect(fetchPublicReplies('parent')).resolves.toMatchObject({ hearts: [] });
   });
 
   it('keeps valid replies and skips an invalid empty name', async () => {
@@ -4350,7 +4823,8 @@ describe('fetchPublicReplies', () => {
       status: 200,
       body: { messages: [forumMessage, invalidEmptyName, secondValid] },
     });
-    await expect(fetchPublicReplies('parent')).resolves.toEqual([forumMessage, secondValid]);
+    const replies = await fetchPublicReplies('parent');
+    expect([...replies]).toEqual([forumMessage, secondValid]);
   });
 
   it('returns an empty list when every reply is invalid', async () => {
@@ -4359,7 +4833,7 @@ describe('fetchPublicReplies', () => {
       status: 200,
       body: { messages: [{ ...forumMessage, name: '' }] },
     });
-    await expect(fetchPublicReplies('parent')).resolves.toEqual([]);
+    await expect(fetchPublicReplies('parent')).resolves.toMatchObject({ hearts: [] });
   });
 
   it('throws visitor copy on HTTP 404', async () => {
@@ -4416,10 +4890,48 @@ describe('fetchReplies', () => {
       status: 200,
       body: { messages: [forumMessage] },
     });
-    await expect(fetchReplies('sess', 'parent')).resolves.toEqual([forumMessage]);
+    const replies = await fetchReplies('sess', 'parent');
+    expect([...replies]).toEqual([forumMessage]);
+    expect(replies.hearts).toEqual([]);
     expect(fetchMock).toHaveBeenCalledWith('/forum/messages/parent/replies', {
       headers: { Authorization: 'Bearer sess' },
     });
+  });
+
+  it('parses hearts newest first and keeps the reply rows', async () => {
+    const hearts = [
+      {
+        accountId: 'acc_2',
+        name: 'Grace',
+        username: 'grace',
+        role: 'moderator',
+        sats: 21,
+        createdAt: '2026-08-28T12:01:00.000Z',
+        amountUsd: '0.02',
+        amountChf: null,
+        amountEur: null,
+        amountPhp: null,
+      },
+      {
+        accountId: 'acc_3',
+        name: '',
+        sats: 5,
+        createdAt: '2026-08-28T12:00:00.000Z',
+        amountUsd: null,
+        amountChf: null,
+        amountEur: null,
+        amountPhp: null,
+      },
+    ];
+    stubFetch({ ok: true, status: 200, body: { messages: [forumMessage], hearts } });
+    const replies = await fetchReplies('sess', 'parent');
+    expect(replies.hearts).toEqual(hearts);
+    expect([...replies]).toEqual([forumMessage]);
+  });
+
+  it('treats a missing hearts field as no hearts', async () => {
+    stubFetch({ ok: true, status: 200, body: { messages: [forumMessage] } });
+    await expect(fetchReplies('sess', 'parent')).resolves.toMatchObject({ hearts: [] });
   });
 
   it('throws visitor copy on a non-ok response', async () => {
@@ -4437,7 +4949,8 @@ describe('fetchReplies', () => {
       status: 200,
       body: { messages: [forumMessage, invalidEmptyName, secondValid] },
     });
-    await expect(fetchReplies('sess', 'parent')).resolves.toEqual([forumMessage, secondValid]);
+    const replies = await fetchReplies('sess', 'parent');
+    expect([...replies]).toEqual([forumMessage, secondValid]);
   });
 
   it('returns an empty list when every reply is invalid', async () => {
@@ -4446,7 +4959,7 @@ describe('fetchReplies', () => {
       status: 200,
       body: { messages: [{ ...forumMessage, name: '' }] },
     });
-    await expect(fetchReplies('sess', 'parent')).resolves.toEqual([]);
+    await expect(fetchReplies('sess', 'parent')).resolves.toMatchObject({ hearts: [] });
   });
 
   it('throws visitor copy when the body is not { messages: array }', async () => {
@@ -5026,6 +5539,7 @@ const notification = {
   text: 'Nice post',
   createdAt: '2026-08-28T12:00:00.000Z',
   readAt: null as string | null,
+  personal: true,
 };
 
 describe('fetchNotifications', () => {
@@ -5893,6 +6407,20 @@ describe('passkey login refusals', () => {
     });
   });
 
+  it('finishPasskeyRecovery still reads the exact key-in-use 409 text after the code check', async () => {
+    stubRealResponse(409, { error: 'Wallet key is already in use', code: 'other' });
+    await expect(finishPasskeyRecovery(recoveryFinishBody)).rejects.toMatchObject({
+      kind: 'key_in_use',
+    });
+  });
+
+  it('finishPasskeyRecovery reads the recovery_key_in_use 409 code', async () => {
+    stubRealResponse(409, { error: 'Refused', code: 'recovery_key_in_use' });
+    await expect(finishPasskeyRecovery(recoveryFinishBody)).rejects.toMatchObject({
+      kind: 'key_in_use',
+    });
+  });
+
   it('startPasskeyRecovery still reads the recovery_done 409 code', async () => {
     stubRealResponse(409, { error: 'Already recovered', code: 'recovery_done' });
     await expect(startPasskeyRecovery(recoveryBeginBody)).rejects.toMatchObject({ kind: 'done' });
@@ -6067,6 +6595,13 @@ describe('finishPasskeyRecovery', () => {
     [400, null, 'invalid'],
     [409, { error: 'A recovery is already pending' }, 'pending'],
     [409, { error: 'Wallet key is already in use' }, 'key_in_use'],
+    [409, { error: 'Wallet key is already in use', code: 'recovery_key_in_use' }, 'key_in_use'],
+    [409, { error: 'Refused', code: 'recovery_key_in_use' }, 'key_in_use'],
+    [409, { code: 'recovery_key_in_use' }, 'key_in_use'],
+    [409, { error: 'Wallet key is in use' }, 'invalid'],
+    [409, { error: 'Refused', code: 'recovery_done' }, 'invalid'],
+    [409, { error: 'Refused', code: 'recovery_key' }, 'invalid'],
+    [400, { error: 'Refused', code: 'recovery_key_in_use' }, 'invalid'],
     [409, { error: 'Challenge already used' }, 'invalid'],
     [409, { error: 'Conflict' }, 'invalid'],
     [403, { error: 'forbidden' }, 'invalid'],
@@ -6211,8 +6746,20 @@ describe('fetchHeldShareBoxes', () => {
     await expect(fetchHeldShareBoxes('sess')).rejects.toThrow('Held shares are unavailable');
   });
 
+  it('keeps the owner label of each box, null for a box without one', async () => {
+    const labelled = { ...box, ownerAccountId: 'acc_bob' };
+    const unlabelled = { ...box, id: 'b'.repeat(32), ownerAccountId: null };
+    stubFetch({ ok: true, status: 200, body: { boxes: [labelled, unlabelled] } });
+    await expect(fetchHeldShareBoxes('sess')).resolves.toEqual([labelled, unlabelled]);
+  });
+
   it('throws on a body that fails validation', async () => {
     stubFetch({ ok: true, status: 200, body: { boxes: [{ ...box, ciphertext: 1 }] } });
+    await expect(fetchHeldShareBoxes('sess')).rejects.toThrow();
+  });
+
+  it('throws on an owner label that is not a string or null', async () => {
+    stubFetch({ ok: true, status: 200, body: { boxes: [{ ...box, ownerAccountId: 7 }] } });
     await expect(fetchHeldShareBoxes('sess')).rejects.toThrow();
   });
 });
@@ -6236,9 +6783,38 @@ describe('putHeldShareBox', () => {
     });
   });
 
+  it('sends the owner account id with the ciphertext when given', async () => {
+    const fetchMock = stubFetch({ ok: true, status: 201, body: {} });
+    await expect(putHeldShareBox('sess', 'id', 'AQID', 'acc_bob')).resolves.toBe('created');
+    expect(fetchMock).toHaveBeenCalledWith('/me/held-shares/id', {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer sess', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ciphertext: 'AQID', ownerAccountId: 'acc_bob' }),
+    });
+  });
+
   it.each([400, 401, 409, 503])('throws on status %i', async (status) => {
     stubFetch({ ok: false, status, body: {} });
     await expect(putHeldShareBox('sess', 'id', 'AQID')).rejects.toThrow('Could not keep the share');
+  });
+});
+
+describe('labelHeldShareBox', () => {
+  it('puts only the owner account id on the encoded box id with the Bearer', async () => {
+    const fetchMock = stubFetch({ ok: true, status: 200, body: {} });
+    await expect(labelHeldShareBox('sess', 'a/b', 'acc_bob')).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledWith('/me/held-shares/a%2Fb/owner', {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer sess', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ownerAccountId: 'acc_bob' }),
+    });
+  });
+
+  it.each([400, 401, 404, 409, 503])('throws on status %i', async (status) => {
+    stubFetch({ ok: false, status, body: {} });
+    await expect(labelHeldShareBox('sess', 'id', 'acc_bob')).rejects.toThrow(
+      'Could not label the share',
+    );
   });
 });
 
@@ -6801,6 +7377,55 @@ describe('postFundingApply', () => {
   });
 });
 
+describe('postFundingWithdraw', () => {
+  const funding = {
+    status: 'none' as const,
+    trialUtcDate: null,
+    admittedAt: null,
+    reviewedByName: null,
+  };
+  const failed = 'Could not withdraw. Please try again.';
+
+  it('posts with the Bearer session and no body, and returns funding', async () => {
+    const fetchMock = stubFetch({ ok: true, status: 200, body: { funding } });
+    await expect(postFundingWithdraw('sess')).resolves.toEqual(funding);
+    expect(fetchMock).toHaveBeenCalledWith('/funding/withdraw', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer sess' },
+    });
+  });
+
+  it('throws Unauthorized on 401', async () => {
+    stubFetch({ ok: false, status: 401, body: { error: 'Unauthorized' } });
+    await expect(postFundingWithdraw('sess')).rejects.toThrow('Unauthorized');
+  });
+
+  it('throws Conflict on 409', async () => {
+    stubFetch({ ok: false, status: 409, body: { error: 'Conflict' } });
+    await expect(postFundingWithdraw('sess')).rejects.toThrow('Conflict');
+  });
+
+  it.each([403, 404, 503])('throws visitor copy on %i', async (status) => {
+    stubFetch({ ok: false, status, body: {} });
+    await expect(postFundingWithdraw('sess')).rejects.toThrow(failed);
+  });
+
+  it('throws visitor copy when fetch itself fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(postFundingWithdraw('sess')).rejects.toThrow(failed);
+  });
+
+  it('throws visitor copy when the body fails validation', async () => {
+    stubFetch({ ok: true, status: 200, body: { funding: { status: 'withdrawn' } } });
+    await expect(postFundingWithdraw('sess')).rejects.toThrow(failed);
+  });
+
+  it('throws visitor copy when something other than an Error is thrown', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue('offline'));
+    await expect(postFundingWithdraw('sess')).rejects.toThrow(failed);
+  });
+});
+
 describe('fetchFundingApplications', () => {
   const application = {
     accountId: 'acc_rose',
@@ -6914,6 +7539,67 @@ describe('fetchFundingPayoutDays', () => {
   it('throws visitor copy when the body fails validation', async () => {
     stubFetch({ ok: true, status: 200, body: { days: [], rows: [] } });
     await expect(fetchFundingPayoutDays('sess')).rejects.toThrow(loadError);
+  });
+});
+
+describe('fetchShopActivityShops', () => {
+  const payload = {
+    windowDays: 30,
+    today: '2026-11-14',
+    shops: [
+      {
+        noteId: 'note_a',
+        name: 'Corner Café',
+        npub: 'npub1corner',
+        accountId: 'acc_till',
+        username: 'cornertill',
+        activeDays: 4,
+        lastChargeDay: '2026-11-13',
+      },
+      {
+        noteId: 'note_b',
+        name: 'Bakery',
+        npub: null,
+        accountId: 'acc_bake',
+        username: null,
+        activeDays: 0,
+        lastChargeDay: null,
+      },
+    ],
+  };
+  const loadError = 'Could not load shop activity. Please try again.';
+
+  it('returns the validated payload and sends the bearer header', async () => {
+    const fetchMock = stubFetch({ ok: true, status: 200, body: payload });
+    await expect(fetchShopActivityShops('sess')).resolves.toEqual(payload);
+    expect(fetchMock).toHaveBeenCalledWith('/shops/activity/shops', {
+      headers: { Authorization: 'Bearer sess' },
+    });
+  });
+
+  it('throws the forbidden key on 403', async () => {
+    stubFetch({ ok: false, status: 403, body: { error: 'Forbidden' } });
+    await expect(fetchShopActivityShops('sess')).rejects.toThrow('moderate.forbidden');
+  });
+
+  it('throws visitor copy on 401', async () => {
+    stubFetch({ ok: false, status: 401, body: {} });
+    await expect(fetchShopActivityShops('sess')).rejects.toThrow(loadError);
+  });
+
+  it('throws visitor copy on 503', async () => {
+    stubFetch({ ok: false, status: 503, body: {} });
+    await expect(fetchShopActivityShops('sess')).rejects.toThrow(loadError);
+  });
+
+  it('throws visitor copy when fetch itself fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(fetchShopActivityShops('sess')).rejects.toThrow(loadError);
+  });
+
+  it('throws visitor copy when the body fails validation', async () => {
+    stubFetch({ ok: true, status: 200, body: { ...payload, today: 'today' } });
+    await expect(fetchShopActivityShops('sess')).rejects.toThrow(loadError);
   });
 });
 

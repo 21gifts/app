@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CSP_SOURCES } from '@/lib/csp';
 import { config, middleware } from '@/middleware';
 
 afterEach(() => {
@@ -51,6 +52,7 @@ function requestFor(url: string, headers: Record<string, string> = {}, search = 
   return {
     nextUrl: {
       pathname: parsed.pathname,
+      hostname: parsed.hostname,
       protocol: parsed.protocol,
       search,
       clone: () => new URL(url),
@@ -288,6 +290,19 @@ describe('map redirect', () => {
     expect(response.headers.get('content-security-policy')).toBeNull();
     expect(response.headers.get('reporting-endpoints')).toBe('csp="/monitoring/csp"');
   });
+
+  it.each([['21.gifts'], ['www.21.gifts'], ['preview.example']])(
+    'sends the same image sources for %s',
+    (hostname) => {
+      const response = middleware(new NextRequest(`https://${hostname}/welcome`));
+      const policy = response.headers.get('content-security-policy-report-only');
+      const images = policy?.split('; ').find((directive) => directive.startsWith('img-src '));
+      expect(images?.split(' ').slice(1)).toEqual(CSP_SOURCES['img-src']);
+      expect(response.headers.get('x-middleware-request-content-security-policy-report-only')).toBe(
+        policy,
+      );
+    },
+  );
 
   it('enforces the policy when CSP_MODE is enforce', () => {
     vi.stubEnv('CSP_MODE', 'enforce');

@@ -58,6 +58,7 @@ function share(username: string): HeldShare {
     ownerUsername: username,
     identifier: 7506,
     memberIndex: 0,
+    order: 0,
   };
 }
 
@@ -399,5 +400,95 @@ describe('HeldSharesScreen', () => {
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Anteil aufbewahren' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Code für @cara zeigen' })).toBeTruthy();
+  });
+});
+
+describe('HeldSharesScreen with several shares of one owner', () => {
+  /** Bob's share in the box created last, of two. */
+  const BOB_CURRENT: HeldShare = { ...share('bob'), order: 3, age: 'current' };
+  /** Bob's share in an earlier box. */
+  const BOB_OLDER: HeldShare = {
+    ...share('bob'),
+    boxId: 'e'.repeat(32),
+    order: 1,
+    age: 'older',
+  };
+
+  it('marks the current and the older share of the owner and leaves a single share unmarked', () => {
+    const result = held({ shares: [BOB_CURRENT, BOB_OLDER, CARA] });
+    render();
+    const items = screen.getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      '@bobCurrent share',
+      '@bobOlder share',
+      '@cara',
+    ]);
+    const current = within(items[0] as HTMLElement).getByText('Current share');
+    const older = within(items[1] as HTMLElement).getByText('Older share');
+    for (const mark of [current, older]) {
+      expect(mark.tagName).toBe('SPAN');
+      expect(mark.className).toContain('rounded-full border border-app-border-strong');
+      expect(mark.className).toContain('text-app-muted');
+    }
+    // The mark describes the two icon buttons of its row; Cara's have none.
+    for (const [item, mark] of [
+      [items[0], current],
+      [items[1], older],
+    ] as const) {
+      for (const name of ['Show code for @bob', 'Delete share of @bob']) {
+        const button = within(item as HTMLElement).getByRole('button', { name });
+        expect(button.getAttribute('aria-describedby')).toBe(mark.id);
+      }
+    }
+    expect(current.id).not.toBe(older.id);
+    for (const button of within(items[2] as HTMLElement).getAllByRole('button')) {
+      expect(button.hasAttribute('aria-describedby')).toBe(false);
+    }
+    fireEvent.click(
+      within(items[1] as HTMLElement).getByRole('button', { name: 'Show code for @bob' }),
+    );
+    expect(result.showQr).toHaveBeenCalledWith(BOB_OLDER);
+  });
+
+  it('says on the code of an older share that a recovery usually needs the current one', () => {
+    held({ view: { qr: BOB_OLDER } });
+    renderWithLocale(<HeldSharesScreen />);
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Share of @bob');
+    const hint = screen.getByText(
+      'This is an older share of @bob. A recovery usually needs the current one.',
+    );
+    expect(hint.className).toContain('text-app-fg');
+    expect(screen.getByRole('img', { name: 'Share code' }).getAttribute('data-value')).toBe(
+      BOB_OLDER.code,
+    );
+  });
+
+  it('shows the code of the current share and of a single share without that sentence', () => {
+    for (const shown of [BOB_CURRENT, BOB]) {
+      held({ view: { qr: shown } });
+      renderWithLocale(<HeldSharesScreen />);
+      expect(
+        screen.getByText(
+          'Show this code only to @bob in person, so they can restore their account.',
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/older share/)).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('uses the UI language for the marks and the sentence', () => {
+    held({ shares: [BOB_CURRENT, BOB_OLDER] });
+    renderWithLocale(<HeldSharesScreen />, 'de');
+    expect(screen.getByText('Aktueller Anteil')).toBeTruthy();
+    expect(screen.getByText('Älterer Anteil')).toBeTruthy();
+    cleanup();
+    held({ view: { qr: BOB_OLDER } });
+    renderWithLocale(<HeldSharesScreen />, 'de');
+    expect(
+      screen.getByText(
+        'Das ist ein älterer Anteil von @bob. Für eine Wiederherstellung gilt normalerweise der aktuelle.',
+      ),
+    ).toBeTruthy();
   });
 });

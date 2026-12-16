@@ -27,6 +27,7 @@ import { getBreezApiKey } from '@/lib/config';
 import { relockHeldShares } from '@/lib/held-shares';
 import { logInteraction } from '@/lib/interaction-log';
 import { mergePrfExtension } from '@/lib/passkey-renew';
+import { refreshOwnerAccount } from '@/lib/owner-account-refresh';
 import {
   classifyWebAuthnError,
   mnemonicFromPrfFirst,
@@ -613,9 +614,24 @@ async function newConnection(f: Flow, old: OldWallet, a: Attempt): Promise<Walle
 }
 
 /**
- * Starts the recovery over with a new begin: the new wallet is closed, the
- * new begin is kept, every part of the old attempt is dropped (so its
- * idempotency key is never used again), and `found` asks for the passkey
+ * Drops an attempt that did not go through: every part of it is dropped (so
+ * its idempotency key is never used again) and its new wallet is closed. The
+ * old wallet and the begin stay.
+ *
+ * @param f - The flow.
+ * @param a - The attempt that did not go through.
+ */
+function dropAttempt(f: Flow, a: Attempt): void {
+  f.attempt = null;
+  if (a.connection !== null) {
+    void closeQuietly(a.connection);
+    a.connection = null;
+  }
+}
+
+/**
+ * Starts the recovery over with a new begin: the new begin is kept, the
+ * attempt is dropped ({@link dropAttempt}), and `found` asks for the passkey
  * again.
  *
  * @param f - The flow.
@@ -624,11 +640,7 @@ async function newConnection(f: Flow, old: OldWallet, a: Attempt): Promise<Walle
  */
 function restart(f: Flow, a: Attempt, begin: RecoveryBegin): void {
   f.begin = begin;
-  f.attempt = null;
-  if (a.connection !== null) {
-    void closeQuietly(a.connection);
-    a.connection = null;
-  }
+  dropAttempt(f, a);
   show(f, { step: 'found', username: begin.username, restart: true, error: null, busy: false });
 }
 
@@ -637,7 +649,8 @@ function restart(f: Flow, a: Attempt, begin: RecoveryBegin): void {
  * the authenticator about an unknown passkey. The new wallet is closed first,
  * so the member's own wallet can open it. On success the tab phrase of any
  * earlier session is cleared, the new words are derived from the passkey's
- * PRF output into the tab phrase, the session is stored, `login` and
+ * PRF output into the tab phrase, the session is stored, its sparse account
+ * is refreshed from `GET /me` without holding up recovery, `login` and
  * `recovery_done` are logged, and every part of the move but the balance is
  * done (the api lets the passkey sign in only once the account and address moved).
  * While the old words are still in memory, the shares the member keeps for
@@ -688,6 +701,7 @@ async function signIn(f: Flow, a: Attempt): Promise<SignInOutcome> {
     });
     void relockHeldShares(session.token, session.account.id, f.oldWords, a.newWords);
     useAuthStore.getState().setAuth(session.token, session.account);
+    refreshOwnerAccount(session.token);
     logInteraction('login');
     logInteraction('recovery_done');
     a.done = { ...a.done, account: true, address: true, signedIn: true };
@@ -794,7 +808,13 @@ async function signInAfterDone(f: Flow, a: Attempt): Promise<Next> {
 /**
  * Part 1, the account: the old wallet signs the recovery message for the new
  * passkey and wallet, and the api stores them. A challenge the api no longer
- * knows means nothing moved: the recovery begins again at once.
+ * knows means nothing moved: the recovery begins again at once. A new wallet
+ * key the api already knows (`key_in_use`: the new passkey derived the wallet
+ * of an earlier passkey, which a password manager can do) also means nothing
+ * moved, and the begin is still unused: the attempt is dropped and its new
+ * wallet closed, the old wallet stays open, and `found` shows `key_in_use`,
+ * so the next **Create new passkey** press makes another passkey for the same
+ * begin.
  *
  * @param f - The flow.
  * @param old - Its old wallet.
@@ -840,6 +860,17 @@ async function moveAccount(
     }
     if (error instanceof RecoveryError && error.kind === 'challenge') {
       return beginAgain(f, old, a, null);
+    }
+    if (error instanceof RecoveryError && error.kind === 'key_in_use') {
+      dropAttempt(f, a);
+      show(f, {
+        step: 'found',
+        username: begin.username,
+        restart: false,
+        error: 'key_in_use',
+        busy: false,
+      });
+      return 'end';
     }
     return stopWith(f, a, error);
   }
@@ -997,9 +1028,10 @@ async function moveBalance(f: Flow, old: OldWallet, a: Attempt): Promise<void> {
  * failed address claim does not stop the press. While the api has not
  * committed the recovery, the press waits for its settle window and begins
  * again, which may ask for the new passkey once more (`found` with
- * `restart`). A failure ends the press with `generic` (**Start over** is
- * offered) or, for the balance, `balance` (**Move the balance later**);
- * refusals show their own view. No-op unless `transfer` is shown and idle.
+ * `restart`). A new wallet key the api already knows returns to `found` with
+ * `key_in_use` and the old wallet still open. A failure ends the press with
+ * `generic` (**Start over** is offered) or, for the balance, `balance`
+ * (**Move the balance later**); refusals show their own view. No-op unless `transfer` is shown and idle.
  *
  * @returns Resolves when the press ended.
  */
