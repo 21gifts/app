@@ -58,7 +58,8 @@ const originalHref = window.location.href;
 const ORIGINAL_E2E_NOW = process.env.NEXT_PUBLIC_E2E_NOW;
 let override: ChromeBackOverride | null = null;
 let emit: (payment: WalletPayment) => void = () => undefined;
-let told: (payment: WalletPayment) => void = () => undefined;
+/** Tells the received feed's listener a payment: live by default, or `listed` from a payment list. */
+let told: (payment: WalletPayment, listed?: boolean) => void = () => undefined;
 const unsubscribe = vi.fn();
 const receivedUnsubscribe = vi.fn();
 
@@ -117,7 +118,9 @@ beforeEach(() => {
   vi.mocked(onPaymentReceived)
     .mockReset()
     .mockImplementation((listener) => {
-      told = listener;
+      told = (payment, listed = false) => {
+        listener(payment, listed);
+      };
       return receivedUnsubscribe;
     });
   vi.mocked(onIncomingPayment)
@@ -962,8 +965,10 @@ describe('MoveFundsSheet', () => {
     // second Start is pressed in.
     const early: WalletPayment = { ...received(300), id: 'early', timestamp: second };
     vi.mocked(onPaymentReceived).mockImplementation((listener) => {
-      listener(early);
-      told = listener;
+      listener(early, true);
+      told = (payment, listed = false) => {
+        listener(payment, listed);
+      };
       return receivedUnsubscribe;
     });
     try {
@@ -973,6 +978,28 @@ describe('MoveFundsSheet', () => {
       expect(screen.getByRole('dialog', { name: 'Send to your 21.gifts address' })).toBeTruthy();
       act(() => {
         told({ ...received(900), id: 'late', timestamp: second });
+      });
+      expect(screen.getByRole('dialog', { name: '₿900 arrived' })).toBeTruthy();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('ignores a listed payment from the Start second that arrives after Start, and counts a later one', () => {
+    userAgent(DESKTOP);
+    const second = Math.floor(Date.now() / 1000) * 1000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(second + 400);
+    try {
+      renderWithLocale(<MoveFundsSheet />);
+      openByRequest();
+      fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+      // A reconnect's payment list arrives after Start with a payment from earlier in that second.
+      act(() => {
+        told({ ...received(300), id: 'listed-early', timestamp: second }, true);
+      });
+      expect(screen.getByRole('dialog', { name: 'Send to your 21.gifts address' })).toBeTruthy();
+      act(() => {
+        told({ ...received(900), id: 'listed-late', timestamp: second + 1000 }, true);
       });
       expect(screen.getByRole('dialog', { name: '₿900 arrived' })).toBeTruthy();
     } finally {

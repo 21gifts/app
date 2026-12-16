@@ -139,13 +139,14 @@ export interface MoveFundsSheetProps {
  * 4. A check, **₿X arrived** with its fiat, and **Your wallet now holds ₿Y ·
  *    fiat. …**, then **Done**.
  *
- * Steps 2 and 3 move to step 4 by themselves when a received payment completes,
- * through one subscription kept from step 2 to step 3: `onIncomingPayment`
- * (the detection of the received-money banner) and `onPaymentReceived`,
- * which tells a payment at once, also before a freshly opened wallet has
- * read the payments it holds; from that feed only a payment to an invoice
- * minted here or one received since step 2 was entered from step 1 counts, and
- * never one it told while step 1 was open (that feed is watched from step 1). The
+ * Steps 2 and 3 move to step 4 by themselves when a received payment completes:
+ * `onIncomingPayment` (the detection of the received-money banner), watched
+ * from step 2 through step 3, and `onPaymentReceived`, which tells a payment
+ * at once, also before a freshly opened wallet has read the payments it holds,
+ * watched from step 1 through step 3. From that feed only a payment to an
+ * invoice minted here or one received since step 2 was entered from step 1
+ * counts (from a payment list only one dated after that second), never one it
+ * told while step 1 was open. The
  * top-left arrow goes from 3 to 2 and from 2 to 1, and closes the flow on 1
  * and 4. This sheet is the one place a member hands a request to another
  * wallet app with a `lightning:` link; no wallet app is named. Under the
@@ -312,7 +313,7 @@ export function MoveFundsSheet({ onOpenChange }: MoveFundsSheetProps = {}): Reac
     // payments it already holds, and first replays every payment it told so far. It is watched from
     // step 1 on, so a payment it tells before Start (also one from the same second) never counts.
     const beforeStart = new Set<string>();
-    return onPaymentReceived((payment) => {
+    return onPaymentReceived((payment, listed) => {
       if (stepRef.current === 'intro') {
         beforeStart.add(payment.id);
         return;
@@ -322,7 +323,10 @@ export function MoveFundsSheet({ onOpenChange }: MoveFundsSheetProps = {}): Reac
       }
       const toMinted =
         payment.info.invoice !== undefined && mintedInvoices.current.has(payment.info.invoice);
-      if (toMinted || payment.timestamp >= goSince.current) {
+      // A listed payment may arrive late, after Start, though it completed earlier in Start's
+      // second: from a list only a payment dated after that second counts.
+      const since = listed ? goSince.current + 1000 : goSince.current;
+      if (toMinted || payment.timestamp >= since) {
         arrive(payment);
       }
     });

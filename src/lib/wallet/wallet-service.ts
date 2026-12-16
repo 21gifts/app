@@ -346,8 +346,12 @@ let knownPaymentIds: Set<string> | null = null;
 /** Listeners told about each newly received payment. */
 const incomingListeners = new Set<(payment: WalletPayment) => void>();
 
-/** Listeners told about each newly received payment at once, before the balance is read again. */
-const receivedListeners = new Set<(payment: WalletPayment) => void>();
+/**
+ * Listeners told about each newly received payment at once, before the balance is read again;
+ * `listed` is true when it comes from a list (a connection's payment list, or the replay to a new
+ * listener) rather than a live report.
+ */
+const receivedListeners = new Set<(payment: WalletPayment, listed: boolean) => void>();
 
 /** Listeners told when the SDK reports new or unclaimed on-chain deposits. */
 const depositListeners = new Set<() => void>();
@@ -374,8 +378,9 @@ let toldReceived: { mnemonic: string; payments: Map<string, WalletPayment> } | n
  *
  * @param mnemonic - Phrase of the connection that reports it.
  * @param payment - The received, completed payment.
+ * @param listed - Whether it comes from a connection's payment list, not a live report.
  */
-function tellReceived(mnemonic: string, payment: WalletPayment): void {
+function tellReceived(mnemonic: string, payment: WalletPayment, listed = false): void {
   if (toldReceived === null || toldReceived.mnemonic !== mnemonic) {
     toldReceived = { mnemonic, payments: new Map() };
   }
@@ -384,7 +389,7 @@ function tellReceived(mnemonic: string, payment: WalletPayment): void {
   }
   toldReceived.payments.set(payment.id, payment);
   for (const listener of receivedListeners) {
-    listener(payment);
+    listener(payment, listed);
   }
 }
 
@@ -767,7 +772,7 @@ async function rememberKnownPayments(
   // No event reports a payment that completed while no connection was open: a till waiting for it
   // hears it from the list (it takes none made before its charge, so an old one does no harm).
   for (const payment of [...listed].reverse()) {
-    tellReceived(mnemonic, payment);
+    tellReceived(mnemonic, payment, true);
   }
   if (read) {
     for (const payment of held) {
@@ -882,16 +887,20 @@ export function onIncomingPayment(listener: (payment: WalletPayment) => void): (
  * first hears the payments told so far. Unlike {@link onIncomingPayment},
  * old payments are included: the listener judges which one it waits for. For
  * a screen that must react to the money arriving without waiting for the
- * balance read.
+ * balance read. The second argument is true for a payment that comes from a
+ * list (a connection's payment list, or this replay) rather than a live
+ * report, so it may have completed any time before it is told.
  *
- * @param listener - Called with each received payment.
+ * @param listener - Called with each received payment and whether it was listed.
  * @returns Unsubscribe function.
  */
-export function onPaymentReceived(listener: (payment: WalletPayment) => void): () => void {
+export function onPaymentReceived(
+  listener: (payment: WalletPayment, listed: boolean) => void,
+): () => void {
   // Only the payments of the wallet signed in now.
   if (toldReceived !== null && toldReceived.mnemonic === peekSessionPhrase()) {
     for (const payment of toldReceived.payments.values()) {
-      listener(payment);
+      listener(payment, true);
     }
   }
   receivedListeners.add(listener);
@@ -913,7 +922,7 @@ export function announceReceivedForE2e(payment: WalletPayment): void {
     return;
   }
   for (const listener of receivedListeners) {
-    listener(payment);
+    listener(payment, false);
   }
 }
 
