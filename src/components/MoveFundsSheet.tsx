@@ -145,7 +145,8 @@ export interface MoveFundsSheetProps {
  * at once, also before a freshly opened wallet has read the payments it holds,
  * watched from step 1 through step 3. From that feed only a payment to an
  * invoice minted here or one received since step 2 was entered from step 1
- * counts (from a payment list only one dated after that second), never one it
+ * counts (from a payment list only one whose list read started after Start and
+ * that is dated after that second), never one it
  * told while step 1 was open. The
  * top-left arrow goes from 3 to 2 and from 2 to 1, and closes the flow on 1
  * and 4. This sheet is the one place a member hands a request to another
@@ -188,9 +189,13 @@ export function MoveFundsSheet({ onOpenChange }: MoveFundsSheetProps = {}): Reac
   const mintedInvoices = useRef(new Set<string>());
   /**
    * When step 2 was entered from step 1 (epoch ms, floored to the second like a
-   * payment's timestamp): a payment received since then is the move.
+   * payment's timestamp): a payment reported live since then is the move; a
+   * listed one counts only from a list read started after Start and dated after
+   * that second, and one told on step 1 never counts.
    */
   const goSince = useRef(0);
+  /** When step 2 was entered from step 1 (exact epoch ms), for the list-read rule above. */
+  const goStartedAt = useRef(0);
   /** The step as of the last change, set with it, so a mint that answers before the next render sees it. */
   const stepRef = useRef<MoveStep | null>(null);
   const setState = useCallback((next: MoveState): void => {
@@ -313,7 +318,7 @@ export function MoveFundsSheet({ onOpenChange }: MoveFundsSheetProps = {}): Reac
     // payments it already holds, and first replays every payment it told so far. It is watched from
     // step 1 on, so a payment it tells before Start (also one from the same second) never counts.
     const beforeStart = new Set<string>();
-    return onPaymentReceived((payment, listed) => {
+    return onPaymentReceived((payment, listedAtMs) => {
       if (stepRef.current === 'intro') {
         beforeStart.add(payment.id);
         return;
@@ -323,10 +328,17 @@ export function MoveFundsSheet({ onOpenChange }: MoveFundsSheetProps = {}): Reac
       }
       const toMinted =
         payment.info.invoice !== undefined && mintedInvoices.current.has(payment.info.invoice);
-      // A listed payment may arrive late, after Start, though it completed earlier in Start's
-      // second: from a list only a payment dated after that second counts.
-      const since = listed ? goSince.current + 1000 : goSince.current;
-      if (toMinted || payment.timestamp >= since) {
+      if (toMinted) {
+        arrive(payment);
+        return;
+      }
+      // A listed payment may arrive after Start though it completed before: it counts only from a
+      // list read started after Start, and only when dated after Start's second.
+      const counts =
+        listedAtMs === null
+          ? payment.timestamp >= goSince.current
+          : listedAtMs >= goStartedAt.current && payment.timestamp >= goSince.current + 1000;
+      if (counts) {
         arrive(payment);
       }
     });
@@ -415,7 +427,8 @@ export function MoveFundsSheet({ onOpenChange }: MoveFundsSheetProps = {}): Reac
       setOpenWallet({ status: 'minting' });
       if (state.step === 'intro') {
         // Payment timestamps are whole seconds, so the step start is compared to the second.
-        goSince.current = Math.floor(Date.now() / 1000) * 1000;
+        goStartedAt.current = Date.now();
+        goSince.current = Math.floor(goStartedAt.current / 1000) * 1000;
         mintedInvoices.current = new Set();
       }
     }

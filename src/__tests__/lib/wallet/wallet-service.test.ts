@@ -4477,38 +4477,54 @@ describe('onIncomingPayment', () => {
     unsubscribeIncoming();
   });
 
-  it('tells onPaymentReceived whether a payment is listed: true from a list or the replay, false when reported live', async () => {
-    rememberSessionPhrase(MNEMONIC);
-    const { loadSdk, connection, listeners } = createFakeSdk();
-    connection.listPayments.mockResolvedValueOnce([payment('old')]);
-    const heard: Array<[string, boolean]> = [];
-    const unsubscribe = onPaymentReceived((p, listed) => {
-      heard.push([p.id, listed]);
-    });
-    await connectWallet(loadSdk);
-    await vi.waitFor(() => expect(heard).toEqual([['old', true]]));
-    for (const listener of listeners) {
-      (listener as (event: { type: string; payment?: WalletPayment }) => void)({
-        type: 'paymentSucceeded',
-        payment: payment('live'),
+  it('tells onPaymentReceived when the list read of a listed payment started, null for a live one, and replays when each was known', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    try {
+      rememberSessionPhrase(MNEMONIC);
+      const { loadSdk, connection, listeners } = createFakeSdk();
+      let resolveList!: (payments: WalletPayment[]) => void;
+      connection.listPayments.mockImplementationOnce(
+        () =>
+          new Promise<WalletPayment[]>((resolve) => {
+            resolveList = resolve;
+          }),
+      );
+      const heard: Array<[string, number | null]> = [];
+      const unsubscribe = onPaymentReceived((p, listedAtMs) => {
+        heard.push([p.id, listedAtMs]);
       });
+      await connectWallet(loadSdk);
+      await vi.waitFor(() => expect(connection.listPayments).toHaveBeenCalledTimes(1));
+      // The list arrives later: its payment carries the time the read started, not when it ended.
+      clock.mockReturnValue(3_000);
+      resolveList([payment('old')]);
+      await vi.waitFor(() => expect(heard).toEqual([['old', 1_000]]));
+      clock.mockReturnValue(5_000);
+      for (const listener of listeners) {
+        (listener as (event: { type: string; payment?: WalletPayment }) => void)({
+          type: 'paymentSucceeded',
+          payment: payment('live'),
+        });
+      }
+      await vi.waitFor(() =>
+        expect(heard).toEqual([
+          ['old', 1_000],
+          ['live', null],
+        ]),
+      );
+      const replayed: Array<[string, number | null]> = [];
+      const unsubscribeLate = onPaymentReceived((p, listedAtMs) => {
+        replayed.push([p.id, listedAtMs]);
+      });
+      expect(replayed).toEqual([
+        ['old', 1_000],
+        ['live', 5_000],
+      ]);
+      unsubscribe();
+      unsubscribeLate();
+    } finally {
+      clock.mockRestore();
     }
-    await vi.waitFor(() =>
-      expect(heard).toEqual([
-        ['old', true],
-        ['live', false],
-      ]),
-    );
-    const replayed: Array<[string, boolean]> = [];
-    const unsubscribeLate = onPaymentReceived((p, listed) => {
-      replayed.push([p.id, listed]);
-    });
-    expect(replayed).toEqual([
-      ['old', true],
-      ['live', true],
-    ]);
-    unsubscribe();
-    unsubscribeLate();
   });
 
   it('starts onPaymentReceived over after a sign-out and hears only the wallet signed in now', async () => {

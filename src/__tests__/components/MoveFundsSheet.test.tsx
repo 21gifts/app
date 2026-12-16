@@ -58,8 +58,11 @@ const originalHref = window.location.href;
 const ORIGINAL_E2E_NOW = process.env.NEXT_PUBLIC_E2E_NOW;
 let override: ChromeBackOverride | null = null;
 let emit: (payment: WalletPayment) => void = () => undefined;
-/** Tells the received feed's listener a payment: live by default, or `listed` from a payment list. */
-let told: (payment: WalletPayment, listed?: boolean) => void = () => undefined;
+/**
+ * Tells the received feed's listener a payment: live by default, or from a payment list whose read
+ * started at `listedAtMs`.
+ */
+let told: (payment: WalletPayment, listedAtMs?: number | null) => void = () => undefined;
 const unsubscribe = vi.fn();
 const receivedUnsubscribe = vi.fn();
 
@@ -118,8 +121,8 @@ beforeEach(() => {
   vi.mocked(onPaymentReceived)
     .mockReset()
     .mockImplementation((listener) => {
-      told = (payment, listed = false) => {
-        listener(payment, listed);
+      told = (payment, listedAtMs = null) => {
+        listener(payment, listedAtMs);
       };
       return receivedUnsubscribe;
     });
@@ -965,9 +968,9 @@ describe('MoveFundsSheet', () => {
     // second Start is pressed in.
     const early: WalletPayment = { ...received(300), id: 'early', timestamp: second };
     vi.mocked(onPaymentReceived).mockImplementation((listener) => {
-      listener(early, true);
-      told = (payment, listed = false) => {
-        listener(payment, listed);
+      listener(early, second + 100);
+      told = (payment, listedAtMs = null) => {
+        listener(payment, listedAtMs);
       };
       return receivedUnsubscribe;
     });
@@ -985,7 +988,7 @@ describe('MoveFundsSheet', () => {
     }
   });
 
-  it('ignores a listed payment from the Start second that arrives after Start, and counts a later one', () => {
+  it('ignores a listed payment from a list read started before Start, even when it arrives after Start', () => {
     userAgent(DESKTOP);
     const second = Math.floor(Date.now() / 1000) * 1000;
     const clock = vi.spyOn(Date, 'now').mockReturnValue(second + 400);
@@ -993,13 +996,38 @@ describe('MoveFundsSheet', () => {
       renderWithLocale(<MoveFundsSheet />);
       openByRequest();
       fireEvent.click(screen.getByRole('button', { name: 'Start' }));
-      // A reconnect's payment list arrives after Start with a payment from earlier in that second.
+      clock.mockReturnValue(second + 2_500);
+      // The read began before Start and its list arrives after it, with a payment dated after
+      // Start's second (the clocks of the wallet and the phone may differ).
       act(() => {
-        told({ ...received(300), id: 'listed-early', timestamp: second }, true);
+        told({ ...received(300), id: 'read-before', timestamp: second + 2_000 }, second + 300);
+      });
+      expect(screen.getByRole('dialog', { name: 'Send to your 21.gifts address' })).toBeTruthy();
+      // From a live report the same date counts.
+      act(() => {
+        told({ ...received(900), id: 'live', timestamp: second + 2_000 });
+      });
+      expect(screen.getByRole('dialog', { name: '₿900 arrived' })).toBeTruthy();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('counts a listed payment from a list read started after Start only when dated after the Start second', () => {
+    userAgent(DESKTOP);
+    const second = Math.floor(Date.now() / 1000) * 1000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(second + 400);
+    try {
+      renderWithLocale(<MoveFundsSheet />);
+      openByRequest();
+      fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+      // A read started after Start may still hold a payment from earlier in Start's second.
+      act(() => {
+        told({ ...received(300), id: 'same-second', timestamp: second }, second + 500);
       });
       expect(screen.getByRole('dialog', { name: 'Send to your 21.gifts address' })).toBeTruthy();
       act(() => {
-        told({ ...received(900), id: 'listed-late', timestamp: second + 1000 }, true);
+        told({ ...received(900), id: 'read-after', timestamp: second + 1_000 }, second + 1_200);
       });
       expect(screen.getByRole('dialog', { name: '₿900 arrived' })).toBeTruthy();
     } finally {
