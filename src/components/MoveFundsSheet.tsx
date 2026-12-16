@@ -144,7 +144,8 @@ export interface MoveFundsSheetProps {
  * (the detection of the received-money banner) and `onPaymentReceived`,
  * which tells a payment at once, also before a freshly opened wallet has
  * read the payments it holds; from that feed only a payment to an invoice
- * minted here or one received since step 2 was entered from step 1 counts. The
+ * minted here or one received since step 2 was entered from step 1 counts, and
+ * never one it told while step 1 was open (that feed is watched from step 1). The
  * top-left arrow goes from 3 to 2 and from 2 to 1, and closes the flow on 1
  * and 4. This sheet is the one place a member hands a request to another
  * wallet app with a `lightning:` link; no wallet app is named. Under the
@@ -253,6 +254,7 @@ export function MoveFundsSheet({ onOpenChange }: MoveFundsSheetProps = {}): Reac
 
   const step = state?.step ?? null;
   const listening = signedIn && (step === 'go' || step === 'waiting');
+  const watching = listening || (signedIn && step === 'intro');
   const shown = signedIn && step !== null;
 
   useEffect(() => {
@@ -281,34 +283,50 @@ export function MoveFundsSheet({ onOpenChange }: MoveFundsSheetProps = {}): Reac
     };
   }, [step, setState]);
 
-  useEffect(() => {
-    if (!listening) {
-      return;
-    }
-    // One subscription from step 2 through step 3. A payment counts once, from whichever feed tells
-    // it first: the received feed reports it at once, also before a fresh connection has read the
-    // payments it already holds.
-    const arrive = (payment: WalletPayment): void => {
+  // A payment counts once, from whichever feed tells it first, and only on steps 2 and 3.
+  const arrive = useCallback(
+    (payment: WalletPayment): void => {
       if (stepRef.current !== 'go' && stepRef.current !== 'waiting') {
         return;
       }
       setState({ step: 'done', arrivedSats: payment.amountSats });
       logInteraction('wallet_move_step', { step: 'done' });
       logInteraction('wallet_move_done', { amountSats: payment.amountSats });
-    };
-    const stopIncoming = onIncomingPayment(arrive);
-    const stopReceived = onPaymentReceived((payment) => {
+    },
+    [setState],
+  );
+
+  useEffect(() => {
+    if (!listening) {
+      return;
+    }
+    // One subscription from step 2 through step 3.
+    return onIncomingPayment(arrive);
+  }, [listening, arrive]);
+
+  useEffect(() => {
+    if (!watching) {
+      return;
+    }
+    // The received feed reports a payment at once, also before a fresh connection has read the
+    // payments it already holds, and first replays every payment it told so far. It is watched from
+    // step 1 on, so a payment it tells before Start (also one from the same second) never counts.
+    const beforeStart = new Set<string>();
+    return onPaymentReceived((payment) => {
+      if (stepRef.current === 'intro') {
+        beforeStart.add(payment.id);
+        return;
+      }
+      if (beforeStart.has(payment.id)) {
+        return;
+      }
       const toMinted =
         payment.info.invoice !== undefined && mintedInvoices.current.has(payment.info.invoice);
       if (toMinted || payment.timestamp >= goSince.current) {
         arrive(payment);
       }
     });
-    return () => {
-      stopIncoming();
-      stopReceived();
-    };
-  }, [listening, setState]);
+  }, [watching, arrive]);
 
   const mint = useCallback((): void => {
     mintRun.current += 1;

@@ -1235,7 +1235,7 @@ export async function receiveWalletSparkAddress(
  *
  * @param description - The note the paying wallet shows with the request.
  * @param loadSdk - SDK loader forwarded to {@link ensureWalletConnected}.
- * @returns The invoice and when it expires.
+ * @returns The invoice, when it was created, and when it expires.
  * @throws Error `wallet-connect` when the wallet could not be opened or closed
  *   meanwhile; Error `wallet-timeout` at the deadline; otherwise the SDK's
  *   error.

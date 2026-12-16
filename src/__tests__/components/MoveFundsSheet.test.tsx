@@ -954,6 +954,32 @@ describe('MoveFundsSheet', () => {
     }
   });
 
+  it('ignores a payment the received feed told before Start, also one from the same second', () => {
+    userAgent(DESKTOP);
+    const second = Math.floor(Date.now() / 1000) * 1000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(second + 400);
+    // The feed replays what it told so far to a new listener: here a payment from earlier in the
+    // second Start is pressed in.
+    const early: WalletPayment = { ...received(300), id: 'early', timestamp: second };
+    vi.mocked(onPaymentReceived).mockImplementation((listener) => {
+      listener(early);
+      told = listener;
+      return receivedUnsubscribe;
+    });
+    try {
+      renderWithLocale(<MoveFundsSheet />);
+      openByRequest();
+      fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+      expect(screen.getByRole('dialog', { name: 'Send to your 21.gifts address' })).toBeTruthy();
+      act(() => {
+        told({ ...received(900), id: 'late', timestamp: second });
+      });
+      expect(screen.getByRole('dialog', { name: '₿900 arrived' })).toBeTruthy();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('gets the fixture invoice under the move-invoice pin in a Playwright build only', async () => {
     process.env.NEXT_PUBLIC_E2E_NOW = '2026-01-07T12:00:00.000Z';
     window.history.replaceState({}, '', '/wallet?visual=move-invoice');
