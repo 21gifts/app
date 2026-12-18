@@ -151,6 +151,11 @@ function connectionOf(balances: number[] = [0]): FakeConnection {
     authorizeAddressTransfer: vi.fn(async () => ({ authorization: 'auth' })),
     claimAddressTransfer: vi.fn(async () => undefined),
     receiveSparkAddress: vi.fn(async () => NEW_ADDRESS),
+    receiveLightningInvoice: vi.fn(async () => ({
+      invoice: 'lnbc1new',
+      createdAtMs: 0,
+      expiresAtMs: 1,
+    })),
     receiveBitcoinAddress: vi.fn(),
     listUnclaimedDeposits: vi.fn(),
     claimDeposit: vi.fn(),

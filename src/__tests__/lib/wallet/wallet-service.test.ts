@@ -14,6 +14,7 @@ import {
   onPaymentReceived,
   parseWalletInput,
   payFromWallet,
+  receiveWalletInvoice,
   receiveWalletSparkAddress,
   receiveWalletBitcoinAddress,
   listWalletUnclaimedDeposits,
@@ -57,6 +58,12 @@ const MNEMONIC =
 const API_KEY = 'test-breez-api-key';
 const IDENTITY = `02${'a'.repeat(64)}`;
 const SPARK_ADDRESS = 'spark1qexampleaddress';
+const INVOICE = 'lnbc1pexampleinvoice';
+const MINTED = {
+  invoice: INVOICE,
+  createdAtMs: 1_800_000_000_000,
+  expiresAtMs: 1_800_003_600_000,
+};
 const SIGNATURE = 'cd'.repeat(32);
 
 /** The fake wallet's static Bitcoin deposit address. */
@@ -127,6 +134,7 @@ function createFakeSdk(overrides?: {
     getPayment: ReturnType<typeof vi.fn>;
     listReportPayments: ReturnType<typeof vi.fn>;
     receiveSparkAddress: ReturnType<typeof vi.fn>;
+    receiveLightningInvoice: ReturnType<typeof vi.fn>;
     receiveBitcoinAddress: ReturnType<typeof vi.fn>;
     listUnclaimedDeposits: ReturnType<typeof vi.fn>;
     claimDeposit: ReturnType<typeof vi.fn>;
@@ -165,6 +173,7 @@ function createFakeSdk(overrides?: {
     getPayment: vi.fn(),
     listReportPayments: vi.fn(async () => []),
     receiveSparkAddress: vi.fn(async () => SPARK_ADDRESS),
+    receiveLightningInvoice: vi.fn(async () => MINTED),
     receiveBitcoinAddress: vi.fn(async () => BITCOIN_ADDRESS),
     listUnclaimedDeposits: vi.fn(async () => [DEPOSIT]),
     claimDeposit: vi.fn(async () => undefined),
@@ -2929,6 +2938,102 @@ describe('receiveWalletSparkAddress', () => {
   });
 });
 
+describe('receiveWalletInvoice', () => {
+  it('opens the wallet from the tab phrase and mints an invoice with the note and no amount', async () => {
+    rememberSessionPhrase(MNEMONIC);
+    const { loadSdk, connect, connection } = createFakeSdk();
+    await expect(
+      receiveWalletInvoice('Transfer to your 21.gifts account', loadSdk),
+    ).resolves.toEqual(MINTED);
+    expect(connect).toHaveBeenCalledWith(MNEMONIC, API_KEY, window.location.host);
+    expect(connection.receiveLightningInvoice).toHaveBeenCalledWith(
+      'Transfer to your 21.gifts account',
+    );
+  });
+
+  it('reuses the open wallet', async () => {
+    rememberSessionPhrase(MNEMONIC);
+    const { loadSdk, connect } = createFakeSdk();
+    await connectWallet(loadSdk);
+    await expect(receiveWalletInvoice('note')).resolves.toEqual(MINTED);
+    expect(connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects when the wallet cannot be opened', async () => {
+    const { loadSdk, connect } = createFakeSdk();
+    await expect(receiveWalletInvoice('note', loadSdk)).rejects.toThrow('wallet-connect');
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it('rejects when the wallet closes before the invoice is minted', async () => {
+    rememberSessionPhrase(MNEMONIC);
+    const { loadSdk, connection } = createFakeSdk();
+    await connectWallet(loadSdk);
+    const pending = receiveWalletInvoice('note', loadSdk);
+    await Promise.resolve();
+    void disconnectWallet();
+    await expect(pending).rejects.toThrow('wallet-connect');
+    expect(connection.receiveLightningInvoice).not.toHaveBeenCalled();
+  });
+
+  it('passes an SDK error on', async () => {
+    rememberSessionPhrase(MNEMONIC);
+    const { loadSdk, connection } = createFakeSdk();
+    connection.receiveLightningInvoice.mockRejectedValueOnce(new Error('sdk failed'));
+    await expect(receiveWalletInvoice('note', loadSdk)).rejects.toThrow('sdk failed');
+  });
+
+  it('gives up at the deadline while the wallet code still loads, and the load carries on', async () => {
+    vi.useFakeTimers();
+    try {
+      rememberSessionPhrase(MNEMONIC);
+      const { loadSdk: fastLoad } = createFakeSdk();
+      let finishLoad!: () => void;
+      const loadSdk = vi.fn(
+        () =>
+          new Promise<WalletSdk>((resolve) => {
+            finishLoad = () => {
+              void fastLoad().then(resolve);
+            };
+          }),
+      );
+      const pending = receiveWalletInvoice('note', loadSdk);
+      const settled = expect(pending).rejects.toThrow('wallet-timeout');
+      await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS);
+      await settled;
+      expect(loadSdk).toHaveBeenCalledTimes(1);
+      finishLoad();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('mints nothing for a call that timed out when the shared download finishes later; the retry mints once', async () => {
+    vi.useFakeTimers();
+    try {
+      rememberSessionPhrase(MNEMONIC);
+      const { loadSdk: fastLoad, connection } = createFakeSdk();
+      let finishLoad!: () => void;
+      const download = new Promise<WalletSdk>((resolve) => {
+        finishLoad = () => {
+          void fastLoad().then(resolve);
+        };
+      });
+      const loadSdk = vi.fn(() => download);
+      const timedOut = receiveWalletInvoice('note', loadSdk);
+      const settled = expect(timedOut).rejects.toThrow('wallet-timeout');
+      await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS);
+      await settled;
+      finishLoad();
+      await vi.advanceTimersByTimeAsync(0);
+      await expect(receiveWalletInvoice('note', loadSdk)).resolves.toEqual(MINTED);
+      expect(connection.receiveLightningInvoice).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('on-chain deposits of the connected wallet', () => {
   it('rejects every call without a connection', async () => {
     await expect(receiveWalletBitcoinAddress()).rejects.toThrow('wallet-connect');
@@ -4084,6 +4189,21 @@ describe('onIncomingPayment', () => {
     expect(seen).toEqual(['new']);
   });
 
+  it('announces a payment to an invoice minted by receiveWalletInvoice', async () => {
+    const { emit } = await connected();
+    const seen: number[] = [];
+    const unsubscribe = onIncomingPayment((p) => {
+      seen.push(p.amountSats);
+    });
+    await expect(receiveWalletInvoice('note')).resolves.toEqual(MINTED);
+    emit({
+      type: 'paymentSucceeded',
+      payment: payment('to-invoice', { amountSats: 12_000, info: { invoice: INVOICE } }),
+    });
+    await vi.waitFor(() => expect(seen).toEqual([12_000]));
+    unsubscribe();
+  });
+
   it('tells the listeners only once the balance was read again, and not when the wallet closed meanwhile', async () => {
     const { emit, connection } = await connected();
     const seen: Array<[string, number | null]> = [];
@@ -4355,6 +4475,56 @@ describe('onIncomingPayment', () => {
     expect(incoming).toEqual([]);
     unsubscribe();
     unsubscribeIncoming();
+  });
+
+  it('tells onPaymentReceived when the list read of a listed payment started, null for a live one, and replays when each was known', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    try {
+      rememberSessionPhrase(MNEMONIC);
+      const { loadSdk, connection, listeners } = createFakeSdk();
+      let resolveList!: (payments: WalletPayment[]) => void;
+      connection.listPayments.mockImplementationOnce(
+        () =>
+          new Promise<WalletPayment[]>((resolve) => {
+            resolveList = resolve;
+          }),
+      );
+      const heard: Array<[string, number | null]> = [];
+      const unsubscribe = onPaymentReceived((p, listedAtMs) => {
+        heard.push([p.id, listedAtMs]);
+      });
+      await connectWallet(loadSdk);
+      await vi.waitFor(() => expect(connection.listPayments).toHaveBeenCalledTimes(1));
+      // The list arrives later: its payment carries the time the read started, not when it ended.
+      clock.mockReturnValue(3_000);
+      resolveList([payment('old')]);
+      await vi.waitFor(() => expect(heard).toEqual([['old', 1_000]]));
+      clock.mockReturnValue(5_000);
+      for (const listener of listeners) {
+        (listener as (event: { type: string; payment?: WalletPayment }) => void)({
+          type: 'paymentSucceeded',
+          payment: payment('live'),
+        });
+      }
+      await vi.waitFor(() =>
+        expect(heard).toEqual([
+          ['old', 1_000],
+          ['live', null],
+        ]),
+      );
+      const replayed: Array<[string, number | null]> = [];
+      const unsubscribeLate = onPaymentReceived((p, listedAtMs) => {
+        replayed.push([p.id, listedAtMs]);
+      });
+      expect(replayed).toEqual([
+        ['old', 1_000],
+        ['live', 5_000],
+      ]);
+      unsubscribe();
+      unsubscribeLate();
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('starts onPaymentReceived over after a sign-out and hears only the wallet signed in now', async () => {

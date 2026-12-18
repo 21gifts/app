@@ -9,6 +9,7 @@ import {
   loadWalletSdk,
   type OnchainSpeed,
   type WalletConnection,
+  type WalletInvoice,
   type WalletDeposit,
   type WalletPayment,
   type WalletPaymentPage,
@@ -345,8 +346,12 @@ let knownPaymentIds: Set<string> | null = null;
 /** Listeners told about each newly received payment. */
 const incomingListeners = new Set<(payment: WalletPayment) => void>();
 
-/** Listeners told about each newly received payment at once, before the balance is read again. */
-const receivedListeners = new Set<(payment: WalletPayment) => void>();
+/**
+ * Listeners told about each newly received payment at once, before the balance is read again, with
+ * `listedAtMs`: `null` for a live report, or the time (epoch ms) from which the payment is only
+ * known to exist when it comes from a list (see {@link onPaymentReceived}).
+ */
+const receivedListeners = new Set<(payment: WalletPayment, listedAtMs: number | null) => void>();
 
 /** Listeners told when the SDK reports new or unclaimed on-chain deposits. */
 const depositListeners = new Set<() => void>();
@@ -365,7 +370,11 @@ let heldPayments: WalletPayment[] = [];
  * listener that subscribes later hears them all first. Another phrase starts
  * it over. A sign-out forgets them only when it is still the latest run.
  */
-let toldReceived: { mnemonic: string; payments: Map<string, WalletPayment> } | null = null;
+let toldReceived: {
+  mnemonic: string;
+  /** Each payment with the time it was known to exist: its list read's start, or when it was reported. */
+  payments: Map<string, { payment: WalletPayment; knownAtMs: number }>;
+} | null = null;
 
 /**
  * Tells every {@link onPaymentReceived} listener about `payment`, unless they
@@ -373,17 +382,23 @@ let toldReceived: { mnemonic: string; payments: Map<string, WalletPayment> } | n
  *
  * @param mnemonic - Phrase of the connection that reports it.
  * @param payment - The received, completed payment.
+ * @param listedAtMs - When the payment list that holds it started to be read (epoch ms), or `null`
+ *   for a live report.
  */
-function tellReceived(mnemonic: string, payment: WalletPayment): void {
+function tellReceived(
+  mnemonic: string,
+  payment: WalletPayment,
+  listedAtMs: number | null = null,
+): void {
   if (toldReceived === null || toldReceived.mnemonic !== mnemonic) {
     toldReceived = { mnemonic, payments: new Map() };
   }
   if (toldReceived.payments.has(payment.id)) {
     return;
   }
-  toldReceived.payments.set(payment.id, payment);
+  toldReceived.payments.set(payment.id, { payment, knownAtMs: listedAtMs ?? Date.now() });
   for (const listener of receivedListeners) {
-    listener(payment);
+    listener(payment, listedAtMs);
   }
 }
 
@@ -747,6 +762,8 @@ async function rememberKnownPayments(
 ): Promise<void> {
   let listed: WalletPayment[] = [];
   let read = false;
+  // Every payment the list holds existed by the time its read started.
+  const readStartedAtMs = Date.now();
   try {
     const payments = await conn.listPayments({ offset: 0, limit: KNOWN_PAYMENTS_LIMIT });
     listed = payments.filter(
@@ -766,7 +783,7 @@ async function rememberKnownPayments(
   // No event reports a payment that completed while no connection was open: a till waiting for it
   // hears it from the list (it takes none made before its charge, so an old one does no harm).
   for (const payment of [...listed].reverse()) {
-    tellReceived(mnemonic, payment);
+    tellReceived(mnemonic, payment, readStartedAtMs);
   }
   if (read) {
     for (const payment of held) {
@@ -881,16 +898,22 @@ export function onIncomingPayment(listener: (payment: WalletPayment) => void): (
  * first hears the payments told so far. Unlike {@link onIncomingPayment},
  * old payments are included: the listener judges which one it waits for. For
  * a screen that must react to the money arriving without waiting for the
- * balance read.
+ * balance read. The second argument, `listedAtMs`, is `null` for a live
+ * report. For a payment from a list it is the time (epoch ms) by which the
+ * payment is known to have existed, though it may have completed any time
+ * before: the start of the connection's payment-list read that holds it, or,
+ * in this replay, that read's start or the time it was reported.
  *
- * @param listener - Called with each received payment.
+ * @param listener - Called with each received payment and its `listedAtMs`.
  * @returns Unsubscribe function.
  */
-export function onPaymentReceived(listener: (payment: WalletPayment) => void): () => void {
+export function onPaymentReceived(
+  listener: (payment: WalletPayment, listedAtMs: number | null) => void,
+): () => void {
   // Only the payments of the wallet signed in now.
   if (toldReceived !== null && toldReceived.mnemonic === peekSessionPhrase()) {
-    for (const payment of toldReceived.payments.values()) {
-      listener(payment);
+    for (const { payment, knownAtMs } of toldReceived.payments.values()) {
+      listener(payment, knownAtMs);
     }
   }
   receivedListeners.add(listener);
@@ -912,7 +935,7 @@ export function announceReceivedForE2e(payment: WalletPayment): void {
     return;
   }
   for (const listener of receivedListeners) {
-    listener(payment);
+    listener(payment, null);
   }
 }
 
@@ -1219,6 +1242,55 @@ export async function receiveWalletSparkAddress(
     throw new Error('wallet-connect');
   }
   return conn.receiveSparkAddress();
+}
+
+/**
+ * Mints a Lightning invoice (BOLT11) with no amount to the signed-in member's
+ * wallet, opening the wallet from the tab phrase first when it is not open
+ * yet. The paying wallet asks for the amount and shows `description`. A
+ * payment to it is a received, completed payment like any other, so the
+ * {@link onIncomingPayment} and {@link onPaymentReceived} listeners hear it.
+ * Opening the wallet (also downloading the wallet code) and minting share
+ * the {@link WALLET_CONNECT_TIMEOUT_MS} deadline; a download that is still
+ * running then carries on for the next call, and the call that timed out
+ * mints nothing when the wallet opens later.
+ *
+ * @param description - The note the paying wallet shows with the request.
+ * @param loadSdk - SDK loader forwarded to {@link ensureWalletConnected}.
+ * @returns The invoice, when it was created, and when it expires.
+ * @throws Error `wallet-connect` when the wallet could not be opened or closed
+ *   meanwhile; Error `wallet-timeout` at the deadline; otherwise the SDK's
+ *   error.
+ */
+export async function receiveWalletInvoice(
+  description: string,
+  loadSdk: WalletSdkLoader = loadWalletSdk,
+): Promise<WalletInvoice> {
+  let timer!: ReturnType<typeof setTimeout>;
+  let timedOut = false;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      reject(new Error('wallet-timeout'));
+    }, WALLET_CONNECT_TIMEOUT_MS);
+  });
+  const mint = async (): Promise<WalletInvoice> => {
+    await ensureWalletConnected(loadSdk);
+    const conn = connection;
+    if (conn === null) {
+      throw new Error('wallet-connect');
+    }
+    // The caller already got `wallet-timeout`: a wallet that opens late mints nothing for it.
+    if (timedOut) {
+      throw new Error('wallet-timeout');
+    }
+    return conn.receiveLightningInvoice(description);
+  };
+  try {
+    return await Promise.race([mint(), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
