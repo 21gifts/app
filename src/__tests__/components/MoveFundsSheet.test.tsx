@@ -1013,6 +1013,28 @@ describe('MoveFundsSheet', () => {
     }
   });
 
+  it('ignores a listed payment from a list read started in the same millisecond as Start', () => {
+    userAgent(DESKTOP);
+    const second = Math.floor(Date.now() / 1000) * 1000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(second + 400);
+    try {
+      renderWithLocale(<MoveFundsSheet />);
+      openByRequest();
+      fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+      // The read may have begun just before the tap; a wallet clock ahead dates its row later.
+      act(() => {
+        told({ ...received(300), id: 'same-ms', timestamp: second + 2_000 }, second + 400);
+      });
+      expect(screen.getByRole('dialog', { name: 'Send to your 21.gifts address' })).toBeTruthy();
+      act(() => {
+        told({ ...received(900), id: 'next-ms', timestamp: second + 2_000 }, second + 401);
+      });
+      expect(screen.getByRole('dialog', { name: '₿900 arrived' })).toBeTruthy();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('counts a listed payment from a list read started after Start only when dated after the Start second', () => {
     userAgent(DESKTOP);
     const second = Math.floor(Date.now() / 1000) * 1000;

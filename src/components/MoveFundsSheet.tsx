@@ -124,8 +124,8 @@ export interface MoveFundsSheetProps {
  *    the invoice is in, the button is disabled with a spinner. A tap hands
  *    the invoice over at once, with no await before it, through a generic
  *    `lightning:` link (`location.href = lightningHref(invoice)`, as the
- *    public pay link does), and moves to step 3. An invoice with less than
- *    five minutes left (at most half its lifetime, from the SDK's expiry) is
+ *    public pay link does), and moves to step 3. An invoice with five minutes
+ *    or less left (at most half its lifetime, from the SDK's expiry) is
  *    not handed over: the tap mints a fresh one and the button loads again.
  *    When the wallet cannot be opened in time or the mint fails, **Your
  *    21.gifts wallet could not create a payment request. Try again, or copy
@@ -337,7 +337,7 @@ export function MoveFundsSheet({ onOpenChange }: MoveFundsSheetProps = {}): Reac
       const counts =
         listedAtMs === null
           ? payment.timestamp >= goSince.current
-          : listedAtMs >= goStartedAt.current && payment.timestamp >= goSince.current + 1000;
+          : listedAtMs > goStartedAt.current && payment.timestamp >= goSince.current + 1000;
       if (counts) {
         arrive(payment);
       }
