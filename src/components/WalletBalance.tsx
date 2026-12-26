@@ -112,10 +112,12 @@ export function WalletBalance({
     );
   }
 
+  // Positioned only while it holds the updating line: a positioned box changes
+  // how the browser smooths the text of the cards below it.
   return (
     <section
       aria-label={t('wallet.balanceHeading')}
-      className="relative flex flex-col items-center gap-3"
+      className={`${refreshing ? 'relative ' : ''}flex flex-col items-center gap-3`}
     >
       <p className="text-center text-xs tracking-widest text-app-subtle uppercase">
         {t('wallet.balanceHeading')}
