@@ -28,8 +28,11 @@ import {
 } from './test-environments';
 import { topicsOf, type Topic } from './topics';
 
+/** Without Playwright's call log, which can quote the page and with it the name of a shop. */
 const errorText = (error: TestError | undefined): string | null =>
-  error ? redactText(error.message ?? error.value ?? 'error') : null;
+  error
+    ? redactText((error.message ?? error.value ?? 'error').replace(/\n[^\n]*Call log:[\s\S]*/, ''))
+    : null;
 
 const titleOf = (test: TestCase): string =>
   redactText(test.titlePath().filter(Boolean).join(' > '));
