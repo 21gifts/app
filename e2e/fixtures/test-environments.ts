@@ -381,9 +381,6 @@ export interface EnvironmentRun {
 }
 
 const TIMEOUT_MS = 30_000;
-/** How long the end of a test waits for its open requests: longer than one request may take. */
-export const settleLimitMs = (run: Pick<EnvironmentRun, 'timeoutMs'>): number =>
-  run.timeoutMs + 5_000;
 /** The public reads have no limit per source; this keeps a run from ever sending more than a few visitors do. */
 const PACE = { requests: 120, windowMs: 60_000 };
 

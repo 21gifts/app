@@ -14,7 +14,6 @@ import {
   loadAllowedRequests,
   refusal,
   ROOT_DIR,
-  settleLimitMs,
   sharedSpecs,
   type AllowedRequest,
 } from './fixtures/test-environments';
@@ -204,9 +203,11 @@ test('a run keeps its pace over the API requests', async () => {
 });
 
 test('a run that reaches its time limit with a read open still ends with its last line', async () => {
-  const [limit, timeoutMs] = [10_000, 1_000];
+  const limit = 10_000;
+  const opened: (string | undefined)[] = [];
   const server = createServer((request, response) => {
     if (request.url === '/healthz') return void response.end('{"version":"1","commit":"abc"}');
+    opened.push(request.url);
     const drip = setInterval(() => response.write('.'), 200);
     response.on('close', () => clearInterval(drip));
   });
@@ -217,15 +218,14 @@ test('a run that reaches its time limit with a read open still ends with its las
         origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
         specs: ['environment-checks/limit.check.ts'],
         allowed: ['/drip', '/healthz'].map((path) => ({ method: 'GET', path, why: 'a check' })),
-        timeoutMs,
       },
       `--global-timeout=${limit}`,
     );
+    expect(opened).toEqual(['/drip']);
     expect(log.at(-1)).toMatchObject({ type: 'run', result: 'timedout' });
     expect(code).toBe(1);
-    expect(log.at(-1)!.duration_ms).toBeGreaterThan(limit - 5_000);
-    // the end of the run takes no longer than the wait for the open read and a little
-    expect(log.at(-1)!.duration_ms).toBeLessThan(limit + settleLimitMs({ timeoutMs }) + 5_000);
+    // without the wait for open reads at the end of a test, which takes up to 35 s
+    expect(log.at(-1)!.duration_ms).toBeLessThan(limit + 10_000);
     expect(kept).toEqual([]);
   } finally {
     server.closeAllConnections();

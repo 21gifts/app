@@ -1026,7 +1026,7 @@ credential.
   `networkidle`, so what the page loads ahead is judged before the test ends.
   `src/__tests__/e2e/live-check.test.ts` lints the import and what would go
   around the request guard; the rest is for the review.
-- **Limits:** one worker, no retry, 60 s per test, 150 s for the whole run, at
+- **Limits:** one worker, no retry, 60 s per test, 180 s for the whole run, at
   most 120 reads of lists and figures a minute. No trace, video, or screenshot
   is kept, and no call log of Playwright, which can quote the page.
 - **Result:** JSON lines on stdout, the `run` line last. It names the running

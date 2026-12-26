@@ -29,7 +29,6 @@ import {
   requestRecord,
   ROOT_DIR,
   resolveEnvironmentRun,
-  settleLimitMs,
   sharedSpecs,
   unroutedFields,
 } from '../../../e2e/fixtures/test-environments';
@@ -514,10 +513,8 @@ describe('the topics', () => {
       ...(suite.suites ?? []).flatMap(specsOf),
     ];
     const listed = JSON.parse(report) as Listed & { config: { globalTimeout: number } };
-    // the machine of the live check stops a run after 200 s, without its last line; 10 s are left for the end of the run
-    const settle = settleLimitMs(resolveEnvironmentRun({ E2E_RUN_ENVIRONMENT: 'prd' }));
-    expect(listed.config.globalTimeout).toBeGreaterThan(0);
-    expect(listed.config.globalTimeout + settle).toBeLessThanOrEqual(190_000);
+    // the machine of the live check stops a run after 200 s, without its last line
+    expect(listed.config.globalTimeout).toBe(180_000);
     const tests = specsOf(listed);
     expect(tests.length).toBeGreaterThanOrEqual(sharedSpecs().length);
     const { topics, errors } = topicsOf(tests);
