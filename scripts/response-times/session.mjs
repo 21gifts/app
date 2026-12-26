@@ -149,7 +149,8 @@ async function paintOf(page) {
 }
 
 async function measurePages() {
-  const browser = await chromium.launch();
+  // As in playwright.config.ts.
+  const browser = await chromium.launch({ args: ['--no-zygote'] });
   try {
     const pages = [...screenFiles().keys()].filter(asks);
     for (const [index, name] of [...pages.slice(0, 1), ...pages].entries()) {
@@ -168,10 +169,15 @@ async function measurePages() {
             // The mock api has no member in the middle of the setup.
             const open = STEPS.slice(STEPS.indexOf(setup));
             const without = Object.fromEntries(open.map((step) => [FIELD_OF[step], null]));
-            await context.route(/\/me$/, (route) =>
-              route.fulfill({ json: { ...account, ...without, setup, missing: open } }),
-            );
+            visit.answers['/me'] = { ...account, ...without, setup, missing: open };
           }
+        }
+        for (const [path, json] of Object.entries(visit.answers)) {
+          await context.route(
+            ({ pathname }) => pathname === path,
+            (route) =>
+              route.request().method() === 'GET' ? route.fulfill({ json }) : route.continue(),
+          );
         }
         await context.addInitScript(observePaint);
         const page = await context.newPage();
@@ -180,8 +186,10 @@ async function measurePages() {
         const paint = await paintOf(page);
         if (index === 0) continue;
         const landed = new URL(page.url()).pathname;
-        const text = (await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 160);
+        const whole = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
+        const text = whole.slice(0, 160);
         if (landed !== visit.lands) refuse(name, `ended at ${landed}: ${text}`);
+        else if (!whole.includes(visit.shows)) refuse(name, `without its record: ${text}`);
         else if (!isAnswer({ status: response.status(), endpoint: name })) {
           refuse(name, `${response.status()}: ${text}`);
         } else record(name, started, paint, response.status());

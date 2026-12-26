@@ -72,38 +72,189 @@ const MODERATOR = { role: 'moderator' };
 /** Nobody signed in. */
 const GUEST = { role: null };
 
+const NOTE = {
+  name: 'Ada',
+  createdAt: '2026-08-28T12:00:00.000Z',
+  sats: 0,
+  payable: false,
+  hasPhoto: false,
+  role: 'verified',
+  replyCount: 0,
+};
+/** An open application, which a moderator reads. */
+const APPLICATION = {
+  ...MODERATOR,
+  answers: {
+    [`/funding/applications/${VALUES.accountId}`]: {
+      account: { id: VALUES.accountId, name: 'Ada', role: 'verified', lightningAddress: null },
+      grant: {
+        status: 'pending',
+        appliedAt: Date.parse(NOTE.createdAt),
+        trialUtcDate: null,
+        admittedAt: null,
+        decidedAt: null,
+      },
+      messages: [{ ...NOTE, id: UUID, text: 'Note of the applicant' }],
+    },
+  },
+  shows: 'Note of the applicant',
+};
+const GIVER = { accountId: VALUES.accountId, name: 'Bea', username: 'bea' };
+const REPAYMENT = { ...GIVER, amount: null, sats: 10, via: 'lightning' };
+
 /**
- * @type {Record<string, { path?: string, role?: string | null, setup?: string, lands?: string }>}
+ * @type {Record<string, { path?: string, role?: string | null, setup?: string, lands?: string,
+ *   answers?: Record<string, object>, shows?: string }>}
  * `role` is the rank of the session and `setup` its open step, `lands` the path
  * at the end of a page that only leads on. `{viewKey}` is that of the session.
+ * `answers` are records by path that the mock api does not have, and `shows` is
+ * a text of the record the page has to show.
  */
 const PAGES = {
   '/fonds/[username]': { path: '/fonds/tondo-fond' },
   '/grants/applications': MODERATOR,
-  '/grants/applications/[accountId]': MODERATOR,
-  '/grants/payments/amounts': MODERATOR,
-  '/grants/payments/comment': MODERATOR,
-  '/grants/payments/moderators': MODERATOR,
+  '/grants/applications/[accountId]': APPLICATION,
+  '/grants/payments/amounts': { role: 'initiator' },
+  '/grants/payments/comment': { role: 'initiator' },
+  '/grants/payments/moderators': { role: 'initiator' },
   '/login': GUEST,
-  '/members/[accountId]/verify': MODERATOR,
+  '/members/[accountId]/verify': {
+    ...MODERATOR,
+    answers: {
+      [`/forum/members/${VALUES.accountId}`]: {
+        ...GIVER,
+        location: null,
+        role: 'basis',
+        id: VALUES.accountId,
+        lightningAddress: null,
+        createdAt: NOTE.createdAt,
+        profileMessage: null,
+        postCount: 0,
+        replyCount: 0,
+        aboutMe: null,
+        trust: { verifiedBy: null, proposedBy: null, confirmedBy: null, appointedBy: null },
+      },
+    },
+    shows: 'Does this stored name match',
+  },
+  '/messages/[id]': {
+    answers: { [`/forum/messages/${UUID}`]: { ...NOTE, id: UUID, text: 'Hello from Ada' } },
+    shows: 'Hello from Ada',
+  },
+  '/messages/[id]/author': {
+    path: `/messages/${UUID}/author?name=Robin`,
+    answers: {
+      [`/public-messages/${UUID}/external-profile`]: {
+        name: 'Robin',
+        npub: 'npub1example',
+        nip05: 'robin@nostr.example',
+        lud16: 'pay@ln.example',
+        postCount: 1,
+        replyCount: 1,
+      },
+    },
+    shows: 'robin@nostr.example',
+  },
+  '/messages/[id]/repayment-list': {
+    answers: {
+      [`/messages/${UUID}/repayment`]: {
+        currency: 'BTC',
+        fundedAt: '2026-10-09T12:00:00.000Z',
+        startsOn: '2026-11-01',
+        termDays: 2,
+        daysDue: 1,
+        daysPaid: 0,
+        unassignedSats: 0,
+        givers: [{ ...GIVER, givenSats: 20, givenAmount: null }],
+        repayments: [
+          { ...REPAYMENT, dayIndex: 0, dueOn: '2026-11-01', status: 'due' },
+          { ...REPAYMENT, dayIndex: 1, dueOn: '2026-11-02', status: 'scheduled' },
+        ],
+        next: null,
+      },
+    },
+    shows: 'Scheduled',
+  },
   '/moderate': MODERATOR,
   '/moderate/applications': { ...MODERATOR, lands: '/grants/applications' },
   '/moderate/applications/[accountId]': {
-    ...MODERATOR,
+    ...APPLICATION,
     lands: `/grants/applications/${VALUES.accountId}`,
   },
-  '/moderate/group': MODERATOR,
+  '/moderate/group': {
+    ...MODERATOR,
+    answers: {
+      '/conversations/moderator-group': {
+        conversation: {
+          id: 'group',
+          kind: 'moderator_group',
+          name: 'Moderators',
+          lastText: 'Hello mods',
+          lastAt: NOTE.createdAt,
+          lastFromMe: false,
+          lastSats: 0,
+        },
+      },
+      '/conversations/group': {
+        messages: [
+          {
+            id: UUID,
+            name: 'Ada',
+            text: 'Hello mods',
+            createdAt: NOTE.createdAt,
+            fromMe: false,
+            sats: 0,
+          },
+        ],
+      },
+    },
+    shows: 'Hello mods',
+  },
   '/moderate/handbook': MODERATOR,
   '/moderate/hidden': MODERATOR,
   '/moderate/payouts': MODERATOR,
   '/moderate/proposals': MODERATOR,
   '/moderate/shops': MODERATOR,
+  '/pl': {
+    // The payment link of https://21.gifts/.well-known/lnurlp/ada
+    path: '/pl?lightning=LNURL1DP68GURN8GHJ7V339ENKJEN5WVHJUAM9D3KZ66MWDAMKUTMVDE6HYMRS9ASKGCGMXDMGQ',
+    answers: {
+      '/pay/ada': {
+        name: 'Ada Lovelace',
+        username: 'ada',
+        minSats: 1,
+        maxSats: 100_000_000,
+        charge: null,
+      },
+    },
+    shows: 'Ada Lovelace',
+  },
   '/profile/apply': { lands: '/grants/apply' },
   '/recover': GUEST,
+  '/settings/previous-wallets/[sparkPubkey]': {
+    answers: {
+      '/me/previous-wallets': {
+        wallets: [
+          {
+            sparkPubkey: VALUES.sparkPubkey,
+            sparkAddress: 'spark1old',
+            replacedAt: Date.parse(NOTE.createdAt),
+            balanceSats: 21_000,
+          },
+        ],
+      },
+    },
+    shows: 'type its 12 words',
+  },
   '/setup/name': { setup: 'name' },
   '/setup/rules': { setup: 'rules' },
   '/setup/username': { setup: 'username' },
   '/view/[viewKey]': { path: '/view/{viewKey}' },
+  '/wallet/payment': {
+    // A payment of src/lib/wallet/payment-fixtures.ts
+    path: '/wallet/payment?id=f43f0362-edf9-4387-8edb-e18af9bb4dbc&visual=history-rows',
+    shows: 'Gift on your post',
+  },
 };
 
 const fill = (pattern) => pattern.replace(/\[(\w+)\]/g, (_, name) => VALUES[name]);
@@ -123,11 +274,19 @@ export function requestOf(name) {
 /**
  * The visit of a page.
  * @param {string} name
- * @returns {{ name: string, path: string, lands: string, role: string | null, setup?: string }}
+ * @returns {{ name: string, path: string, lands: string, role: string | null, setup?: string,
+ *   answers: Record<string, object>, shows: string }}
  */
 export function visitOf(name) {
-  const { path = fill(name), role = 'basis', setup, lands } = PAGES[name] ?? {};
-  return { name, path, role, setup, lands: lands ?? path.replace(/[?#].*/, '') };
+  const {
+    path = fill(name),
+    role = 'basis',
+    setup,
+    lands = path.replace(/[?#].*/, ''),
+    answers = {},
+    shows = '',
+  } = PAGES[name] ?? {};
+  return { name, path, role, setup, lands, answers, shows };
 }
 
 /** The entries of pages and handlers the code does not have. */
