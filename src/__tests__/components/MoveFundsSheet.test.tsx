@@ -980,6 +980,11 @@ describe('MoveFundsSheet', () => {
       openByRequest();
       fireEvent.click(screen.getByRole('button', { name: 'Start' }));
       expect(screen.getByRole('dialog', { name: 'Send to your 21.gifts address' })).toBeTruthy();
+      // Told again after Start, its date alone would count.
+      act(() => {
+        told(early);
+      });
+      expect(screen.getByRole('dialog', { name: 'Send to your 21.gifts address' })).toBeTruthy();
       act(() => {
         told({ ...received(900), id: 'late', timestamp: second });
       });
