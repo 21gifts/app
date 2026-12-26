@@ -1,0 +1,40 @@
+[
+  { "method": "GET", "path": "/", "why": "the landing page" },
+  { "method": "GET", "path": "/login", "why": "the login page" },
+  { "method": "GET", "path": "/handbook", "why": "the handbook" },
+  { "method": "GET", "path": "/en", "why": "the public pages in English" },
+  { "method": "GET", "path": "/en/*", "why": "the public pages in English" },
+  { "method": "GET", "path": "/de", "why": "the public pages in German" },
+  { "method": "GET", "path": "/de/*", "why": "the public pages in German" },
+  { "method": "GET", "path": "/es", "why": "the public pages in Spanish" },
+  { "method": "GET", "path": "/es/*", "why": "the public pages in Spanish" },
+  { "method": "GET", "path": "/fil", "why": "the public pages in Filipino" },
+  { "method": "GET", "path": "/fil/*", "why": "the public pages in Filipino" },
+  { "method": "GET", "path": "/statistics", "why": "the statistics" },
+  { "method": "GET", "path": "/stats*", "why": "the donation totals" },
+  { "method": "GET", "path": "/map", "why": "the address of the map" },
+  { "method": "GET", "path": "/shops", "why": "the page the address of the map leads to" },
+  { "method": "GET", "path": "/npub1*", "why": "the public page of a shop" },
+  { "method": "GET", "path": "/l/*", "why": "a short link" },
+  {
+    "method": "GET",
+    "path": "/messages/*",
+    "why": "the public notes, their pictures and their count"
+  },
+  { "method": "GET", "path": "/healthz", "why": "the state and the version of the app" },
+  { "method": "GET", "path": "/forum/messages/shops/public", "why": "the public list of shops" },
+  { "method": "GET", "path": "/gifts/stats", "why": "the public figures" },
+  { "method": "GET", "path": "/maps/key", "why": "the settings of the map" },
+  { "method": "GET", "path": "/shops/activity", "why": "the public figures of the shops" },
+  { "method": "GET", "path": "/wallets/stats", "why": "the public figures of the wallets" },
+  { "method": "GET", "path": "/welcome", "why": "the home of the app, which the pages load ahead" },
+  {
+    "method": "GET",
+    "path": "/recover",
+    "why": "the recovery page, which the login page loads ahead"
+  },
+  { "method": "GET", "path": "/legal", "why": "the legal notice, which the pages load ahead" },
+  { "method": "GET", "path": "/terms", "why": "the terms, which the pages load ahead" },
+  { "method": "GET", "path": "/bitcoin-symbol.svg", "why": "a picture of the landing page" },
+  { "method": "GET", "path": "/_next/*", "why": "the program files of the pages" }
+]

@@ -1367,7 +1367,7 @@
 - **Purpose:** Typed accessor for the build id of this bundle (`NEXT_PUBLIC_BUILD_ID`): the deployed commit, or `dev`. Passkey begin and finish send it as `X-App-Build`, so the api can refuse a tab that still runs an older build.
 - **Inputs:** None.
 - **Returns / side effects:** The baked string. Throws if unset or empty. `next.config.ts` bakes it at `next build` from Docker ARG `NEXT_PUBLIC_BUILD_ID` (unset or empty → `dev`). Not an `entrypoint.sh` placeholder.
-- **Used by:** `startPasskeyRegistration`, `finishPasskeyRegistration`, `startPasskeyAuthentication`, `finishPasskeyAuthentication`, `startPasskeyRecovery`, `finishPasskeyRecovery`.
+- **Used by:** `startPasskeyRegistration`, `finishPasskeyRegistration`, `startPasskeyAuthentication`, `finishPasskeyAuthentication`, `startPasskeyRecovery`, `finishPasskeyRecovery`, `GET /healthz`.
 
 ## Function: LoginsClosedError
 
@@ -3458,7 +3458,7 @@ The No gifts yet mode keeps only loaded messages with exactly zero sats, includi
 - **Purpose:** Typed accessor for the baked Menu version (`NEXT_PUBLIC_APP_VERSION`).
 - **Inputs:** None.
 - **Returns / side effects:** Decimal deploy run number string, or `dev`. Throws if unset/empty. Does not go through `entrypoint.sh`. Does not truncate.
-- **Used by:** `SignedInChrome`.
+- **Used by:** `SignedInChrome`, `GET /healthz`.
 
 ## Function: getE2eNow
 

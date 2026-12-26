@@ -789,7 +789,7 @@ async function signInUnnamed(page: Page, request: APIRequestContext): Promise<vo
 test('Function: GET — healthz is ok', async ({ request }) => {
   const res = await request.get('/healthz');
   expect(res.status()).toBe(200);
-  expect(await res.json()).toEqual({ status: 'ok' });
+  expect(await res.json()).toEqual({ status: 'ok', version: 'dev', commit: 'dev' });
 });
 
 test('Function: FondPayoutSync — the loop requests nothing while signed out', async ({ page }) => {

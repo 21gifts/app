@@ -43,6 +43,7 @@ npm run dev    # → http://localhost:3000
 | `npm run e2e:behavior`         | Playwright chromium project only (behavioral specs; ignores `visual.spec.ts`)                                                                 |
 | `npm run e2e:visual`           | Playwright `e2e/visual.spec.ts` (pass `--project=<combo>` to run one visual combo)                                                            |
 | `npm run e2e:update-snapshots` | Rewrite Linux Chromium visual baselines                                                                                                       |
+| `npm run e2e:environment`      | Playwright `e2e/shared/` against the running system named in `E2E_RUN_ENVIRONMENT` (see Live check)                                           |
 | `npm run e2e:check`            | Fail if a screen lacks `page.goto`, a variant lacks its e2e needle, an endpoint lacks `request.<verb>`, or an export lacks `Function: <Name>` |
 | `npm run handbook:images`      | Copy Playwright Linux visual baselines into `public/handbook-images/`                                                                         |
 | `npm run screenshot:check`     | Fail on a missing or unexpected PNG, a variant with no shot in `e2e/visual.spec.ts`, or a baseline change the visual test does not need       |
@@ -246,7 +247,7 @@ app/
 │   │   ├── fx/
 │   │   │   └── spot/route.ts    # GET /fx/spot — current spot rate
 │   │   └── healthz/
-│   │       └── route.ts         # GET /healthz — container liveness probe
+│   │       └── route.ts         # GET /healthz — container liveness probe, running version and commit
 │   ├── components/
 │   │   ├── HandbookCopyLink.tsx # Copy absolute #id URL beside handbook headings
 │   │   ├── HandbookIntro.tsx    # Localized handbook title/intro/nav chrome
@@ -482,6 +483,7 @@ app/
 │       │   ├── layout.test.tsx
 │       │   ├── page.test.tsx
 │       │   └── healthz/route.test.ts
+│       ├── e2e/live-check.test.ts  # Live check: versioned files, request rules, result lines, lint rules
 │       └── lib/config.test.ts
 ├── docs/
 │   ├── ui.md                    # Visual design system (tokens, type, chrome, control grammar)
@@ -527,6 +529,10 @@ app/
 │   ├── proxy.spec.ts            # Same-origin api proxy round-trips against the stub
 │   ├── view.spec.ts             # /view/[viewKey] public profile
 │   ├── mock-api.mjs             # Local 21.gifts api protocol stub for proxies
+│   ├── shared/                  # Read-only specs of the public pages; also run by the live check
+│   ├── fixtures/environment*.ts # Live check: request guard, pace, reporter (with test-environments.ts, topics.ts, csp-listener.ts)
+│   ├── environment-run.spec.ts  # Proves the live check against the app of the suite and a local server
+│   ├── environment-checks/      # What the request guard must stop, one check each (run by environment-run.spec.ts)
 │   ├── visual.spec.ts           # Linux Chromium screenshot baselines (single source for handbook images)
 │   └── visual.spec.ts-snapshots/
 ├── public/                      # Static assets served from /
@@ -535,6 +541,10 @@ app/
 ├── next.config.ts               # output: 'standalone'; withSentryConfig (no upload, no token)
 ├── vitest.config.ts             # 100% coverage threshold
 ├── playwright.config.ts         # chromium; mock api :3001 + standalone :3000
+├── playwright.environments.config.ts # Live check: the shared specs against a running system
+├── test-environments.json       # Live check: one switch per shared spec and environment
+├── allowed-requests.json        # Live check: the only requests it sends
+├── live-topics.json             # Live check: areas and groups of the shared tests
 ├── eslint.config.mjs            # Flat config (next/core-web-vitals + next/typescript)
 ├── Dockerfile                   # Multi-stage build + entrypoint.sh env substitution
 ├── entrypoint.sh
@@ -915,6 +925,49 @@ E2E (behavior) job and the four Visual (<combo>) jobs run no tests. E2E
 (<combo>) job only when all sixteen visual shards are green.
 `npm run e2e:behavior` and `npm run e2e:visual` still run the whole suite
 locally.
+
+### Live check
+
+The specs in `e2e/shared/` see what a visitor without an account sees, and only
+read. They run in the suite like every other spec, and the live check runs them
+in a browser against a running system:
+
+```bash
+E2E_RUN_ENVIRONMENT=prd npx playwright test -c playwright.environments.config.ts
+```
+
+There is no default environment. The run starts no server and needs no
+credential.
+
+- **`test-environments.json`** has one line per shared spec, sorted by name, with
+  the switches `ci`, `dev`, `stg`, and `prd`. `ci` is always `true`. A new spec
+  starts with the other three `false`. Only `prd` has a public address
+  (`https://21.gifts`), so a switch for `dev` or `stg` is an error until
+  `REAL_ENVIRONMENTS` in `e2e/fixtures/test-environments.ts` names one.
+- **`allowed-requests.json`** names every request a run may send: `GET` or `HEAD`
+  of the system's own origin. A path that ends in `*` covers everything that
+  starts with it. Anything else is stopped before it leaves and fails the test:
+  another host, a write, an unlisted path, a WebSocket.
+- **Left out on purpose** (`leftOut` in `e2e/fixtures/test-environments.ts`): the
+  map libraries of other hosts and `POST /monitoring`. They are aborted and logged
+  and fail no test, in the suite as well. `POST /diagnostics` stays refused: a page
+  sends it only after an uncaught error, and that fails the test.
+- **`live-topics.json`** lists the areas and groups. Every shared test names its
+  group and a short label in plain words with `topic(...)`.
+- **Rules of a shared spec:** it imports only `../fixtures/environment`, sends no
+  form, signs nobody in, and writes no name, address, or id of a shop or member
+  into a title or an assertion. `src/__tests__/e2e/live-check.test.ts` lints it.
+- **Limits:** one worker, no retry, 60 s per test, at most 120 api reads a minute.
+  No trace, video, or screenshot is kept.
+- **Result:** JSON lines on stdout, the `run` line last. It names the running
+  build from `GET /healthz` as `app_version`; `api_version` is always `null`,
+  because no public path names the build of the api. Tokens, mail addresses,
+  npubs, UUIDs, and short codes are replaced with `[removed]`.
+- **Exit code:** `0` passed, `1` failed, `3` nothing is switched on for the
+  environment, so no test ran.
+
+`e2e/environment-run.spec.ts` proves the run mode and its request guard without a
+running system; `src/__tests__/e2e/live-check.test.ts` checks the versioned files.
 
 ### Screenshot baselines (hard requirement)
 
