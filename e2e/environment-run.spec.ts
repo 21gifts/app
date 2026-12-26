@@ -14,6 +14,7 @@ import {
   loadAllowedRequests,
   refusal,
   ROOT_DIR,
+  settleLimitMs,
   sharedSpecs,
   type AllowedRequest,
 } from './fixtures/test-environments';
@@ -61,8 +62,8 @@ interface Outcome {
   readonly kept: string[];
 }
 
-/** One run with a test-only configuration. */
-async function runOn(configuration: Configuration): Promise<Outcome> {
+/** One run with a test-only configuration, and with more arguments for Playwright. */
+async function runOn(configuration: Configuration, ...args: string[]): Promise<Outcome> {
   const dir = mkdtempSync(join(tmpdir(), 'environment-run-'));
   try {
     const file = join(dir, 'run.json');
@@ -73,7 +74,13 @@ async function runOn(configuration: Configuration): Promise<Outcome> {
     const PLAYWRIGHT_BROWSERS_PATH = process.env['PLAYWRIGHT_BROWSERS_PATH'];
     const child = spawn(
       process.execPath,
-      ['node_modules/@playwright/test/cli.js', 'test', '-c', 'playwright.environments.config.ts'],
+      [
+        'node_modules/@playwright/test/cli.js',
+        'test',
+        '-c',
+        'playwright.environments.config.ts',
+        ...args,
+      ],
       {
         cwd: ROOT_DIR,
         // nothing of this suite's own environment
@@ -192,6 +199,36 @@ test('a run keeps its pace over the API requests', async () => {
     for (const line of of(log, 'request')) expect(line.total_ms ?? 0).toBeLessThan(2_000);
     expect(kept).toEqual([]);
   } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('a run that reaches its time limit with a read open still ends with its last line', async () => {
+  const [limit, timeoutMs] = [10_000, 1_000];
+  const server = createServer((request, response) => {
+    if (request.url === '/healthz') return void response.end('{"version":"1","commit":"abc"}');
+    const drip = setInterval(() => response.write('.'), 200);
+    response.on('close', () => clearInterval(drip));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const { code, log, kept } = await runOn(
+      {
+        origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        specs: ['environment-checks/limit.check.ts'],
+        allowed: ['/drip', '/healthz'].map((path) => ({ method: 'GET', path, why: 'a check' })),
+        timeoutMs,
+      },
+      `--global-timeout=${limit}`,
+    );
+    expect(log.at(-1)).toMatchObject({ type: 'run', result: 'timedout' });
+    expect(code).toBe(1);
+    expect(log.at(-1)!.duration_ms).toBeGreaterThan(limit - 5_000);
+    // the end of the run takes no longer than the wait for the open read and a little
+    expect(log.at(-1)!.duration_ms).toBeLessThan(limit + settleLimitMs({ timeoutMs }) + 5_000);
+    expect(kept).toEqual([]);
+  } finally {
+    server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   }
 });

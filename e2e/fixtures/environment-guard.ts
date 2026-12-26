@@ -37,6 +37,7 @@ import {
   redactUrl,
   requestRecord,
   resolveEnvironmentRun,
+  settleLimitMs,
   unroutedFields,
   type Answer,
   type LogRecord,
@@ -49,8 +50,7 @@ if (process.env['E2E_ENVIRONMENT_CONFIG'] !== '1')
     'E2E_RUN_ENVIRONMENT is set: start the run with playwright.environments.config.ts',
   );
 const run = resolveEnvironmentRun(process.env);
-/** How long the end of a test waits for its open requests: longer than one request may take. */
-const SETTLE_LIMIT_MS = run.timeoutMs + 5_000;
+const SETTLE_LIMIT_MS = settleLimitMs(run);
 
 /** What the test code or the browser sent past the guard and was refused, until a test's log takes it. */
 const refusedConnections: RequestFields[] = [];

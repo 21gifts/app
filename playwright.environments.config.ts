@@ -54,8 +54,9 @@ export default defineConfig({
   retries: 0,
   forbidOnly: true,
   timeout: 60_000,
-  // the machine of the live check stops a run after 200 s: a slow system must not cost the `run` line, which comes last
-  globalTimeout: 180_000,
+  // the machine of the live check stops a run after 200 s: a slow system must not cost the `run` line, which comes last.
+  // After this limit the stopped test still waits for its open reads (`settleLimitMs`, 35 s)
+  globalTimeout: 150_000,
   expect: { timeout: 15_000 },
   reporter: [['./e2e/fixtures/environment-reporter.ts']],
   // text only, and no trace: it would keep every address, header and page unredacted on the machine
