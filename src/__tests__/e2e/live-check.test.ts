@@ -373,6 +373,16 @@ describe('the reporter', () => {
     expect(err.join('')).toContain('1 tests never ended');
   });
 
+  it('writes nothing after the line of the run, also when its time limit stopped a test', async () => {
+    const { subject, lines } = reporter();
+    const stopped = testCase('stopped');
+    subject.onBegin({}, { allTests: () => [stopped] } as unknown as Suite);
+    expect(await subject.onEnd({ ...passed, status: 'timedout' })).toEqual({ status: 'timedout' });
+    subject.onTestEnd(stopped, result([guardLog], 'interrupted'));
+    subject.onError({ message: 'late' });
+    expect(lines().at(-1)).toMatchObject({ type: 'run', result: 'timedout' });
+  });
+
   it('writes the error of a failed test without the call log, which can quote the page', () => {
     const { subject, lines } = reporter();
     const message =

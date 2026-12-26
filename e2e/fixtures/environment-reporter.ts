@@ -48,12 +48,16 @@ export default class EnvironmentReporter implements Reporter {
   private readonly waiting = new Set<TestCase>();
   private topics = new Map<TestCase, Topic>();
   private build: Promise<Version> = Promise.resolve(null);
+  private ended = false;
 
   printsToStdio(): boolean {
     return true;
   }
 
   private emit(record: LogRecord): void {
+    // after its time limit a run can still report what the stopped worker did: `run` stays the last line
+    if (this.ended) return;
+    this.ended = record.type === 'run';
     process.stdout.write(`${JSON.stringify({ run: this.id, ...record })}\n`);
   }
 
