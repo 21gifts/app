@@ -496,7 +496,7 @@ app/
 │       └── images/              # Markdown still references images/<file>.png; PNGs are not committed
 ├── scripts/
 │   ├── heavy-runs/              # The heavy test runs: definition (runs.json), run, enter, check
-│   ├── response-times/          # The list of the response times: update, check
+│   ├── response-times/          # The list of the response times: measure, update, check
 │   ├── lists/                   # ignored_until of both lists, and the tests of the scripts
 │   ├── check-handbook.mjs       # CI gate: missing heading (screen, function, or endpoint) → exit 1
 │   ├── check-scrollports.mjs    # CI gate: a second layout scrollport → exit 1; detector self-test first
@@ -917,8 +917,8 @@ wallet or a real payment.
 - It touches a run when it changes one of its tests, with the helpers of the test file it uses, a
   baseline the test compares, or a file of its topic. It touches a page or a handler when it changes
   that code, a function that code calls itself or a component it renders itself.
-- A shared file (`central` in `runs.json`, dependencies, test helpers) and a component more than
-  three pages render touch no row by themselves.
+- A shared file (`central` in `runs.json`, dependencies, test helpers) and a component or function more
+  than three pages use touch no row by themselves.
 - A touched run has to be green. A time over the bound is entered as it is and named in the pull
   request.
 - Never run a whole suite for a pull request. One run at a time.
@@ -939,6 +939,8 @@ node scripts/heavy-runs/enter.mjs run.log                # enters its result
 node scripts/heavy-runs/check.mjs --base origin/develop  # the runs a change touches
 node scripts/heavy-runs/check.mjs                        # what a release finds due
 
+node scripts/response-times/measure.mjs --base origin/develop # measures and enters what a change touches
+node scripts/response-times/measure.mjs '<endpoint>' ...      # these; without a name every row
 node scripts/response-times/check.mjs --base origin/develop   # the pages and handlers a change touches
 node scripts/response-times/check.mjs                         # what a release finds due
 
@@ -946,8 +948,16 @@ node scripts/heavy-runs/enter.mjs --ignore 2027-01-10T00:00:00Z '<name>'        
 node scripts/response-times/update.mjs --ignore 2027-01-10T00:00:00Z '<endpoint>'
 ```
 
-A run builds the app in a container of the Playwright image, takes the network away and starts the
-app against the mock api. After a red run its output is in `test-results/`.
+A run and a measurement build the app in a container of the Playwright image, take the network away
+and start the app there. A run tests it against the mock api; after a red run its output is in
+`test-results/`.
+
+A measurement sends the request of every asked handler once, against a stand-in for the api that
+answers at once, and takes the time until the whole answer is there. It opens every asked page once
+in a new browser profile against the mock api and takes the largest contentful paint, from the start
+of the navigation. The time of the network and of the real api is not in the values. A page or
+handler that needs more than a signed-in member and an empty JSON body gets its entry in
+`scripts/response-times/visits.mjs`.
 
 Both checks take `--due` to print only the names of the due rows. After a new or removed page or
 handler run `node scripts/response-times/update.mjs`, after one of the runs
