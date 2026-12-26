@@ -29,13 +29,31 @@ const VALUES = {
   viewKey: 'a'.repeat(64),
 };
 
+/** Stands for a photo; the handlers pass it on unread. */
+const IMAGE = Buffer.alloc(50_000);
+
 /**
  * @type {Record<string, { path?: string, body?: string | object, answer?: object }>}
- * `answer` is what the stand-in for the api gives.
+ * `answer` is what the stand-in for the api gives; a Buffer goes out as an image.
  */
 const HANDLERS = {
+  'GET /banners/[accountId]': { answer: IMAGE },
+  'GET /fonds/[username]/summary': {
+    answer: {
+      username: VALUES.username,
+      receivedSats: 2100,
+      paidOutSats: 1000,
+      feesSats: 10,
+      balanceSats: 1090,
+      balanceSyncedAt: '2026-06-01T00:00:00.000Z',
+      payoutsPaid: 1,
+      payoutsPaidUsd: '1.00',
+      onchainAddress: null,
+    },
+  },
   'GET /l/[code]': { answer: { kind: 'message', id: UUID } },
   'GET /messages/[id]/[file]': { path: `/messages/${UUID}/video.mp4` },
+  'GET /pictures/[accountId]': { answer: IMAGE },
   'POST /conversations/[id]/messages/[messageId]/translate': { body: { target: 'de' } },
   'POST /monitoring': { body: `{"dsn":"${DSN}"}\n{"type":"event"}\n{}\n` },
   'POST /monitoring/csp': {

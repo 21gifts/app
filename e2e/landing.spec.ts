@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { getCatalog } from '../src/lib/messages';
+import { MAP_LIBRARY, fulfillMapLibrary } from './map-library';
 
 /**
  * Marks this document so a document load can be detected.
@@ -186,11 +187,12 @@ async function fulfillShops(route: Route, body: unknown, status = 200): Promise<
 }
 
 /**
- * Serves the public shop list and a decodable cover photo.
+ * Serves the map library, the public shop list and a decodable cover photo.
  *
  * @param page - Page whose requests are stubbed.
  */
 async function stubPublicMap(page: Page): Promise<void> {
+  await page.route(MAP_LIBRARY, fulfillMapLibrary);
   await page.route(SHOP_LIST, (route) => fulfillShops(route, shopList()));
   await page.route(/\/messages\/[^/]+\/photo\.jpg$/, async (route) => {
     await route.fulfill({

@@ -86,8 +86,9 @@ async function measureHandlers() {
   const api = http.createServer((request, response) => {
     asked += 1;
     request.resume();
-    response.writeHead(200, { 'content-type': 'application/json' });
-    response.end(JSON.stringify(answer));
+    const image = Buffer.isBuffer(answer);
+    response.writeHead(200, { 'content-type': image ? 'image/jpeg' : 'application/json' });
+    response.end(image ? answer : JSON.stringify(answer));
   });
   await new Promise((resolve) => api.listen(API_PORT, '127.0.0.1', resolve));
   for (const name of endpointFiles().keys()) {
