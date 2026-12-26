@@ -1069,6 +1069,10 @@ const server = http.createServer(async (req, res) => {
       json(res, 200, { kind: 'message', id: '77e0510d-03a8-4063-8716-75d61178e7f1' });
       return;
     }
+    if (code === '5d2c0a52') {
+      json(res, 200, { kind: 'message', id: '5d2c0a52-7f4e-4f0a-9d55-0f3c3f0b6a11' });
+      return;
+    }
     if (code === 'd70c4763') {
       json(res, 200, { kind: 'member', id: 'd70c4763-3033-43da-817a-2c7de9938f27' });
       return;
@@ -3438,6 +3442,46 @@ const server = http.createServer(async (req, res) => {
             ],
             payUsername: 'luna',
             nip05: 'luna@21.gifts',
+            createdAt: '2026-08-28T12:00:00.000Z',
+          },
+        },
+        { 'cache-control': 'public, max-age=60' },
+      );
+      return;
+    }
+    // The shop of `GET /messages/shops/public`.
+    const publicListNpub = `npub1${'q'.repeat(58)}`;
+    if (value === publicListNpub) {
+      json(
+        res,
+        200,
+        {
+          shop: {
+            npub: publicListNpub,
+            messageId: '5d2c0a52-7f4e-4f0a-9d55-0f3c3f0b6a11',
+            name: 'Mock Shop',
+            description: 'Coffee and cake',
+            place: {
+              lat: 47.3769,
+              lng: 8.5417,
+              label: 'Mock Shop',
+              address: {
+                street: 'Bahnhofstrasse',
+                houseNumber: '1',
+                postalCode: '8001',
+                city: 'Zürich',
+                country: 'CH',
+              },
+            },
+            photos: [
+              {
+                url: `http://${HOST}:${PORT}/messages/11111111-1111-4111-8111-111111111111/photo.jpg`,
+                width: 1,
+                height: 1,
+              },
+            ],
+            payUsername: 'mock-shop',
+            nip05: null,
             createdAt: '2026-08-28T12:00:00.000Z',
           },
         },

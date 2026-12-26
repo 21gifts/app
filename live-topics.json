@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "areas": [
+    { "area": "Start", "groups": ["Home page", "Login", "Handbook"] },
+    { "area": "Languages", "groups": ["Shown page", "All public pages"] },
+    { "area": "Shops", "groups": ["Shop page", "Short link", "Map"] },
+    { "area": "Figures", "groups": ["Statistics", "Donations"] },
+    { "area": "Security", "groups": ["Protection"] },
+    { "area": "Service", "groups": ["Health", "Api"] }
+  ]
+}
