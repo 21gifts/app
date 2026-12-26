@@ -28,8 +28,11 @@ import {
 } from './test-environments';
 import { topicsOf, type Topic } from './topics';
 
+/** Without Playwright's call log, which can quote the page and with it the name of a shop. */
 const errorText = (error: TestError | undefined): string | null =>
-  error ? redactText(error.message ?? error.value ?? 'error') : null;
+  error
+    ? redactText((error.message ?? error.value ?? 'error').replace(/\n[^\n]*Call log:[\s\S]*/, ''))
+    : null;
 
 const titleOf = (test: TestCase): string =>
   redactText(test.titlePath().filter(Boolean).join(' > '));
@@ -45,12 +48,16 @@ export default class EnvironmentReporter implements Reporter {
   private readonly waiting = new Set<TestCase>();
   private topics = new Map<TestCase, Topic>();
   private build: Promise<Version> = Promise.resolve(null);
+  private ended = false;
 
   printsToStdio(): boolean {
     return true;
   }
 
   private emit(record: LogRecord): void {
+    // after its time limit a run can still report what the stopped worker did: `run` stays the last line
+    if (this.ended) return;
+    this.ended = record.type === 'run';
     process.stdout.write(`${JSON.stringify({ run: this.id, ...record })}\n`);
   }
 

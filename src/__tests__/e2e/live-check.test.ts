@@ -373,6 +373,25 @@ describe('the reporter', () => {
     expect(err.join('')).toContain('1 tests never ended');
   });
 
+  it('writes nothing after the line of the run, also when its time limit stopped a test', async () => {
+    const { subject, lines } = reporter();
+    const stopped = testCase('stopped');
+    subject.onBegin({}, { allTests: () => [stopped] } as unknown as Suite);
+    expect(await subject.onEnd({ ...passed, status: 'timedout' })).toEqual({ status: 'timedout' });
+    subject.onTestEnd(stopped, result([guardLog], 'interrupted'));
+    subject.onError({ message: 'late' });
+    expect(lines().at(-1)).toMatchObject({ type: 'run', result: 'timedout' });
+  });
+
+  it('writes the error of a failed test without the call log, which can quote the page', () => {
+    const { subject, lines } = reporter();
+    const message =
+      'locator.click: Timeout 60000ms exceeded.\n\u001b[2mCall log:\u001b[22m\n  - <h3>a shop</h3> intercepts\n';
+    const failed = { ...result([guardLog], 'failed'), error: { message } } as TestResult;
+    subject.onTestEnd(testCase('failed'), failed);
+    expect(lines()[0]!['error']).toBe('locator.click: Timeout 60000ms exceeded.');
+  });
+
   it('removes the files of a failed test, and only those of the run', () => {
     const { subject } = reporter();
     const versioned = `${dir}-versioned.png`;
@@ -474,7 +493,7 @@ describe('the topics', () => {
     suites?: Listed[];
   }
 
-  it('of every shared test are complete, in plain words and within the limits', () => {
+  it('of every shared test are complete, in plain words and within the limits, in a run with a time limit', () => {
     const report = execFileSync(process.execPath, [...CLI, '--list', '--reporter=json'], {
       cwd: ROOT_DIR,
       env: {
@@ -493,7 +512,10 @@ describe('the topics', () => {
       })),
       ...(suite.suites ?? []).flatMap(specsOf),
     ];
-    const tests = specsOf(JSON.parse(report) as Listed);
+    const listed = JSON.parse(report) as Listed & { config: { globalTimeout: number } };
+    // the machine of the live check stops a run after 200 s, without its last line
+    expect(listed.config.globalTimeout).toBe(180_000);
+    const tests = specsOf(listed);
     expect(tests.length).toBeGreaterThanOrEqual(sharedSpecs().length);
     const { topics, errors } = topicsOf(tests);
     expect(errors).toEqual([]);
