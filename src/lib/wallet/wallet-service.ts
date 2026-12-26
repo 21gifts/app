@@ -126,6 +126,19 @@ let openInProgress: { run: number; startedAt: number } | null = null;
  */
 let syncedRun: number | null = null;
 
+/**
+ * True while the kept balance is shown and the connection of `run` has not
+ * reported `synced`. The SDK answers an `ensureSynced` read also after a sync
+ * that failed, with the balance it kept; while this is true such an answer is
+ * not a synced one. The SDK syncs again by itself about once a minute.
+ *
+ * @param run - Run number that owns the connection.
+ * @returns Whether a balance read of this run must not count as synced.
+ */
+function awaitsSync(run: number): boolean {
+  return syncedRun !== run && useWalletStore.getState().keptBalanceSats !== null;
+}
+
 /** `localStorage` key of the {@link KeptWallet} record. */
 const KEPT_WALLET_KEY = '21gifts.wallet-kept';
 
@@ -395,6 +408,13 @@ const KNOWN_PAYMENTS_LIMIT = 100;
  * first list was read: payment events before it are not announced.
  */
 let knownPaymentIds: Set<string> | null = null;
+
+/**
+ * Creation time (epoch ms) of the oldest payment in a known list that was cut
+ * at {@link KNOWN_PAYMENTS_LIMIT}, else 0. A payment not newer than it existed
+ * before and only did not fit in the list, so it is not announced as new.
+ */
+let knownSinceMs = 0;
 
 /** Listeners told about each newly received payment. */
 const incomingListeners = new Set<(payment: WalletPayment) => void>();
@@ -677,7 +697,8 @@ async function dropConnection(): Promise<void> {
  * @param run - Run number captured by the caller.
  * @param conn - Connection to query.
  * @param options - Set `ensureSynced` for the first read after connecting.
- * @returns Resolves after `setReady` or when the run or read is stale.
+ * @returns Resolves after `setReady`, when the run or read is stale, or without
+ *   a write while the kept balance still {@link awaitsSync | awaits its sync}.
  */
 async function readBalance(
   run: number,
@@ -691,6 +712,9 @@ async function readBalance(
       options?.ensureSynced === true ? conn.getInfo({ ensureSynced: true }) : conn.getInfo(),
     );
     if (run !== runCounter || read !== balanceReadCounter) {
+      return;
+    }
+    if (awaitsSync(run)) {
       return;
     }
     writtenReadCounter = read;
@@ -850,6 +874,7 @@ async function rememberKnownPayments(
 ): Promise<void> {
   let listed: WalletPayment[] = [];
   let read = false;
+  let sinceMs = 0;
   // Every payment the list holds existed by the time its read started.
   const readStartedAtMs = Date.now();
   try {
@@ -857,6 +882,9 @@ async function rememberKnownPayments(
     listed = payments.filter(
       (payment) => payment.direction === 'received' && payment.status === 'completed',
     );
+    if (payments.length >= KNOWN_PAYMENTS_LIMIT) {
+      sinceMs = Math.min(...payments.map((payment) => payment.timestamp));
+    }
     read = true;
   } catch {
     // None known; see above.
@@ -866,6 +894,7 @@ async function rememberKnownPayments(
   }
   const known = new Set(listed.map((payment) => payment.id));
   knownPaymentIds = known;
+  knownSinceMs = sinceMs;
   const held = heldPayments;
   heldPayments = [];
   // No event reports a payment that completed while no connection was open: a till waiting for it
@@ -891,7 +920,7 @@ async function rememberKnownPayments(
  * (a newer read makes this one stale, and only the newest writes) tells every
  * {@link onIncomingPayment} listener, so a listener that shows the balance
  * never shows the one from before the payment. Those listeners are not told
- * when the connection ended meanwhile (sign-out, or a failed read that drops
+ * about a payment older than a full list of known payments, or when the connection ended meanwhile (sign-out, or a failed read that drops
  * it); the {@link onPaymentReceived} listeners were told before the read.
  *
  * @param known - The known payment ids of the current connection.
@@ -913,7 +942,7 @@ async function announcePayment(
   while (readsInFlight.size > 0) {
     await Promise.allSettled(readsInFlight);
   }
-  if (knownPaymentIds !== known) {
+  if (knownPaymentIds !== known || payment.timestamp <= knownSinceMs) {
     return;
   }
   for (const listener of incomingListeners) {
@@ -1081,6 +1110,8 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
   });
   const attempt = (async (): Promise<void> => {
     let stage: WalletOpenStage = 'connect';
+    // Unset until the first read answered. A read that did not count as synced leaves it to `synced`.
+    let rememberKnown: (() => void) | null = null;
     try {
       const next = await traceWallet('wallet.connect', () =>
         sdk.connect(mnemonic, apiKey, appHost()),
@@ -1099,6 +1130,10 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
       await next.addEventListener((event) => {
         if (run === runCounter && connection === next) {
           onWalletEvent(event, mnemonic);
+          if (event.type === 'synced') {
+            rememberKnown?.();
+            rememberKnown = null;
+          }
         }
       });
       if (run !== runCounter) {
@@ -1106,7 +1141,11 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
       }
       stage = 'first_sync';
       await traceWallet('wallet.sync.first', () => readBalance(run, next, { ensureSynced: true }));
-      void rememberKnownPayments(run, next, mnemonic);
+      if (awaitsSync(run)) {
+        rememberKnown = () => void rememberKnownPayments(run, next, mnemonic);
+      } else {
+        void rememberKnownPayments(run, next, mnemonic);
+      }
     } catch (error) {
       if (run === runCounter) {
         reportWalletOpenFailure('error', stage, startedAt, errorCause(error));
@@ -1141,7 +1180,8 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
  * synchronized refresh unchanged. Once connected, a wallet that finished a
  * sync in this browser before shows its kept balance at once
  * (`keptBalanceSats`, still `connecting`); the deadline then does not end the
- * open, and the synchronized read replaces the kept balance or fails. A failed download is a failed open like any
+ * open. Only a read after a `synced` event replaces the kept balance; a read
+ * that rejects ends the open. A failed download is a failed open like any
  * other; the next attempt downloads again in the same page. No-ops when either
  * input is missing. Never rejects; failures end in the store.
  *
@@ -1283,7 +1323,11 @@ function settledIdentity(): Promise<string | null> {
     let limit: ReturnType<typeof setTimeout> | undefined;
     const settle = (state: ReturnType<typeof useWalletStore.getState>): boolean => {
       if (state.status === 'connecting') {
-        if (state.keptBalanceSats !== null) {
+        if (state.keptBalanceSats === null) {
+          // Not shown yet, or a newer open replaced the one that showed it: that open has its deadline.
+          clearTimeout(limit);
+          limit = undefined;
+        } else {
           limit ??= setTimeout(() => {
             unsubscribe();
             resolve(null);
@@ -1321,7 +1365,8 @@ export async function ensureWalletConnected(
 ): Promise<string> {
   const status = useWalletStore.getState().status;
   if (status !== 'ready' && status !== 'connecting') {
-    await connectWallet(loadSdk);
+    // Not awaited: with the kept balance shown it returns only at its deadline, and the wait below ends sooner.
+    void connectWallet(loadSdk);
   }
   const identity = await settledIdentity();
   if (identity === null || connection === null) {
@@ -1796,7 +1841,8 @@ function payRoute(
  * That read also updates the store while it is the latest read; when a newer
  * read already wrote the store, the check uses that newer balance, so the
  * check matches the balance shown. While a newer read is still pending, the
- * check uses this read. The returned `send` pays it once and then refreshes
+ * check uses this read. While the kept balance is shown and that sync failed,
+ * the payment is refused (`failed`). The returned `send` pays it once and then refreshes
  * the balance while its connection is still the current one. For a
  * base-chain address the balance must cover the amount and the lowest fee,
  * and `send` takes a speed: it refuses a speed the balance does not cover
@@ -1890,6 +1936,10 @@ export async function payFromWallet(request: WalletPayRequest): Promise<WalletPa
     const info = await trackRead(conn.getInfo({ ensureSynced: true }));
     if (connection !== conn) {
       return { kind: 'failed', failure: failureOf('prepare', 'disconnected', feeSats) };
+    }
+    if (awaitsSync(runCounter)) {
+      // The sync behind this answer failed: nothing is decided on the kept balance.
+      return { kind: 'failed', failure: failureOf('prepare', 'balance_read', feeSats) };
     }
     let balanceSats = info.balanceSats;
     if (read === balanceReadCounter) {
