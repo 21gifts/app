@@ -324,6 +324,32 @@ test('a change must renew exactly the runs it touches, after its last change', (
   assert.match(ignored.text, /1 ignored[^]*- a: red at .*, until/);
 });
 
+test('a removed test file touches the run it belonged to', (t) => {
+  const { commit, git, runs: check } = repository(t);
+  const [a, b] = runs.runs;
+  git('rm', '-q', 'e2e/a.spec.ts');
+  commit({
+    'scripts/heavy-runs/runs.json': JSON.stringify({ ...runs, runs: [{ ...a, files: [] }, b] }),
+  });
+  assert.equal(check('--base', 'develop', '--due').text, 'a');
+  commit({ 'docs/test-results.csv': list(`a,${ago(1000)},9.0,1,pass,`, `b,${NEVER},`) });
+  assert.equal(check('--base', 'develop').code, 0);
+});
+
+test('a time copied from the base is no result of the change', (t) => {
+  const { commit, git, times: check } = repository(t);
+  const rows = (ms) => ({
+    'docs/response-times.csv': `${times.HEADER}\n/404,1.0,${agoMs(9 * HOUR)},\nGET /a,1.0,${agoMs(ms)},\n/b,0,0,\n`,
+  });
+  git('checkout', '-q', 'develop');
+  commit(rows(2000));
+  git('checkout', '-q', 'feature');
+  commit({ ...rows(2000), 'src/lib/a.ts': functionOf('a', 'x + 1') });
+  assert.equal(check('--base', 'develop', '--due').text, 'GET /a');
+  commit(rows(1000));
+  assert.equal(check('--base', 'develop').code, 0);
+});
+
 test('what a merge brings from the base is no change and no result of the branch', (t) => {
   const { commit, git, runs: check } = repository(t);
   commit({ 'src/lib/a.ts': functionOf('a', 'x + 1') });
@@ -355,16 +381,20 @@ test('a release finds the runs due that ran before a shared file changed', (t) =
   });
   commit(rows(9 * HOUR, 9 * HOUR), ago(8 * HOUR));
   assert.equal(check().code, 0);
-  // Neither a file of a topic nor a check is shared.
+  // Neither a file of a topic nor a test nor a check is shared.
   commit(
-    { 'src/lib/a.ts': functionOf('a', 'x + 1'), 'scripts/heavy-runs/check.mjs': '//' },
+    {
+      'src/lib/a.ts': functionOf('a', 'x + 1'),
+      'e2e/x.spec.ts': specOf(2, 2),
+      'scripts/heavy-runs/check.mjs': '//',
+    },
     ago(7 * HOUR),
   );
   assert.equal(check().code, 0);
-  // The commit that enters a row may hold the change itself.
+  // Also in the commit that enters a row: the change may be newer than the run.
   commit({ ...rows(7 * HOUR, 9 * HOUR), 'src/lib/shared.ts': '//' }, ago(6 * HOUR));
-  assert.match(check().text, /^1 of 2 [^]*- b: ran before src\/lib\/shared\.ts changed \(/);
-  commit(rows(7 * HOUR, 5 * HOUR), ago(4 * HOUR));
+  assert.match(check().text, /^2 of 2 [^]*- a: ran before src\/lib\/shared\.ts changed \(/);
+  commit(rows(5 * HOUR, 5 * HOUR), ago(4 * HOUR));
   assert.equal(check().code, 0);
 
   // What a merge brings counts from the merge.

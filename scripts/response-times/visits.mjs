@@ -114,9 +114,9 @@ const PAGES = {
   '/fonds/[username]': { path: '/fonds/tondo-fond' },
   '/grants/applications': MODERATOR,
   '/grants/applications/[accountId]': APPLICATION,
-  '/grants/payments/amounts': { role: 'initiator' },
-  '/grants/payments/comment': { role: 'initiator' },
-  '/grants/payments/moderators': { role: 'initiator' },
+  '/grants/payments/amounts': { role: 'initiator', shows: 'Everyone in the grant program' },
+  '/grants/payments/comment': { role: 'initiator', shows: 'Not set' },
+  '/grants/payments/moderators': { role: 'initiator', shows: 'No moderators' },
   '/login': GUEST,
   '/members/[accountId]/verify': {
     ...MODERATOR,

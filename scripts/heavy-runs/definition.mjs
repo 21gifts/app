@@ -28,7 +28,7 @@ import ts from 'typescript';
 import { endpointFiles, exportedFunctions, screenFiles } from '../check-handbook.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const DEFINITION = 'scripts/heavy-runs/runs.json';
+export const DEFINITION = 'scripts/heavy-runs/runs.json';
 
 /**
  * @param {string} [root]
