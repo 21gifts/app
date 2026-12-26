@@ -13,7 +13,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './definition.mjs';
 
-const LEFT_OUT = ['node_modules', '.next', '.git', 'coverage', 'playwright-report', 'test-results'];
+/** What was made here, and the local settings, which would get into the build. */
+const LEFT_OUT = [
+  ...['node_modules', '.next', '.git', 'coverage', 'playwright-report', 'test-results'],
+  ...['.env', '.env.local', '.env.production', '.env.production.local'],
+];
 
 /**
  * Runs a command and gives its exit code and, when quiet, what it printed.
@@ -50,11 +54,15 @@ function imageOf(root) {
 /**
  * Makes the container. `remove` is to be called in any case, also after a
  * failure; `exec` runs a command in the checkout of the container.
- * @param {{ log: (line: string) => void, stop?: AbortSignal }} options
+ * @param {{ log: (line: string) => void, stop?: AbortSignal, env?: Record<string, string> }} options
+ *   `env` replaces values of e2e/app-env.json.
  */
-export function createContainer({ log, stop }) {
+export function createContainer({ log, stop, env: own = {} }) {
   const name = `heavy-run-${crypto.randomBytes(4).toString('hex')}`;
-  const env = JSON.parse(fs.readFileSync(path.join(ROOT, 'e2e/app-env.json'), 'utf8'));
+  const env = {
+    ...JSON.parse(fs.readFileSync(path.join(ROOT, 'e2e/app-env.json'), 'utf8')),
+    ...own,
+  };
   const exec = (command, { variables = {}, isQuiet } = {}) =>
     runCommand(
       [
@@ -69,6 +77,7 @@ export function createContainer({ log, stop }) {
     if (code !== 0) throw new Error(`${command.join(' ')} failed:\n${output.slice(-4000)}`);
   };
   return {
+    env,
     exec,
     async build() {
       log('building the app in a container of its own');
@@ -86,8 +95,8 @@ export function createContainer({ log, stop }) {
       await must(['npm', 'run', 'build'], env);
       await docker(['network', 'disconnect', 'bridge', name], { stop });
     },
-    /** Copies a folder of the checkout in the container out of it. */
-    copyOut: (from, to) => runCommand(['docker', 'cp', `${name}:/work/${from}`, to], {}),
+    /** Copies the content of a folder of the checkout in the container out of it. */
+    copyOut: (from, to) => runCommand(['docker', 'cp', `${name}:/work/${from}/.`, to], {}),
     remove: () => runCommand(['docker', 'rm', '-f', '-v', name], { isQuiet: true }),
   };
 }

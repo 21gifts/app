@@ -75,6 +75,8 @@ export default defineConfig({
     extraHTTPHeaders: { 'Accept-Language': 'en' },
     // Visual goldens must not depend on the host zone now that formatForumTime is local.
     timezoneId: 'UTC',
+    // The baselines are of linux/amd64. Emulated on an arm64 machine, Chromium starts only so.
+    launchOptions: { args: ['--no-zygote'] },
   },
   projects: [
     {

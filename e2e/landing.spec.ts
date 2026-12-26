@@ -1,5 +1,8 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { getCatalog } from '../src/lib/messages';
+import { MAP_LIBRARY, fulfillMapLibrary } from './map-library';
+
+test.beforeEach(({ page }) => page.route(MAP_LIBRARY, fulfillMapLibrary));
 
 /**
  * Marks this document so a document load can be detected.

@@ -5,8 +5,8 @@
  *
  * Both sides are compared as code, so a comment, the layout or a moved function
  * touches nothing. A `central` file of scripts/heavy-runs/runs.json and a
- * component more than MAX_PAGES pages render are the frame of the app and touch
- * nothing; the report names a changed central file. The functions of PROXIES
+ * component or function more than MAX_PAGES pages use are the frame of the app
+ * and touch nothing; the report names a changed central file. The functions of PROXIES
  * are the handlers themselves, so they count.
  */
 import { execFileSync } from 'node:child_process';

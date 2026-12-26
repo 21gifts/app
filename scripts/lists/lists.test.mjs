@@ -15,8 +15,10 @@ import { enter, ignore, reportsOf, sync } from '../heavy-runs/enter.mjs';
 import { HEADER, NEVER, parseList } from '../heavy-runs/list.mjs';
 import { commandOf } from '../heavy-runs/run.mjs';
 import * as timeCheck from '../response-times/check.mjs';
+import { askedOf, resultOf } from '../response-times/measure.mjs';
 import { codeByEndpoint } from '../response-times/touched.mjs';
 import * as times from '../response-times/update.mjs';
+import { requestOf, unknownOf, visitOf } from '../response-times/visits.mjs';
 import { ignoreOf, ignoresOf } from './ignored-until.mjs';
 
 const NOW = Date.parse('2027-01-31T12:00:00Z');
@@ -137,6 +139,40 @@ test('only an answered request of an endpoint renews its row', () => {
   assert.equal(green.rows.get('GET /a').until, '');
   assert.deepEqual(times.parseCsv(times.formatCsv(rows)), rows);
   assert.throws(() => times.parseCsv(`${times.HEADER}\nGET /a,1,0,\n`), /not a row/);
+});
+
+test('a measurement enters the asked endpoints and names each one without a value', () => {
+  const all = ['GET /a', 'GET /b', 'GET /c'];
+  const touched = (base) => (base === 'develop' ? ['GET /b'] : []);
+  assert.deepEqual(askedOf([], all, touched), all);
+  assert.deepEqual(askedOf(['--base', 'develop'], all, touched), ['GET /b']);
+  assert.deepEqual(askedOf(['GET /a'], all, touched), ['GET /a']);
+  assert.throws(() => askedOf(['GET /d'], all, touched), /no endpoint: GET \/d/);
+  assert.throws(() => askedOf(['--base'], all, touched), /usage/);
+
+  const good = `response-time ${agoMs(1)} 3.000ms 200 GET /a`;
+  const other = `response-time ${agoMs(1)} 3.000ms 200 GET /other`;
+  const refused = `response-time ${agoMs(1)} 3.000ms 403 GET /b`;
+  const output = ['api listening', good, other, refused, 'refused GET /b: {"error":"no"}'];
+  const { records, missing } = resultOf(output.join('\n'), all);
+  assert.deepEqual(records, [good, refused]);
+  assert.equal(missing[0], 'refused GET /b: {"error":"no"}');
+  assert.match(missing[1], /^not asked GET \/c/);
+  assert.equal(missing.length, 2);
+});
+
+test('every page has a visit and every handler a request without an open segment', () => {
+  const endpoints = times.endpointsOf(ROOT);
+  assert.deepEqual(unknownOf(endpoints), []);
+  for (const name of endpoints) {
+    const { path: opened } = name.startsWith('/') ? visitOf(name) : requestOf(name);
+    assert.match(opened, /^\/[^[\]]*$/, name);
+    assert.doesNotMatch(opened, /undefined/, name);
+  }
+  assert.equal(requestOf('GET /healthz').body, undefined);
+  assert.equal(requestOf('DELETE /me/held-shares/[id]').body, '{}');
+  assert.equal(times.isAnswer({ status: 404, endpoint: '/404' }), true);
+  assert.equal(times.isAnswer({ status: 404, endpoint: '/shops' }), false);
 });
 
 test('a run starts exactly its tests', () => {

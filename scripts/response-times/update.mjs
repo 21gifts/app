@@ -16,8 +16,8 @@
  *   response-time 2027-01-31T08:58:08.537Z 18.042ms 200 GET /verify/[paymentHash]
  *
  * A newer record replaces the row. Not taken, but counted in the output: a
- * refused or failed request (a status below 200 or from 400), which did not do
- * the work of its endpoint, a name without a row, and a time that does not
+ * refused or failed request (a status below 200 or from 400, but the 404 of the
+ * page `/404`), which did not do the work of its endpoint, a name without a row, and a time that does not
  * exist or is still to come. A value within the bound of 100 ms ends the
  * ignoring of its row; one over it is entered as it is.
  */
@@ -51,6 +51,10 @@ export const endpointsOf = (root) => [...screenFiles(root).keys(), ...endpointFi
 
 /** Sorts endpoints by path, then by method. */
 export const byPath = (one, other) => compare(pathOf(one), pathOf(other)) || compare(one, other);
+
+/** Whether the endpoint did its work; the page for an unknown path answers 404. */
+export const isAnswer = ({ status, endpoint }) =>
+  endpoint === '/404' ? status === 404 : status >= 200 && status < 400;
 
 const isPastTime = (time, now) => isTime(time) && Date.parse(time) <= now;
 
@@ -126,7 +130,7 @@ export function renew(rows, endpoints, records, now) {
   for (const { measuredAt, ms, status, endpoint } of records) {
     const row = next.get(endpoint);
     if (!isPastTime(measuredAt, now)) skipped.time += 1;
-    else if (status < 200 || status >= 400) skipped.refused += 1;
+    else if (!isAnswer({ status, endpoint })) skipped.refused += 1;
     else if (!row) skipped.unknown += 1;
     else if (measuredAt > row.measuredAt) {
       const until = ms <= BOUND_MS ? '' : row.until;
