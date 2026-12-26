@@ -36,10 +36,12 @@ function wallet(
   status: UseWalletResult['status'],
   balanceSats: number | null,
   retrying = false,
+  keptBalanceSats: number | null = null,
 ): void {
   vi.mocked(useWallet).mockReturnValue({
     status,
     balanceSats,
+    keptBalanceSats,
     retry: vi.fn(),
     downloading: false,
     setupFailed: false,
@@ -123,6 +125,23 @@ describe('HeaderBalance', () => {
     expect(screen.getByText('$21.00').className).toContain('text-[10px]');
     expect(useSpotRate).toHaveBeenCalledWith(true);
     expect(useIncomingPayment).toHaveBeenCalledWith(2400);
+  });
+
+  it('shows the kept balance with a spinner and says it is updating while the wallet syncs', () => {
+    wallet('connecting', null, false, 21_000);
+    const { container } = renderWithLocale(<HeaderBalance />);
+    const link = screen.getByRole('link', { name: "Balance ₿21'000 $21.00 Updating…" });
+    expect(link.getAttribute('href')).toBe('/wallet');
+    const spinner = link.querySelector('svg');
+    expect(spinner?.className.baseVal).toContain('animate-spin');
+    expect(spinner?.getAttribute('aria-hidden')).toBe('true');
+    expect(container.querySelector('[data-balance-skeleton]')).toBeNull();
+    expect(useSpotRate).toHaveBeenCalledWith(true);
+    cleanup();
+    wallet('ready', 21_000);
+    renderWithLocale(<HeaderBalance />);
+    expect(screen.getByRole('link').querySelector('svg')).toBeNull();
+    expect(screen.queryByText('Updating…')).toBeNull();
   });
 
   it('leaves out the fiat line only without a rate', () => {
