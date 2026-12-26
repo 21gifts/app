@@ -11,7 +11,8 @@
  *
  * A change touches a run when it changes one of its tests, with the helpers of
  * the test file it uses and the baselines it compares, or the code of its topic
- * (runs.json). A changed shared file touches no run; the report names it.
+ * (runs.json). A changed shared file touches no run; the report names it. For a
+ * release every run is due that ran before the last change of a shared file.
  * An ignored row is never due, but the report always names it.
  */
 import { execFileSync } from 'node:child_process';
@@ -34,6 +35,8 @@ const SHARED =
 
 const isNote = (file) =>
   SHARED.test(file) && !/(^|\/)__tests__\/|-snapshots\/|\.test\.mjs$/.test(file);
+/** The checks and their lists change no result of a run. */
+const isShared = (file) => isNote(file) && !file.startsWith('scripts/');
 const timeOf = (row) => Date.parse(row?.split(',')[1] ?? '') || 0;
 const rowsOf = (text) =>
   new Map(
@@ -51,7 +54,7 @@ function redOf(row) {
 }
 
 /**
- * What a release finds due.
+ * What a release finds due by the rows alone.
  * @param {Array<{ name: string, row: string }>} rows
  * @param {number} now
  * @returns {Array<{ name: string, reason: string }>}
@@ -63,6 +66,54 @@ export function judgeAge(rows, now) {
     const reason = redOf(row) ?? (age < 0 ? 'in the future' : old);
     return reason ? [{ name, reason }] : [];
   });
+}
+
+/**
+ * The green rows whose run is older than the last change of a shared file. A
+ * change counts from the time its commit reached the branch (first parent). The
+ * commit that entered the row may hold the change itself: its pull request ran
+ * the run on its finished state.
+ */
+function judgeShared(runs, rows, root) {
+  const git = (...args) =>
+    execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 }).trim();
+  if (git('rev-parse', '--is-shallow-repository') === 'true')
+    throw new Error('the history is not complete: git fetch --unshallow');
+  const green = rows.filter(({ row }) => !redOf(row));
+  if (!green.length) return [];
+  const first = Math.min(...green.map(({ row }) => timeOf(row)));
+  const log = git(
+    ...['log', '--first-parent', '--diff-merges=first-parent', '--no-renames', '--name-only'],
+    ...['--format=/%H %ct', `--since=${new Date(first).toISOString()}`],
+  );
+  const commits = [];
+  for (const line of log.split('\n').filter(Boolean)) {
+    const [, hash, time] = /^\/([0-9a-f]{40,64}) (\d+)$/.exec(line) ?? [];
+    if (hash) commits.push({ hash, time: Number(time) * 1000, files: [] });
+    else commits.at(-1).files.push(line);
+  }
+  const lists = commits
+    .filter(({ files }) => files.includes(FILE))
+    .map(({ hash }) => ({ hash, rows: rowsOf(git('show', `${hash}:${FILE}`)) }));
+  const changes = commits.flatMap(({ hash, time, files }) => {
+    const file = files.find((name) => isShared(name) && !touchedByFile(runs, name, '', []).length);
+    return file ? [{ hash, time, file }] : [];
+  });
+  return green.flatMap(({ name, row }) => {
+    // The oldest commit with this row entered it.
+    const entered = lists.findLast((list) => list.rows.get(name) === row)?.hash;
+    const change = changes.find(({ hash, time }) => time > timeOf(row) && hash !== entered);
+    return change
+      ? [{ name, reason: `ran before ${change.file} changed (${change.hash.slice(0, 8)})` }]
+      : [];
+  });
+}
+
+/** What a release finds due, each run with one reason. */
+function judgeRelease(runs, rows, root, now) {
+  const due = judgeAge(rows, now);
+  const named = new Set(due.map(({ name }) => name));
+  return [...due, ...judgeShared(runs, rows, root).filter(({ name }) => !named.has(name))];
 }
 
 /**
@@ -253,7 +304,7 @@ export function main(args, { log = console.log, now = Date.now() } = {}) {
     const ignores = ignoresOf(rows, now);
     const judged = base
       ? judgeTouched(runs, rows, base, root, now)
-      : { due: judgeAge(rows, now), touched: undefined, shared: [] };
+      : { due: judgeRelease(runs, rows, root, now), touched: undefined, shared: [] };
     const due = judged.due.filter(({ name }) => !ignores.ignored.has(name));
     if (isDue) {
       for (const { name } of due) log(name);
