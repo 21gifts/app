@@ -60,6 +60,13 @@ let writtenReadCounter = 0;
  */
 export const WALLET_RESYNC_WAIT_MS = 90_000;
 
+/**
+ * How long a connection may show the kept balance while its first synchronized
+ * read has not answered. Far longer than claiming many pending transfers takes,
+ * so it ends only a sync that hangs; transfers claimed until then stay claimed.
+ */
+export const WALLET_SYNC_STALL_MS = 300_000;
+
 /** Nominal pause before the first automatic retry after a failed open. */
 export const WALLET_RETRY_BASE_MS = 2_000;
 
@@ -1121,6 +1128,15 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
     let stage: WalletOpenStage = 'connect';
     // Unset until the first read answered. A read that did not count as synced leaves it to `synced`.
     let rememberKnown: (() => void) | null = null;
+    // Ends the open after `ms` when the kept balance still waits for its sync then.
+    const failUnsynced = (ms: number): ReturnType<typeof setTimeout> =>
+      setTimeout(() => {
+        if (run === runCounter && awaitsSync(run)) {
+          reportWalletOpenFailure('timeout', 'first_sync', startedAt, null);
+          void failRun(run);
+        }
+      }, ms);
+    let stalled: ReturnType<typeof setTimeout> | undefined;
     try {
       const next = await traceWallet('wallet.connect', () =>
         sdk.connect(mnemonic, apiKey, appHost()),
@@ -1135,6 +1151,7 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
       }
       connection = next;
       void showKeptBalance(run, next);
+      stalled = failUnsynced(WALLET_SYNC_STALL_MS);
       configureWalletSettingsOnce(next, true);
       await next.addEventListener((event) => {
         if (run === runCounter && connection === next) {
@@ -1151,12 +1168,7 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
       stage = 'first_sync';
       await traceWallet('wallet.sync.first', () => readBalance(run, next, { ensureSynced: true }));
       if (awaitsSync(run)) {
-        const limit = setTimeout(() => {
-          if (run === runCounter && awaitsSync(run)) {
-            reportWalletOpenFailure('timeout', 'first_sync', startedAt, null);
-            void failRun(run);
-          }
-        }, WALLET_RESYNC_WAIT_MS);
+        const limit = failUnsynced(WALLET_RESYNC_WAIT_MS);
         rememberKnown = () => {
           clearTimeout(limit);
           void rememberKnownPayments(run, next, mnemonic);
@@ -1169,6 +1181,8 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
         reportWalletOpenFailure('error', stage, startedAt, errorCause(error));
       }
       await failRun(run);
+    } finally {
+      clearTimeout(stalled);
     }
   })();
   const result: void | typeof timeoutSentinel = await Promise.race([attempt, deadline]);
@@ -1200,7 +1214,8 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
  * (`keptBalanceSats`, still `connecting`); the deadline then does not end the
  * open. Only a read after a `synced` event replaces the kept balance. A read
  * that rejects ends the open, and so does {@link WALLET_RESYNC_WAIT_MS} without
- * that event after the synchronized read answered. A failed download is a failed open like any
+ * that event after the synchronized read answered, or
+ * {@link WALLET_SYNC_STALL_MS} without an answer. A failed download is a failed open like any
  * other; the next attempt downloads again in the same page. No-ops when either
  * input is missing. Never rejects; failures end in the store.
  *
@@ -1220,7 +1235,7 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
  * a ready wallet end them.
  *
  * The first failure is reported as `wallet_open_failed` (`error`, or
- * `timeout` at the deadline) and `Wallet did not open`, with the stage it
+ * `timeout` at the deadline or at one of the two limits above) and `Wallet did not open`, with the stage it
  * stopped at (`sdk_load`, `connect`, `first_sync`, or `deadline`), the
  * error's name and code, its cause kind (never its message), the time since the attempt
  * started, and whether the browser was online and the page visible; later

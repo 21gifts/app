@@ -32,6 +32,7 @@ import {
   WALLET_QUOTE_MARGIN_MS,
   WALLET_CONNECT_TIMEOUT_MS,
   WALLET_RESYNC_WAIT_MS,
+  WALLET_SYNC_STALL_MS,
 } from '@/lib/wallet/wallet-service';
 import {
   type WalletConnection,
@@ -2159,6 +2160,30 @@ describe('kept balance while the wallet still syncs', () => {
     expectWalletOpenReport('timeout', { stage: 'first_sync' });
     await vi.advanceTimersByTimeAsync(WALLET_RETRY_BASE_MS);
     expect(connect).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails and reconnects when the first sync never answers, also in an automatic retry', async () => {
+    keep(IDENTITY);
+    const { loadSdk, connect } = syncingSdk(21_000);
+    void connectWallet(loadSdk);
+    await vi.advanceTimersByTimeAsync(WALLET_SYNC_STALL_MS - 1);
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'connecting',
+      keptBalanceSats: 21_000,
+    });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'error',
+      keptBalanceSats: null,
+      retrying: true,
+    });
+    expectWalletOpenReport('timeout', { stage: 'first_sync' });
+    await vi.advanceTimersByTimeAsync(WALLET_RETRY_BASE_MS);
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(useWalletStore.getState().keptBalanceSats).toBe(21_000);
+    await vi.advanceTimersByTimeAsync(WALLET_SYNC_STALL_MS);
+    expect(useWalletStore.getState()).toMatchObject({ status: 'error', retrying: true });
+    expect(captureMessage).toHaveBeenCalledTimes(1);
   });
 
   it('does nothing at that limit once the member signed out', async () => {
