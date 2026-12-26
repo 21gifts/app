@@ -621,6 +621,12 @@ Pinned fixture (`?visual=balance-downloading`, Playwright builds only), not a li
 
 ![21.gifts wallet balance downloading](images/wallet-balance-downloading.png)
 
+### Variant: balance-refreshing
+
+Pinned fixture (`?visual=balance-refreshing`, Playwright builds only), not a live wallet. Region **Balance** shows the balance of the last sync in this browser, `₿21'000` with the default fiat (`$21.00`) under it, and below a small spinner with **Updating…**: the wallet is connected and still syncs. The header shows the same figure with a small spinner. **Payments** and the loans appear once the synced balance has replaced it. Without a kept balance (first open in this browser, another wallet, cleared storage) the region shows **Opening your wallet…** instead.
+
+![21.gifts wallet balance refreshing](images/wallet-balance-refreshing.png)
+
 ### Variant: balance-ready
 
 Pinned fixture (`?visual=balance-ready`, Playwright builds only), not a live wallet. The home view: region **Balance** shows the ready fixture `₿21'000` as the large figure with the default fiat (`$21.00`) in small type under it; **Send** and **Receive** are both enabled at the bottom.
@@ -5101,6 +5107,12 @@ The open Menu with the wallet open (pin `?visual=balance-ready`) while the spot 
 The open Menu while the wallet opens (pin `?visual=balance-connecting`): two skeleton bars hold the balance corner (`role="status"`, **Opening your wallet…**).
 
 ![21.gifts welcome menu header connecting](images/welcome-menu-header-connecting.png)
+
+### Variant: menu-header-refreshing
+
+The open Menu while the wallet still syncs and this browser kept its last balance (pin `?visual=balance-refreshing`): the corner shows **₿21'000** with its fiat and a small spinner left of it.
+
+![21.gifts welcome menu header refreshing](images/welcome-menu-header-refreshing.png)
 
 ### Variant: menu-header-photo
 

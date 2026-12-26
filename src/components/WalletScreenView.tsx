@@ -190,6 +190,7 @@ export function WalletScreenView({
             <WalletBalance
               status={wallet.status}
               balanceSats={wallet.balanceSats}
+              keptBalanceSats={wallet.keptBalanceSats}
               onRetry={wallet.retry}
               setupFailed={wallet.setupFailed}
               downloading={wallet.downloading}

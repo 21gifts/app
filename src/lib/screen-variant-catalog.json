@@ -498,6 +498,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/wallet:balance-refreshing",
+    "label": "/wallet balance-refreshing",
+    "visual": "state-wallet-balance-refreshing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/wallet:balance-ready",
     "label": "/wallet balance-ready",
     "visual": "state-wallet-balance-ready",
@@ -4503,6 +4509,12 @@
     "id": "/welcome:menu-header-connecting",
     "label": "/welcome menu-header-connecting",
     "visual": "state-welcome-menu-header-connecting",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:menu-header-refreshing",
+    "label": "/welcome menu-header-refreshing",
+    "visual": "state-welcome-menu-header-refreshing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {

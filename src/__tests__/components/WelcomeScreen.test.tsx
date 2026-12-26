@@ -161,6 +161,7 @@ function walletWith(status: UseWalletResult['status']): UseWalletResult {
     downloading: false,
     setupFailed: false,
     retrying: false,
+    keptBalanceSats: null,
   };
 }
 
