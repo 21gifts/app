@@ -1,7 +1,7 @@
 // A run of the shared specs against a running system (CONTRIBUTING.md, Live check): the specs `test-environments.json`
 // switches on for the environment named in E2E_RUN_ENVIRONMENT (dev, stg or prd; there is no default):
 //
-//   E2E_RUN_ENVIRONMENT=dev npx playwright test -c playwright.environments.config.ts
+//   E2E_RUN_ENVIRONMENT=prd npx playwright test -c playwright.environments.config.ts
 //
 // No server, no stand-in and no credential; the request guard (`e2e/fixtures/environment-guard.ts`) sends the
 // reads of `allowed-requests.json` only. stdout holds the log as JSON lines. Exit code 3: nothing is switched on.
@@ -54,6 +54,8 @@ export default defineConfig({
   retries: 0,
   forbidOnly: true,
   timeout: 60_000,
+  // the machine of the live check stops a run after 200 s: a slow system must not cost the `run` line, which comes last
+  globalTimeout: 180_000,
   expect: { timeout: 15_000 },
   reporter: [['./e2e/fixtures/environment-reporter.ts']],
   // text only, and no trace: it would keep every address, header and page unredacted on the machine

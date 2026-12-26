@@ -8,8 +8,8 @@
  * It needs Docker and builds the app once per start (prepare.mjs). Every run
  * starts the mock api and the app anew, runs its tests and prints its report as
  * one line; enter.mjs takes the row of docs/test-results.csv only from there.
- * The duration is that of the tests alone. The output of a red run is copied
- * into test-results/. Exit 0: every run was green, 1: one was red, 70: one could
+ * The duration is that of the tests with the start of both servers, without the
+ * build. The output of a red run is copied into test-results/. Exit 0: every run was green, 1: one was red, 70: one could
  * not run and has no result.
  */
 import fs from 'node:fs';

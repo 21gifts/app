@@ -13,6 +13,7 @@ import {
 } from './no-prf';
 import { pageFrameProblems } from '../src/lib/page-frame';
 import { fulfillSpot, spotRatesFromStats, type SpotRates } from './fx-spot';
+import { MAP_LIBRARY, fulfillMapLibrary } from './map-library';
 import { motionSettled } from './motion';
 import { fulfillStablecoinUnavailable, stubPlainPayLink, stubShopPayment } from './shop-payment';
 import {
@@ -2532,7 +2533,7 @@ function isHomeMapRequest(url: URL): boolean {
   if (url.hostname.includes('openfreemap.org')) {
     return true;
   }
-  return url.pathname === '/forum/messages/shops/public';
+  return MAP_LIBRARY.test(url.href) || url.pathname === '/forum/messages/shops/public';
 }
 
 function homeShop(name: string, extra: Record<string, unknown>): Record<string, unknown> {
@@ -2609,6 +2610,10 @@ async function fulfillHomeMapKind(route: Route, kind: 'varied' | 'same-country')
   const url = new URL(route.request().url());
   if (url.hostname.includes('openfreemap.org')) {
     await route.fulfill({ status: 200, body: '' });
+    return;
+  }
+  if (MAP_LIBRARY.test(url.href)) {
+    await fulfillMapLibrary(route);
     return;
   }
   await route.fulfill({
