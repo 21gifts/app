@@ -31,6 +31,7 @@ import {
   type WalletSdkLoader,
   WALLET_QUOTE_MARGIN_MS,
   WALLET_CONNECT_TIMEOUT_MS,
+  WALLET_RESYNC_WAIT_MS,
 } from '@/lib/wallet/wallet-service';
 import {
   type WalletConnection,
@@ -2134,6 +2135,43 @@ describe('kept balance while the wallet still syncs', () => {
     expect(connection.listPayments).toHaveBeenCalledTimes(1);
     expect(heard).not.toHaveBeenCalled();
     off();
+  });
+
+  it('fails and reconnects when no sync succeeds after the read answered without one', async () => {
+    keep(IDENTITY);
+    const { loadSdk, connect, connection, endSyncUnsynced } = syncingSdk(21_000);
+    void connectWallet(loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    endSyncUnsynced();
+    await vi.advanceTimersByTimeAsync(WALLET_RESYNC_WAIT_MS - 1);
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'connecting',
+      keptBalanceSats: 21_000,
+    });
+    expect(captureMessage).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'error',
+      keptBalanceSats: null,
+      retrying: true,
+    });
+    expect(connection.disconnect).toHaveBeenCalledTimes(1);
+    expectWalletOpenReport('timeout', { stage: 'first_sync' });
+    await vi.advanceTimersByTimeAsync(WALLET_RETRY_BASE_MS);
+    expect(connect).toHaveBeenCalledTimes(2);
+  });
+
+  it('does nothing at that limit once the member signed out', async () => {
+    keep(IDENTITY);
+    const { loadSdk, endSyncUnsynced } = syncingSdk(21_000);
+    void connectWallet(loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    endSyncUnsynced();
+    await vi.advanceTimersByTimeAsync(0);
+    await disconnectWallet();
+    await vi.advanceTimersByTimeAsync(WALLET_RESYNC_WAIT_MS);
+    expect(useWalletStore.getState().status).toBe('locked');
+    expect(captureMessage).not.toHaveBeenCalled();
   });
 
   it('announces no old transfer that no longer fits in the full list of known payments', async () => {

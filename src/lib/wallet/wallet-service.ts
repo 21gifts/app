@@ -53,6 +53,13 @@ const loadedLoaders = new WeakSet<WalletSdkLoader>();
 /** Counter value of the read that last wrote the store balance. */
 let writtenReadCounter = 0;
 
+/**
+ * How long a shown kept balance waits for `synced` after the first synchronized
+ * read answered without it: long enough for the SDK's next own sync, about a
+ * minute later. Then the open fails and the automatic retries reconnect.
+ */
+export const WALLET_RESYNC_WAIT_MS = 90_000;
+
 /** Nominal pause before the first automatic retry after a failed open. */
 export const WALLET_RETRY_BASE_MS = 2_000;
 
@@ -130,7 +137,8 @@ let syncedRun: number | null = null;
  * True while the kept balance is shown and the connection of `run` has not
  * reported `synced`. The SDK answers an `ensureSynced` read also after a sync
  * that failed, with the balance it kept; while this is true such an answer is
- * not a synced one. The SDK syncs again by itself about once a minute.
+ * not a synced one. The SDK syncs again by itself about once a minute; an open
+ * that sees no `synced` for {@link WALLET_RESYNC_WAIT_MS} after such an answer fails.
  *
  * @param run - Run number that owns the connection.
  * @returns Whether a balance read of this run must not count as synced.
@@ -802,12 +810,13 @@ type WalletOpenStage = 'sdk_load' | 'connect' | 'first_sync' | 'deadline';
  * ready again or was disconnected, so the automatic retries and **Try again**
  * stay silent.
  *
- * @param reason - `timeout` after the connect deadline, `error` when loading,
+ * @param reason - `timeout` after the connect deadline, or at `first_sync` when no sync succeeded
+ *   while the kept balance showed; `error` when loading,
  *   connecting, or the first read failed.
  * @param stage - Where the open stopped.
  * @param startedAt - `Date.now()` when the attempt started.
  * @param failed - `errorCause` of what the failed step rejected with, or
- *   `null` at the deadline, where nothing was thrown.
+ *   `null` for a `timeout`, where nothing was thrown.
  */
 function reportWalletOpenFailure(
   reason: 'timeout' | 'error',
@@ -1142,7 +1151,16 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
       stage = 'first_sync';
       await traceWallet('wallet.sync.first', () => readBalance(run, next, { ensureSynced: true }));
       if (awaitsSync(run)) {
-        rememberKnown = () => void rememberKnownPayments(run, next, mnemonic);
+        const limit = setTimeout(() => {
+          if (run === runCounter && awaitsSync(run)) {
+            reportWalletOpenFailure('timeout', 'first_sync', startedAt, null);
+            void failRun(run);
+          }
+        }, WALLET_RESYNC_WAIT_MS);
+        rememberKnown = () => {
+          clearTimeout(limit);
+          void rememberKnownPayments(run, next, mnemonic);
+        };
       } else {
         void rememberKnownPayments(run, next, mnemonic);
       }
@@ -1180,8 +1198,9 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
  * synchronized refresh unchanged. Once connected, a wallet that finished a
  * sync in this browser before shows its kept balance at once
  * (`keptBalanceSats`, still `connecting`); the deadline then does not end the
- * open. Only a read after a `synced` event replaces the kept balance; a read
- * that rejects ends the open. A failed download is a failed open like any
+ * open. Only a read after a `synced` event replaces the kept balance. A read
+ * that rejects ends the open, and so does {@link WALLET_RESYNC_WAIT_MS} without
+ * that event after the synchronized read answered. A failed download is a failed open like any
  * other; the next attempt downloads again in the same page. No-ops when either
  * input is missing. Never rejects; failures end in the store.
  *
