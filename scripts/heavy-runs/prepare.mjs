@@ -13,8 +13,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './definition.mjs';
 
-/** The screenshot baselines are made on it; another one draws other pixels. */
-const PLATFORM = 'linux/amd64';
 /** What was made here, and the local settings, which would get into the build. */
 const LEFT_OUT = [
   ...['node_modules', '.next', '.git', 'coverage', 'playwright-report', 'test-results'],
@@ -85,8 +83,8 @@ export function createContainer({ log, stop, env: own = {} }) {
       log('building the app in a container of its own');
       await docker(
         [
-          ...['run', '-d', '--init', '--ipc=host', '--platform', PLATFORM, '--name', name],
-          ...['-v', `${ROOT}:/source:ro`, imageOf(ROOT), 'sleep', 'infinity'],
+          ...['run', '-d', '--init', '--ipc=host', '--name', name, '-v', `${ROOT}:/source:ro`],
+          ...[imageOf(ROOT), 'sleep', 'infinity'],
         ],
         { stop },
       );
