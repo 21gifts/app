@@ -17,6 +17,8 @@ export interface WalletBalanceProps {
   status: WalletViewStatus;
   /** Current whole-sat balance, or `null` before it is available. */
   balanceSats: number | null;
+  /** In `connecting`, the balance of the last sync, shown as being refreshed; `null` without one. */
+  keptBalanceSats?: number | null;
   /** Called by the labeled retry control. */
   onRetry: () => void;
   /** In `error`, true when the background wallet setup gave up (inline setup note). */
@@ -29,7 +31,10 @@ export interface WalletBalanceProps {
  * Wallet balance block for connecting, ready, and error states. There is no
  * locked state: a signed-in member's wallet is open in this tab. Connecting
  * reads **Downloading wallet…** while the wallet code is still being
- * downloaded, and **Opening your wallet…** after that. The ready
+ * downloaded, and **Opening your wallet…** after that. With a kept balance
+ * connecting shows that figure like the ready one, with a small spinner and
+ * **Updating…** (`role="status"`) under it; the line takes no space, so the
+ * figure stays in place when the synced balance replaces it. The ready
  * balance is a large ₿ figure; when the default fiat has a usable rate,
  * tapping it swaps which of ₿ and fiat is the large figure. An error offers
  * **Try again**; an error because the background wallet setup gave up shows
@@ -41,6 +46,7 @@ export interface WalletBalanceProps {
 export function WalletBalance({
   status,
   balanceSats,
+  keptBalanceSats = null,
   onRetry,
   setupFailed = false,
   downloading = false,
@@ -48,7 +54,9 @@ export function WalletBalance({
   const { t } = useTranslations();
   const { numberFormat } = useNumberFormat();
   const { fiat } = useFiatPreference();
-  const rateDay = useSpotRate(status === 'ready');
+  const refreshing = status === 'connecting' && keptBalanceSats !== null;
+  const shownSats = refreshing ? keptBalanceSats : balanceSats;
+  const rateDay = useSpotRate(status === 'ready' || refreshing);
   const [fiatFirst, setFiatFirst] = useState(false);
 
   if (status === 'disabled') {
@@ -56,7 +64,7 @@ export function WalletBalance({
   }
 
   let body: ReactElement | null;
-  if (status === 'connecting') {
+  if (status === 'connecting' && !refreshing) {
     body = (
       <>
         <Loader2 aria-hidden="true" className="h-8 w-8 animate-spin text-app-subtle" />
@@ -65,11 +73,11 @@ export function WalletBalance({
         </p>
       </>
     );
-  } else if (status === 'ready' && balanceSats === null) {
+  } else if (status !== 'error' && shownSats === null) {
     body = null;
-  } else if (status === 'ready' && balanceSats !== null) {
-    const fiatAmount = satsToFiatAmount(balanceSats, rateDay, fiat);
-    const bitcoinText = formatBitcoin(balanceSats, numberFormat);
+  } else if (status !== 'error' && shownSats !== null) {
+    const fiatAmount = satsToFiatAmount(shownSats, rateDay, fiat);
+    const bitcoinText = formatBitcoin(shownSats, numberFormat);
     const largeClass =
       'text-center text-5xl font-semibold tracking-tight tabular-nums lining-nums text-app-fg sm:text-6xl';
     if (fiatAmount === null) {
@@ -105,11 +113,23 @@ export function WalletBalance({
   }
 
   return (
-    <section aria-label={t('wallet.balanceHeading')} className="flex flex-col items-center gap-3">
+    <section
+      aria-label={t('wallet.balanceHeading')}
+      className="relative flex flex-col items-center gap-3"
+    >
       <p className="text-center text-xs tracking-widest text-app-subtle uppercase">
         {t('wallet.balanceHeading')}
       </p>
       {body}
+      {refreshing ? (
+        <p
+          role="status"
+          className="absolute top-full mt-1 flex items-center gap-1.5 whitespace-nowrap text-sm text-app-muted"
+        >
+          <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+          {t('wallet.refreshing')}
+        </p>
+      ) : null}
     </section>
   );
 }

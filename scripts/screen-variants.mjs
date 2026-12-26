@@ -655,6 +655,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/wallet',
+    id: 'balance-refreshing',
+    image: 'wallet-balance-refreshing.png',
+    visual: 'state-wallet-balance-refreshing',
+    needle: 'Updating…',
+  },
+  {
+    route: '/wallet',
     id: 'balance-ready',
     image: 'wallet-balance-ready.png',
     visual: 'state-wallet-balance-ready',
@@ -5331,6 +5338,13 @@ export const SCREEN_VARIANTS = [
     image: 'welcome-menu-header-connecting.png',
     visual: 'state-welcome-menu-header-connecting',
     needle: "shotScreen(page, 'state-welcome-menu-header-connecting')",
+  },
+  {
+    route: '/welcome',
+    id: 'menu-header-refreshing',
+    image: 'welcome-menu-header-refreshing.png',
+    visual: 'state-welcome-menu-header-refreshing',
+    needle: "shotScreen(page, 'state-welcome-menu-header-refreshing')",
   },
   {
     route: '/welcome',

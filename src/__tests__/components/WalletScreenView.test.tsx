@@ -93,6 +93,7 @@ function walletResult(status: UseWalletResult['status'], setupFailed = false): U
     setupFailed,
     downloading: false,
     retrying: false,
+    keptBalanceSats: null,
   };
 }
 
