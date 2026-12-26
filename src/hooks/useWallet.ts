@@ -14,6 +14,9 @@ export const WALLET_VISUAL_FIXTURE_SATS = 21_000;
 /** Screenshot pin that shows the wallet code still downloading. */
 const DOWNLOADING_PIN = 'balance-downloading';
 
+/** Screenshot pin that shows the kept balance while the wallet still syncs. */
+const REFRESHING_PIN = 'balance-refreshing';
+
 /** Screenshot pin that shows a failed open which the wallet recovers from by itself. */
 const REOPENING_PIN = 'balance-reopening';
 
@@ -36,6 +39,12 @@ export interface UseWalletResult {
   status: WalletViewStatus;
   /** Current whole-sat balance, or `null` before it is available. */
   balanceSats: number | null;
+  /**
+   * While `status` is `connecting`: the balance of the last sync in this
+   * browser, to be shown marked as being refreshed; otherwise `null`. Never the
+   * basis of a payment.
+   */
+  keptBalanceSats: number | null;
   /** Connects again after an error, in this page. */
   retry: () => void;
   /**
@@ -69,6 +78,7 @@ function visualStatus(reopened: boolean): WalletViewStatus | null {
       return reopened ? 'ready' : 'error';
     case 'balance-connecting':
     case DOWNLOADING_PIN:
+    case REFRESHING_PIN:
     case 'setup-pending':
       return 'connecting';
     case 'balance-ready':
@@ -109,7 +119,9 @@ function visualStatus(reopened: boolean): WalletViewStatus | null {
  * `setupFailed` once the setup gave up. After a failed open the status is
  * `error` with `retrying` set while the wallet service opens the wallet again
  * in the background, and turns `ready` on its own. While the wallet code is
- * still downloading, the status is `connecting` with `downloading` set. Retry
+ * still downloading, the status is `connecting` with `downloading` set. While
+ * the wallet still syncs and this browser kept its last balance, the status is
+ * `connecting` with `keptBalanceSats` set. Retry
  * connects again in this page; a failed download is downloaded again, so the
  * page is never reloaded. Visual pins (`?visual=balance-…`,
  * `?visual=history-…` including `history-heart`, `history-heart-pending`, and
@@ -120,7 +132,8 @@ function visualStatus(reopened: boolean): WalletViewStatus | null {
  * `?visual=wallet-received`, `?visual=move-arrived`, `?visual=move-minting`,
  * `?visual=move-invoice` and `?visual=wallet-pay-insufficient` as ready,
  * `?visual=setup-pending` as connecting, `?visual=balance-downloading` as
- * connecting with `downloading`, and the `?visual=send-…` pins as ready,
+ * connecting with `downloading`, `?visual=balance-refreshing` as connecting
+ * with the kept balance, and the `?visual=send-…` pins as ready,
  * and `?visual=balance-reopening` as a failed open with `retrying` that turns
  * ready after {@link WALLET_VISUAL_REOPEN_MS}) are honoured only in a Playwright
  * build
@@ -131,6 +144,7 @@ function visualStatus(reopened: boolean): WalletViewStatus | null {
 export function useWallet(): UseWalletResult {
   const storeStatus = useWalletStore((state) => state.status);
   const storeBalanceSats = useWalletStore((state) => state.balanceSats);
+  const storeKeptBalanceSats = useWalletStore((state) => state.keptBalanceSats);
   const storeRetrying = useWalletStore((state) => state.retrying);
   const storeDownloading = useWalletStore((state) => state.downloading);
   const account = useAuthStore((state) => state.account);
@@ -161,6 +175,7 @@ export function useWallet(): UseWalletResult {
     return {
       status: pinnedStatus,
       balanceSats: pinnedStatus === 'ready' ? WALLET_VISUAL_FIXTURE_SATS : null,
+      keptBalanceSats: visualPin() === REFRESHING_PIN ? WALLET_VISUAL_FIXTURE_SATS : null,
       retry,
       downloading: visualPin() === DOWNLOADING_PIN,
       setupFailed: pinnedStatus === 'error' && setup.failed,
@@ -169,6 +184,7 @@ export function useWallet(): UseWalletResult {
   }
   const base = {
     balanceSats: null,
+    keptBalanceSats: null,
     retry,
     downloading: false,
     setupFailed: false,
@@ -187,6 +203,7 @@ export function useWallet(): UseWalletResult {
     ...base,
     status: storeStatus === 'locked' ? 'connecting' : storeStatus,
     balanceSats: storeBalanceSats,
+    keptBalanceSats: storeKeptBalanceSats,
     downloading,
     retrying: storeStatus === 'error' && storeRetrying,
   };
