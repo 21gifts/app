@@ -1,7 +1,7 @@
 // A run of the shared specs against a running system (CONTRIBUTING.md, Live check): the specs `test-environments.json`
 // switches on for the environment named in E2E_RUN_ENVIRONMENT (dev, stg or prd; there is no default):
 //
-//   E2E_RUN_ENVIRONMENT=dev npx playwright test -c playwright.environments.config.ts
+//   E2E_RUN_ENVIRONMENT=prd npx playwright test -c playwright.environments.config.ts
 //
 // No server, no stand-in and no credential; the request guard (`e2e/fixtures/environment-guard.ts`) sends the
 // reads of `allowed-requests.json` only. stdout holds the log as JSON lines. Exit code 3: nothing is switched on.

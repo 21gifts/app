@@ -1023,7 +1023,7 @@ credential.
 - **Rules of a shared spec:** it imports only `../fixtures/environment`, sends no
   form, signs nobody in, and writes no name, address, or id of a shop or member
   into a title or an assertion. A test that opens a page ends with a wait for
-  `networkidle`, so a request the page sends late is judged in every run.
+  `networkidle`, so what the page loads ahead is judged before the test ends.
   `src/__tests__/e2e/live-check.test.ts` lints the import and what would go
   around the request guard; the rest is for the review.
 - **Limits:** one worker, no retry, 60 s per test, at most 120 reads of
