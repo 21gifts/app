@@ -4615,6 +4615,43 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-wallet-balance-downloading');
   });
 
+  test('wallet balance-refreshing', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('21gifts.session', 'sess-e2e');
+    });
+    await page.route(/\/me$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...E2E_ACCOUNT,
+          name: 'Ada',
+          username: 'ada',
+          lightningAddress: null,
+          rulesAgreedAt: 1,
+          setup: null,
+          missing: [],
+          walletRequired: true,
+          walletBackupSeenAt: 1,
+          passkeyCredentialId: 'cred-seed',
+        }),
+      });
+    });
+    await page.route(/\/pos\/charge$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ charge: null, history: [] }),
+      });
+    });
+    await fulfillRateDay(page);
+    await page.goto('/wallet?visual=balance-refreshing');
+    const balance = page.getByRole('region', { name: 'Balance' });
+    await expect(balance.getByRole('status')).toHaveText('Updating…');
+    await expect(balance.getByRole('button', { name: "₿21'000 $21.00" })).toBeVisible();
+    await shotScreen(page, 'state-wallet-balance-refreshing');
+  });
+
   test('wallet balance-ready', async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem('21gifts.session', 'sess-e2e');
@@ -34287,6 +34324,19 @@ test.describe('welcome forum variants', () => {
     const menu = page.locator('#signed-in-menu');
     await expect(menu.getByRole('status', { name: 'Opening your wallet…' })).toBeVisible();
     await shotScreen(page, 'state-welcome-menu-header-connecting');
+  });
+
+  test('welcome menu-header-refreshing', async ({ page }) => {
+    await seedAda(page);
+    await emptyForum(page);
+    await fulfillRateDay(page);
+    await page.goto('/welcome?visual=balance-refreshing');
+    await page.getByRole('button', { name: 'Menu' }).click();
+    const menu = page.locator('#signed-in-menu');
+    await expect(
+      menu.getByRole('link', { name: "Balance ₿21'000 $21.00 Updating…" }),
+    ).toBeVisible();
+    await shotScreen(page, 'state-welcome-menu-header-refreshing');
   });
 
   test('welcome menu-header-photo', async ({ page }) => {

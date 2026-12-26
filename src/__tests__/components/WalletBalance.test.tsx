@@ -54,6 +54,59 @@ describe('WalletBalance', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('shows the kept balance marked as updating while the wallet still syncs, then the synced one', () => {
+    vi.mocked(useSpotRate).mockReturnValue(RATE_DAY);
+    const view = renderWithLocale(
+      <WalletBalance
+        status="connecting"
+        balanceSats={null}
+        keptBalanceSats={21_000}
+        onRetry={vi.fn()}
+      />,
+    );
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('Updating…');
+    expect(status.className).toContain('absolute');
+    expect(status.querySelector('svg')?.className.baseVal).toContain('animate-spin');
+    expect(useSpotRate).toHaveBeenCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: "₿21'000 $21.00" }));
+    view.rerender(<WalletBalance status="ready" balanceSats={42_000} onRetry={vi.fn()} />);
+    // The tapped order stays; only the figure and the mark change.
+    expect(screen.getByRole('button', { name: "$42.00 ₿42'000" })).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('shows a kept balance of 0 as a figure', () => {
+    renderWithLocale(
+      <WalletBalance
+        status="connecting"
+        balanceSats={null}
+        keptBalanceSats={0}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('₿0')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('Updating…');
+  });
+
+  it.each([
+    ['en', 'Updating…'],
+    ['de', 'Wird aktualisiert…'],
+    ['es', 'Actualizando…'],
+    ['fil', 'Ina-update…'],
+  ] as const)('marks the kept balance in %s', (locale, text) => {
+    renderWithLocale(
+      <WalletBalance
+        status="connecting"
+        balanceSats={null}
+        keptBalanceSats={21_000}
+        onRetry={vi.fn()}
+      />,
+      locale,
+    );
+    expect(screen.getByRole('status').textContent).toBe(text);
+  });
+
   it('renders bitcoin and preferred fiat with a usable rate', () => {
     vi.mocked(useSpotRate).mockReturnValue(RATE_DAY);
     renderWithLocale(<WalletBalance status="ready" balanceSats={21_000} onRetry={vi.fn()} />);

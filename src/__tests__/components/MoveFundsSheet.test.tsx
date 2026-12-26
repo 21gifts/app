@@ -79,6 +79,7 @@ function wallet(status: UseWalletResult['status'], balanceSats: number | null): 
     setupFailed: false,
     downloading: false,
     retrying: false,
+    keptBalanceSats: null,
   });
 }
 
