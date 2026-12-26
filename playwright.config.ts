@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import appEnv from './e2e/app-env.json';
 
 /** Desktop Chromium viewport for visual baselines. */
 const DESKTOP_VIEWPORT = { width: 1280, height: 720 };
@@ -94,24 +95,13 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      command: 'npm run build && npm run start:standalone',
+      // scripts/heavy-runs/run.mjs builds once for several runs.
+      command: `${process.env['E2E_BUILT'] ? '' : 'npm run build && '}npm run start:standalone`,
       url: 'http://localhost:3000/healthz',
       reuseExistingServer: !process.env.CI,
       timeout: 360_000,
-      env: {
-        ...process.env,
-        HOSTNAME: '0.0.0.0',
-        NEXT_PUBLIC_API_URL: 'http://127.0.0.1:3001',
-        CSP_MODE: 'enforce',
-        NEXT_PUBLIC_APP_VERSION: 'dev',
-        NEXT_PUBLIC_BUILD_ID: 'dev',
-        NEXT_PUBLIC_E2E_NOW: '2026-01-07T12:00:00.000Z',
-        NEXT_PUBLIC_PLATFORM_USERNAME: '21gifts',
-        // Error reporting stays off in every Playwright run, whatever the shell sets.
-        NEXT_PUBLIC_SENTRY_DSN: '',
-        NEXT_PUBLIC_SENTRY_ENVIRONMENT: '',
-        NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE: '',
-      },
+      // Error reporting stays off in every Playwright run, whatever the shell sets.
+      env: { ...process.env, ...appEnv },
     },
   ],
 });
