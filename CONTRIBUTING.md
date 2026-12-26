@@ -919,8 +919,8 @@ Two lists hold the last real result of everything that is too slow to repeat for
   handler (`GET /shops/list`) with its response time. The bound of both is 100 ms.
 
 A row of zeros has no result yet. Values come only from a real run, through the scripts, never by
-hand and never estimated. Nothing is run or measured against production, a real provider, a real
-wallet or a real payment.
+hand and never estimated. For these lists nothing is run or measured against production, a real
+provider, a real wallet or a real payment.
 
 **A pull request** renews every row it touches, on its finished state, and no other row:
 
@@ -1022,8 +1022,10 @@ credential.
   group and a short label in plain words with `topic(...)`.
 - **Rules of a shared spec:** it imports only `../fixtures/environment`, sends no
   form, signs nobody in, and writes no name, address, or id of a shop or member
-  into a title or an assertion. `src/__tests__/e2e/live-check.test.ts` lints the
-  import and what would go around the request guard; the rest is for the review.
+  into a title or an assertion. A test that opens a page ends with a wait for
+  `networkidle`, so a request the page sends late is judged in every run.
+  `src/__tests__/e2e/live-check.test.ts` lints the import and what would go
+  around the request guard; the rest is for the review.
 - **Limits:** one worker, no retry, 60 s per test, at most 120 reads of
   lists and figures a minute. No trace, video, or screenshot is kept.
 - **Result:** JSON lines on stdout, the `run` line last. It names the running

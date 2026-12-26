@@ -23,6 +23,7 @@ test(
     await page.goto('/');
     await page.getByRole('button', { name: 'Table' }).click();
     await expect(page.locator('#shops tbody tr')).not.toHaveCount(0);
+    await page.waitForLoadState('networkidle');
   },
 );
 
@@ -42,4 +43,5 @@ test(
 test('the handbook opens', topic('Start', 'Handbook', 'Handbook opens'), async ({ page }) => {
   await page.goto('/handbook');
   await expect(page.getByRole('heading', { name: 'Handbook' }).first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
 });

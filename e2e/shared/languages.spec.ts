@@ -17,6 +17,7 @@ for (const { locale, language, about } of LANGUAGES) {
       await page.goto(`/${locale}/about`);
       await expect(page.locator('html')).toHaveAttribute('lang', locale);
       await expect(page.getByRole('heading', { level: 1, name: about })).toBeVisible();
+      await page.waitForLoadState('networkidle');
     },
   );
 

@@ -18,6 +18,7 @@ test(
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
     // only a shop that is listed links to its note
     await expect(page.locator('main a[href^="/messages/"]')).not.toHaveCount(0);
+    await page.waitForLoadState('networkidle');
   },
 );
 

@@ -10,6 +10,7 @@ test(
     await expect(page.getByText('People by UTC day')).toBeVisible();
     await expect(page.getByText('Shops by UTC day')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Log in' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
   },
 );
 

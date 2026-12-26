@@ -2,6 +2,11 @@
   { "method": "GET", "path": "/", "why": "the landing page" },
   { "method": "GET", "path": "/login", "why": "the login page" },
   { "method": "GET", "path": "/handbook", "why": "the handbook" },
+  {
+    "method": "GET",
+    "path": "/handbook/*",
+    "why": "the parts of the handbook, which its page loads ahead"
+  },
   { "method": "GET", "path": "/en", "why": "the public pages in English" },
   { "method": "GET", "path": "/en/*", "why": "the public pages in English" },
   { "method": "GET", "path": "/de", "why": "the public pages in German" },

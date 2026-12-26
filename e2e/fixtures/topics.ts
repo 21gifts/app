@@ -1,6 +1,6 @@
 // The topics of the shared tests (CONTRIBUTING.md, Live check): `live-topics.json` is the ordered catalogue of areas and
 // their groups, and every shared test names its group and a short label with `topic(...)`. A run writes them into the
-// `test` lines of its log; the dashboard of the live check shows one tile per test with that label, in that order.
+// `test` lines of its log; a reader of the log can show one entry per test with that label, in that order.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT_DIR } from './test-environments';
