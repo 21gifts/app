@@ -129,12 +129,24 @@ jobs:
           git checkout --quiet --detach "${HEAD_SHA}"
           git diff --shortstat origin/base...HEAD -- src docs 'e2e/*.ts'
 
+      # A release into main has no change of its own.
       - name: Results of the touched heavy test runs
+        if: github.base_ref != 'main'
         run: node scripts/heavy-runs/check.mjs --base origin/base
 
       - name: Response times of the touched pages and route handlers
-        if: ${{ !cancelled() && steps.history.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.history.outcome == 'success' && github.base_ref != 'main' }}
         run: node scripts/response-times/check.mjs --base origin/base
+
+      # A release needs every row of both lists: green, within the bound, at most 72 hours old and,
+      # for a test run, not older than the last change of a shared file - or validly ignored.
+      - name: Every heavy test run, for a release
+        if: github.base_ref == 'main'
+        run: node scripts/heavy-runs/check.mjs
+
+      - name: Every response time, for a release
+        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        run: node scripts/response-times/check.mjs
 
   # The required checks Visual (<project>). They run no test: a heavy run of a topic holds its
   # screens in all four projects, so each is green when the results above are.

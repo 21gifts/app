@@ -26,7 +26,7 @@ import {
   ignoresOf,
   section,
 } from '../lists/ignored-until.mjs';
-import { ROOT, readRuns, unitsOf } from './definition.mjs';
+import { DEFINITION, ROOT, readRuns, unitsOf } from './definition.mjs';
 import { FILE, parseList, partsOf } from './list.mjs';
 
 /** What several runs share: a change of it is a note of the report. */
@@ -35,8 +35,6 @@ const SHARED =
 
 const isNote = (file) =>
   SHARED.test(file) && !/(^|\/)__tests__\/|-snapshots\/|\.test\.mjs$/.test(file);
-/** The checks and their lists change no result of a run. */
-const isShared = (file) => isNote(file) && !file.startsWith('scripts/');
 const timeOf = (row) => Date.parse(row?.split(',')[1] ?? '') || 0;
 const rowsOf = (text) =>
   new Map(
@@ -70,9 +68,8 @@ export function judgeAge(rows, now) {
 
 /**
  * The green rows whose run is older than the last change of a shared file. A
- * change counts from the time its commit reached the branch (first parent). The
- * commit that entered the row may hold the change itself: its pull request ran
- * the run on its finished state.
+ * change counts from the time its commit reached the branch (first parent), also
+ * when that commit entered the row: the history does not show which came first.
  */
 function judgeShared(runs, rows, root) {
   const git = (...args) =>
@@ -92,17 +89,16 @@ function judgeShared(runs, rows, root) {
     if (hash) commits.push({ hash, time: Number(time) * 1000, files: [] });
     else commits.at(-1).files.push(line);
   }
-  const lists = commits
-    .filter(({ files }) => files.includes(FILE))
-    .map(({ hash }) => ({ hash, rows: rowsOf(git('show', `${hash}:${FILE}`)) }));
+  // The checks and their lists change no result, and a test changes only that of its own run.
+  const isTest = (file) => new RegExp(runs.definition.heavy).test(file);
+  const isShared = (file) =>
+    isNote(file) && !file.startsWith('scripts/') && !isTest(file) && !runs.runsOfFile(file).length;
   const changes = commits.flatMap(({ hash, time, files }) => {
-    const file = files.find((name) => isShared(name) && !touchedByFile(runs, name, '', []).length);
+    const file = files.find(isShared);
     return file ? [{ hash, time, file }] : [];
   });
   return green.flatMap(({ name, row }) => {
-    // The oldest commit with this row entered it.
-    const entered = lists.findLast((list) => list.rows.get(name) === row)?.hash;
-    const change = changes.find(({ hash, time }) => time > timeOf(row) && hash !== entered);
+    const change = changes.find(({ time }) => time > timeOf(row));
     return change
       ? [{ name, reason: `ran before ${change.file} changed (${change.hash.slice(0, 8)})` }]
       : [];
@@ -142,7 +138,7 @@ function touchedByFile(runs, file, after, before) {
  * of them have no green result entered after the last change. What is not
  * committed yet counts as changed.
  */
-function judgeTouched(runs, rows, base, root, now) {
+function judgeTouched(current, rows, base, root, now) {
   const git = (...args) =>
     execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
   const list = (output) => output.split('\0').filter(Boolean);
@@ -158,6 +154,15 @@ function judgeTouched(runs, rows, base, root, now) {
   const names = ['--name-only', '--no-renames', '-z'];
   const added = list(git('ls-files', '--others', '--exclude-standard', '-z'));
   const from = git('merge-base', base, 'HEAD').trim();
+
+  // A removed test file touches the run it belonged to, as long as that is in the list.
+  const before = JSON.parse(textAt(from, DEFINITION) || '{"runs":[]}').runs;
+  const runBefore = (file) =>
+    before.find(({ name, files }) => files?.includes(file) && current.testsOf.has(name))?.name;
+  const runs = {
+    ...current,
+    runOfTest: (file, title) => current.runOfTest(file, title) ?? runBefore(file),
+  };
 
   /** The runs the working tree touches compared with a commit, by file. */
   const treeSince = (commit) =>
