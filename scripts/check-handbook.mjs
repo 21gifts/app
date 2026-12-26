@@ -46,13 +46,18 @@ function handbookText() {
 }
 
 /**
- * Collect exported function/class names under src (handbook + screenshot gates).
+ * Exported functions and classes below a folder (handbook + screenshot gates), each with its file.
  *
  * @param srcRoot - Absolute path to `src/`.
- * @returns Unique export names.
+ * @returns Absolute file by export name; the first file of a name counts.
  */
-function extractFunctions(srcRoot) {
-  const names = new Set();
+function functionFiles(srcRoot) {
+  const names = new Map();
+  const add = (name, file) => {
+    if (!names.has(name)) {
+      names.set(name, file);
+    }
+  };
   if (!fs.existsSync(srcRoot)) {
     return names;
   }
@@ -76,26 +81,50 @@ function extractFunctions(srcRoot) {
     let m;
     reFn.lastIndex = 0;
     while ((m = reFn.exec(t))) {
-      names.add(m[2]);
+      add(m[2], f);
     }
     reDefault.lastIndex = 0;
     while ((m = reDefault.exec(t))) {
-      names.add(m[2]);
+      add(m[2], f);
     }
     reConstFn.lastIndex = 0;
     while ((m = reConstFn.exec(t))) {
-      names.add(m[1]);
+      add(m[1], f);
     }
     reConstAlias.lastIndex = 0;
     while ((m = reConstAlias.exec(t))) {
-      names.add(m[1]);
+      add(m[1], f);
     }
     reClass.lastIndex = 0;
     while ((m = reClass.exec(t))) {
-      names.add(m[1]);
+      add(m[1], f);
     }
   }
   return names;
+}
+
+function extractFunctions(srcRoot) {
+  return new Set(functionFiles(srcRoot).keys());
+}
+
+/** The path of a file relative to the root, with slashes. */
+function relativeTo(root, file) {
+  return path.relative(root, file).replace(/\\/g, '/');
+}
+
+/**
+ * The exported functions and classes of `src/`, each with its file relative to the root.
+ *
+ * @param root - Repository root.
+ * @returns File by export name.
+ */
+function exportedFunctions(root = ROOT) {
+  return new Map(
+    [...functionFiles(path.join(root, 'src'))].map(([name, file]) => [
+      name,
+      relativeTo(root, file),
+    ]),
+  );
 }
 
 function publicAppRoute(rel) {
@@ -112,9 +141,15 @@ function publicAppRoute(rel) {
   return parts.length === 0 ? '/' : `/${parts.join('/')}`;
 }
 
-function extractScreens() {
-  const screens = new Set();
-  const appDir = path.join(ROOT, 'src', 'app');
+/**
+ * The screens of the router, each with its page file relative to the root.
+ *
+ * @param root - Repository root.
+ * @returns File by public path.
+ */
+function screenFiles(root = ROOT) {
+  const screens = new Map();
+  const appDir = path.join(root, 'src', 'app');
   if (fs.existsSync(appDir)) {
     const pages = walk(
       appDir,
@@ -124,33 +159,43 @@ function extractScreens() {
       const rel = path.relative(appDir, path.dirname(p)).replace(/\\/g, '/');
       const route = publicAppRoute(rel);
       if (route !== null) {
-        screens.add(route);
+        screens.set(route, relativeTo(root, p));
       }
     }
   }
   if (fs.existsSync(path.join(appDir, 'not-found.tsx'))) {
-    screens.add('/404');
+    screens.set('/404', 'src/app/not-found.tsx');
   }
-  for (const name of fs.existsSync(ROOT) ? fs.readdirSync(ROOT) : []) {
+  for (const name of fs.existsSync(root) ? fs.readdirSync(root) : []) {
     if (!name.endsWith('.html')) {
       continue;
     }
     if (name === 'index.html') {
-      screens.add('/');
+      screens.set('/', name);
     } else if (name === '404.html') {
-      screens.add('/404');
+      screens.set('/404', name);
     } else {
-      screens.add(`/${name.replace(/\.html$/, '')}`);
+      screens.set(`/${name.replace(/\.html$/, '')}`, name);
     }
   }
   return screens;
 }
 
-function extractEndpoints() {
-  const endpoints = new Set();
-  const server = path.join(ROOT, 'src', 'server.ts');
-  const routeDir = path.join(ROOT, 'src', 'routes');
-  const appDir = path.join(ROOT, 'src', 'app');
+function extractScreens() {
+  return new Set(screenFiles().keys());
+}
+
+/**
+ * The HTTP endpoints of the code, each with its route file relative to the root.
+ *
+ * @param root - Repository root.
+ * @returns File by `<METHOD> <path>`.
+ */
+function endpointFiles(root = ROOT) {
+  const endpoints = new Map();
+  const server = path.join(root, 'src', 'server.ts');
+  const routeDir = path.join(root, 'src', 'routes');
+  const appDir = path.join(root, 'src', 'app');
   if (fs.existsSync(appDir)) {
     const routeFiles = walk(appDir, (p) => p.endsWith(`${path.sep}route.ts`));
     for (const file of routeFiles) {
@@ -164,7 +209,7 @@ function extractEndpoints() {
         const reFn = new RegExp(`export\\s+(async\\s+)?function\\s+${method}\\b`);
         const reConst = new RegExp(`export\\s+const\\s+${method}\\s*=`);
         if (reFn.test(t) || reConst.test(t)) {
-          endpoints.add(`${method} ${url}`);
+          endpoints.set(`${method} ${url}`, relativeTo(root, file));
         }
       }
     }
@@ -196,7 +241,7 @@ function extractEndpoints() {
       const method = m[1].toUpperCase();
       const sub = m[3] === '/' ? '' : m[3];
       const full = `${mount}${sub}` || '/';
-      endpoints.add(`${method} ${full}`);
+      endpoints.set(`${method} ${full}`, `src/routes/${file}`);
     }
   }
   if (endpoints.size === 0) {
@@ -204,6 +249,10 @@ function extractEndpoints() {
     process.exit(1);
   }
   return endpoints;
+}
+
+function extractEndpoints() {
+  return new Set(endpointFiles().keys());
 }
 
 function headingRe(kind, name) {
@@ -249,9 +298,20 @@ function sectionComplete(body) {
   return bullets >= 3 && body.trim().length >= 80;
 }
 
-export { extractScreens, extractEndpoints, extractFunctions, sectionBody, walk };
+export {
+  endpointFiles,
+  exportedFunctions,
+  extractEndpoints,
+  extractFunctions,
+  extractScreens,
+  screenFiles,
+  sectionBody,
+  walk,
+};
 
-const isMain = import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+const isMain =
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 
 if (isMain) {
   const text = handbookText();
