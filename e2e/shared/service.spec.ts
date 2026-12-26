@@ -19,7 +19,7 @@ test(
   'the api answers through the page',
   topic('Service', 'Api', 'Data arrives through the page'),
   async ({ request }) => {
-    for (const path of ['/gifts/stats', '/messages/stats']) {
+    for (const path of ['/fx/spot', '/gifts/stats', '/messages/stats']) {
       const response = await request.get(path);
       expect(response.status(), path).toBe(200);
       expect(response.headers()['content-type'], path).toContain('application/json');

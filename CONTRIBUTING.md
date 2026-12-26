@@ -1022,9 +1022,10 @@ credential.
   group and a short label in plain words with `topic(...)`.
 - **Rules of a shared spec:** it imports only `../fixtures/environment`, sends no
   form, signs nobody in, and writes no name, address, or id of a shop or member
-  into a title or an assertion. `src/__tests__/e2e/live-check.test.ts` lints it.
-- **Limits:** one worker, no retry, 60 s per test, at most 120 api reads a minute.
-  No trace, video, or screenshot is kept.
+  into a title or an assertion. `src/__tests__/e2e/live-check.test.ts` lints the
+  import and what would go around the request guard; the rest is for the review.
+- **Limits:** one worker, no retry, 60 s per test, at most 120 reads of
+  lists and figures a minute. No trace, video, or screenshot is kept.
 - **Result:** JSON lines on stdout, the `run` line last. It names the running
   build from `GET /healthz` as `app_version`; `api_version` is always `null`,
   because no public path names the build of the api. Tokens, mail addresses,
@@ -1034,6 +1035,8 @@ credential.
 
 `e2e/environment-run.spec.ts` proves the run mode and its request guard without a
 running system; `src/__tests__/e2e/live-check.test.ts` checks the versioned files.
+This spec and `e2e/shared/` are the heavy test run `live check: behavior`; a run
+against a running system has no row in the lists.
 
 ### Screenshot baselines (hard requirement)
 

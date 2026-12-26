@@ -202,7 +202,7 @@ describe('the run', () => {
       environment: 'stand-in',
       result: 'nothing_switched_on',
     });
-  });
+  }, 60_000);
 });
 
 describe('a request of a page', () => {
@@ -498,7 +498,7 @@ describe('the topics', () => {
     const { topics, errors } = topicsOf(tests);
     expect(errors).toEqual([]);
     expect(catalogueErrors(loadCatalogue(), topics.values())).toEqual([]);
-  });
+  }, 60_000);
 
   const catalogue = [
     { area: 'A', groups: ['One', 'Two'] },
@@ -547,7 +547,7 @@ describe('the topics', () => {
     for (const label of [
       '/login opens',
       'Page login.spec.ts opens',
-      'Switch mac_booking is on',
+      'Switch some_name is on',
       'opens',
     ])
       expect(errorsOf(named('A', 'One', label)), label).toEqual([

@@ -1,6 +1,7 @@
 // The pace of a run against a running system (CONTRIBUTING.md, Live check). A run sends only so
-// many requests a minute that the app passes on to the api, so it never becomes a load. It waits between two tests only, until there is room for all the next test sends: no request and no
-// test waits in between, so neither the time of a request nor the timeout of a test holds a wait.
+// many reads of lists and figures a minute, so it never becomes a load. It waits between two tests
+// only, until there is room for all the next test sends: no request and no test waits in between,
+// so neither the time of a request nor the timeout of a test holds a wait.
 import { appendFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { EnvironmentRun } from './test-environments';
@@ -10,7 +11,10 @@ type Paced = Pick<EnvironmentRun, 'outputDir' | 'pace'>;
 /** The times the run sent its API requests, one per line: a failed test starts a new process, which reads on here. */
 const fileOf = (run: Paced): string => join(run.outputDir, 'api-requests.txt');
 
-/** The reads the app passes on to the api (`src/app/<path>/route.ts`). */
+/**
+ * The lists and figures the app reads from the api (`src/app/<path>/route.ts`). A public note, a
+ * picture, a short link and a shop page are not counted: how many a page shows depends on the data.
+ */
 const API_PATH = /^\/(forum|fx|gifts|maps|wallets|messages\/stats|shops\/activity)(\/|$)/;
 export const isApiRequest = (url: string): boolean => API_PATH.test(new URL(url).pathname);
 

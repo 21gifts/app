@@ -23,6 +23,7 @@
   },
   { "method": "GET", "path": "/healthz", "why": "the state and the version of the app" },
   { "method": "GET", "path": "/forum/messages/shops/public", "why": "the public list of shops" },
+  { "method": "GET", "path": "/fx/spot", "why": "the exchange rate of the donation totals" },
   { "method": "GET", "path": "/gifts/stats", "why": "the public figures" },
   { "method": "GET", "path": "/maps/key", "why": "the settings of the map" },
   { "method": "GET", "path": "/shops/activity", "why": "the public figures of the shops" },
