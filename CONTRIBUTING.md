@@ -485,6 +485,8 @@ app/
 │       └── lib/config.test.ts
 ├── docs/
 │   ├── ui.md                    # Visual design system (tokens, type, chrome, control grammar)
+│   ├── test-results.csv         # Last result of every heavy test run (scripts/heavy-runs/)
+│   ├── response-times.csv       # Last load time of every page and response time of every route handler
 │   ├── csp.md                   # Content-Security-Policy: mode, reports, every source and why it is needed
 │   └── handbook/                # Mandatory: every screen + exported function + endpoint
 │       ├── README.md
@@ -493,6 +495,9 @@ app/
 │       ├── endpoints.md
 │       └── images/              # Markdown still references images/<file>.png; PNGs are not committed
 ├── scripts/
+│   ├── heavy-runs/              # The heavy test runs: definition (runs.json), run, enter, check
+│   ├── response-times/          # The list of the response times: update, check
+│   ├── lists/                   # ignored_until of both lists, and the tests of the scripts
 │   ├── check-handbook.mjs       # CI gate: missing heading (screen, function, or endpoint) → exit 1
 │   ├── check-scrollports.mjs    # CI gate: a second layout scrollport → exit 1; detector self-test first
 │   ├── check-one-back.mjs       # CI gate: a second back control → exit 1
@@ -526,6 +531,7 @@ app/
 │   ├── fond-deposits.spec.ts    # /fond/deposit-address proxy, client call, Fond address registration and claims
 │   ├── proxy.spec.ts            # Same-origin api proxy round-trips against the stub
 │   ├── view.spec.ts             # /view/[viewKey] public profile
+│   ├── app-env.json             # The environment the app is built and started with for Playwright
 │   ├── mock-api.mjs             # Local 21.gifts api protocol stub for proxies
 │   ├── visual.spec.ts           # Linux Chromium screenshot baselines (single source for handbook images)
 │   └── visual.spec.ts-snapshots/
@@ -891,6 +897,66 @@ undeclared deviation and is rejected.
   are free (`lsof -nP -iTCP:3000 -iTCP:3001 -sTCP:LISTEN`) and wait until they
   are. Never end server processes you did not start (no `pkill -f next-server`).
 
+### Heavy test runs and response times
+
+Two lists hold the last real result of everything that is too slow to repeat for every change:
+
+- `docs/test-results.csv`: one row per heavy test run. Heavy are the Playwright tests in `e2e/`;
+  every other check is light. The runs are cut by topic in `scripts/heavy-runs/runs.json`: per topic
+  one for the behavior and one for the screens (all four visual combos). The live loan
+  (`npm run e2e:loan`) uses a deployed environment and is no run of the list.
+- `docs/response-times.csv`: one row per page (`/shops`) with its load time and one per route
+  handler (`GET /shops/list`) with its response time. The bound of both is 100 ms.
+
+A row of zeros has no result yet. Values come only from a real run, through the scripts, never by
+hand and never estimated. Nothing is run or measured against production, a real provider, a real
+wallet or a real payment.
+
+**A pull request** renews every row it touches, on its finished state, and no other row:
+
+- It touches a run when it changes one of its tests, with the helpers of the test file it uses, a
+  baseline the test compares, or a file of its topic. It touches a page or a handler when it changes
+  that code, a function that code calls itself or a component it renders itself.
+- A shared file (`central` in `runs.json`, dependencies, test helpers) and a component more than
+  three pages render touch no row by themselves.
+- A touched run has to be green. A time over the bound is entered as it is and named in the pull
+  request.
+- Never run a whole suite for a pull request. One run at a time.
+
+**A release** into `main` needs every row of both lists green, within the bound and at most 72
+hours old. Nothing renews a row by itself: whoever releases runs the due rows (`--due` names them),
+one at a time, and brings them into `develop` with a pull request.
+
+**`ignored_until`**, the last column of both lists, takes a row out of this until a time at most 30
+days ahead. The row keeps its value and every report names it. Ignore a row only for a red result, a
+time over the bound or a missing measurement the pull request did not cause, and name the row and its
+cause in the pull request. A green result, or a time within the bound, empties the column.
+
+```bash
+node scripts/heavy-runs/run.mjs                          # names the runs and their tests
+node scripts/heavy-runs/run.mjs '<name>' | tee run.log   # one run; needs Docker
+node scripts/heavy-runs/enter.mjs run.log                # enters its result
+node scripts/heavy-runs/check.mjs --base origin/develop  # the runs a change touches
+node scripts/heavy-runs/check.mjs                        # what a release finds due
+
+node scripts/response-times/check.mjs --base origin/develop   # the pages and handlers a change touches
+node scripts/response-times/check.mjs                         # what a release finds due
+
+node scripts/heavy-runs/enter.mjs --ignore 2027-01-10T00:00:00Z '<name>'         # or --unignore
+node scripts/response-times/update.mjs --ignore 2027-01-10T00:00:00Z '<endpoint>'
+```
+
+A run builds the app in a container of the Playwright image, takes the network away and starts the
+app against the mock api. After a red run its output is in `test-results/`.
+
+Both checks take `--due` to print only the names of the due rows. After a new or removed page or
+handler run `node scripts/response-times/update.mjs`, after one of the runs
+`node scripts/heavy-runs/enter.mjs --sync`: they add the new rows and remove the old ones. A new
+file of `src/` needs an entry in `runs.json`: in a topic, or in `central` when several topics share
+it. A new test file goes into `files` of its run. A test in `functions.spec.ts` or `visual.spec.ts`
+belongs to the topic of the function, endpoint, page or state its title names; any other title needs
+its first words in `words`.
+
 ### E2E (hard requirement)
 
 Every UI screen **must** have at least one Playwright test that `page.goto`s that
@@ -1038,6 +1104,7 @@ npm run lint
 npm run handbook:check
 npm run e2e:check
 npm run screenshot:check
+node --test scripts/lists/lists.test.mjs
 npm run test:coverage
 npm run build
 npm run e2e
