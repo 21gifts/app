@@ -78,7 +78,8 @@
     },
     "screens": {
       "projects": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"],
-      "byTitle": "e2e/visual.spec.ts"
+      "byTitle": "e2e/visual.spec.ts",
+      "browser": "linux/amd64"
     }
   },
   "topics": {

@@ -348,6 +348,17 @@ test('a time copied from the base is no result of the change', (t) => {
   assert.equal(check('--base', 'develop', '--due').text, 'GET /a');
   commit(rows(1000));
   assert.equal(check('--base', 'develop').code, 0);
+
+  // Nor is one the base had before and does not have any more.
+  git('checkout', '-q', 'develop');
+  commit(rows(500));
+  commit({ 'docs/response-times.csv': `${times.HEADER}\n/404,1.0,${agoMs(9 * HOUR)},\n/b,0,0,\n` });
+  git('checkout', '-q', 'feature');
+  git('merge', '-q', '--no-edit', '-s', 'ours', 'develop');
+  commit(rows(500));
+  assert.equal(check('--base', 'develop', '--due').text, 'GET /a');
+  commit(rows(400));
+  assert.equal(check('--base', 'develop').code, 0);
 });
 
 test('what a merge brings from the base is no change and no result of the branch', (t) => {
@@ -362,6 +373,19 @@ test('what a merge brings from the base is no change and no result of the branch
   });
   git('checkout', '-q', 'feature');
   git('merge', '-q', '--no-edit', 'develop');
+  assert.equal(check('--base', 'develop', '--due').text, 'a');
+
+  // The same when the base has taken its result back.
+  git('checkout', '-q', 'develop');
+  const taken = { 'docs/test-results.csv': list(`a,${NEVER},`, `b,${NEVER},`) };
+  commit(taken);
+  git('checkout', '-q', 'feature');
+  git('merge', '-q', '--no-edit', '-s', 'ours', 'develop');
+  assert.equal(check('--base', 'develop', '--due').text, 'a');
+
+  // Nor is it one when a commit of the branch enters it again.
+  commit(taken);
+  commit(row);
   assert.equal(check('--base', 'develop', '--due').text, 'a');
 });
 
