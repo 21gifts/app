@@ -511,6 +511,20 @@
       "src/lib/committed-fiat.ts",
       "src/lib/heart-sats.ts",
       "src/lib/preference-generation.ts"
+    ],
+    "live check": [
+      "allowed-requests.json",
+      "e2e/environment-checks",
+      "e2e/fixtures/csp-listener.ts",
+      "e2e/fixtures/environment-client.ts",
+      "e2e/fixtures/environment-guard.ts",
+      "e2e/fixtures/environment-pace.ts",
+      "e2e/fixtures/environment-reporter.ts",
+      "e2e/fixtures/environment.ts",
+      "e2e/fixtures/test-environments.ts",
+      "e2e/fixtures/topics.ts",
+      "live-topics.json",
+      "playwright.environments.config.ts"
     ]
   },
   "words": {
@@ -683,6 +697,20 @@
       "kind": "behavior",
       "topic": "settings",
       "files": ["e2e/settings.spec.ts"]
+    },
+    {
+      "name": "live check: behavior",
+      "kind": "behavior",
+      "topic": "live check",
+      "files": [
+        "e2e/environment-run.spec.ts",
+        "e2e/shared/figures.spec.ts",
+        "e2e/shared/languages.spec.ts",
+        "e2e/shared/security.spec.ts",
+        "e2e/shared/service.spec.ts",
+        "e2e/shared/shops.spec.ts",
+        "e2e/shared/start.spec.ts"
+      ]
     },
     {
       "name": "shared code: behavior",

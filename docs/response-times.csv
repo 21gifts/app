@@ -101,7 +101,7 @@ POST /habits,0,0,
 /handbook/endpoints,0,0,
 /handbook/functions,0,0,
 /handbook/screens,0,0,
-GET /healthz,0,0,
+GET /healthz,0,0,2027-01-10T00:00:00Z
 GET /l/[code],0,0,
 /legal,0,0,
 GET /links/[code],0,0,

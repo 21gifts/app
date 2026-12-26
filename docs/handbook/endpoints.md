@@ -65,9 +65,9 @@
 
 ## Endpoint: GET /healthz
 
-- **Purpose:** Liveness JSON `{ status: 'ok' }` from `src/app/healthz/route.ts`.
+- **Purpose:** Liveness JSON `{ status: 'ok', version, commit }` from `src/app/healthz/route.ts`. `version` is the Menu version and `commit` the build id of the running app (`dev` in a build without them), both already public in the browser bundle.
 - **Errors:** None if the process is up (always 200).
-- **Used by:** Container probes and Playwright smoke.
+- **Used by:** Container probes, Playwright smoke, and the live check, which reads the running commit.
 - **Auth:** Public.
 
 ## Endpoint: POST /auth/passkey/authenticate/begin

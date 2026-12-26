@@ -24,6 +24,7 @@
     "test:coverage": "vitest run --coverage",
     "e2e": "playwright test",
     "e2e:loan": "playwright test -c playwright.loan.config.ts",
+    "e2e:environment": "playwright test -c playwright.environments.config.ts",
     "e2e:behavior": "playwright test --project=chromium",
     "e2e:visual": "playwright test e2e/visual.spec.ts",
     "e2e:update-snapshots": "playwright test e2e/visual.spec.ts --update-snapshots",
