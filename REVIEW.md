@@ -103,12 +103,12 @@ These must be green on the PR. A missing or red gate is rejected:
 - `npm run screenshot:check`
 - `npm run test:coverage`
 - `npm run build`
-- `npm run e2e` locally (behavior + four visual combos). CI splits that
-  into `E2E (behavior)` plus `Visual (desktop-light|desktop-dark|mobile-light|mobile-dark)`;
-  all must be green. `E2E (behavior)` is green only when its three shard jobs
-  `E2E (behavior, shard 1/3)` to `3/3` are green. Each `Visual (<combo>)` is green
-  only when all sixteen visual shard jobs (`Visual (<combo>, shard 1/4)` to `4/4`)
-  are green.
+- `node --test scripts/lists/lists.test.mjs`
+- `node scripts/heavy-runs/check.mjs --base origin/develop` and
+  `node scripts/response-times/check.mjs --base origin/develop`: every touched heavy test run is
+  green and every touched response time is measured, after the last change. In CI this is
+  `E2E (behavior)`; each `Visual (<combo>)` is green only when that job is. An ignored row needs its
+  cause in the pull request; see CONTRIBUTING.md “Heavy test runs and response times”.
 
 ## Other CONTRIBUTING rules
 

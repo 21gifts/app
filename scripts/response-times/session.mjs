@@ -2,7 +2,8 @@
  * Measures inside the container of measure.mjs: it starts the built app, sends
  * the request of every route handler once and opens every page once, and prints
  * a record for each (update.mjs) and `refused <name>: …` for one that did not
- * do its work.
+ * do its work. The first request and the first page go unmeasured once before:
+ * they would carry the start of the server and of the browser.
  *
  * - Handler: from sending the request until the whole answer is there. The api
  *   behind it is a stand-in that answers at once.
@@ -91,12 +92,15 @@ async function measureHandlers() {
     response.end(image ? answer : JSON.stringify(answer));
   });
   await new Promise((resolve) => api.listen(API_PORT, '127.0.0.1', resolve));
+  let isWarm = false;
   for (const name of endpointFiles().keys()) {
     if (!asks(name)) continue;
     const request = requestOf(name);
     answer = request.answer;
-    asked = 0;
     try {
+      if (!isWarm) await send(request);
+      isWarm = true;
+      asked = 0;
       const { started, ms, status, text } = await send(request);
       if (!isAnswer({ status, endpoint: name })) refuse(name, `${status} ${text.slice(0, 200)}`);
       else record(name, started, ms, status);
@@ -145,10 +149,11 @@ async function paintOf(page) {
 }
 
 async function measurePages() {
-  const browser = await chromium.launch();
+  // As in playwright.config.ts.
+  const browser = await chromium.launch({ args: ['--no-zygote'] });
   try {
-    for (const name of screenFiles().keys()) {
-      if (!asks(name)) continue;
+    const pages = [...screenFiles().keys()].filter(asks);
+    for (const [index, name] of [...pages.slice(0, 1), ...pages].entries()) {
       const visit = visitOf(name);
       const context = await browser.newContext({ locale: 'en-US' });
       try {
@@ -164,19 +169,27 @@ async function measurePages() {
             // The mock api has no member in the middle of the setup.
             const open = STEPS.slice(STEPS.indexOf(setup));
             const without = Object.fromEntries(open.map((step) => [FIELD_OF[step], null]));
-            await context.route(/\/me$/, (route) =>
-              route.fulfill({ json: { ...account, ...without, setup, missing: open } }),
-            );
+            visit.answers['/me'] = { ...account, ...without, setup, missing: open };
           }
+        }
+        for (const [path, json] of Object.entries(visit.answers)) {
+          await context.route(
+            ({ pathname }) => pathname === path,
+            (route) =>
+              route.request().method() === 'GET' ? route.fulfill({ json }) : route.continue(),
+          );
         }
         await context.addInitScript(observePaint);
         const page = await context.newPage();
         const started = new Date();
         const response = await page.goto(`${APP}${visit.path}`, { timeout: LIMIT_MS });
         const paint = await paintOf(page);
+        if (index === 0) continue;
         const landed = new URL(page.url()).pathname;
-        const text = (await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 160);
+        const whole = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
+        const text = whole.slice(0, 160);
         if (landed !== visit.lands) refuse(name, `ended at ${landed}: ${text}`);
+        else if (!whole.includes(visit.shows)) refuse(name, `without its record: ${text}`);
         else if (!isAnswer({ status: response.status(), endpoint: name })) {
           refuse(name, `${response.status()}: ${text}`);
         } else record(name, started, paint, response.status());
