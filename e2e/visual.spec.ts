@@ -1376,6 +1376,9 @@ async function waitForShopPopupInsideMap(page: Page): Promise<void> {
   });
 }
 
+/** The map library is large: in an emulated browser under load the map needs longer than 20 s. */
+const HOME_MAP_TIMEOUT = 60_000;
+
 async function settleShopMarkers(page: Page): Promise<void> {
   await page.evaluate(() => {
     const holder = document.documentElement;
@@ -1415,7 +1418,7 @@ async function settleShopMarkers(page: Page): Promise<void> {
       return Number(holder.dataset['shopMarkerStable']) >= 12;
     },
     undefined,
-    { timeout: 10_000, polling: 50 },
+    { timeout: HOME_MAP_TIMEOUT, polling: 50 },
   );
 }
 
@@ -2581,8 +2584,12 @@ function homeShop(name: string, extra: Record<string, unknown>): Record<string, 
   };
 }
 
-/** Four 21.gifts shops in two countries; three share a corner of Manila. */
-function variedHomeShops(): Record<string, unknown> {
+/**
+ * Four 21.gifts shops in two countries; three share a corner of Manila.
+ *
+ * @param midLng - Longitude of the middle shop of the three.
+ */
+function variedHomeShops(midLng: number): Record<string, unknown> {
   return {
     shops: [
       homeShop('Sample', {
@@ -2601,7 +2608,7 @@ function variedHomeShops(): Record<string, unknown> {
         id: '0b1d7a58-63c4-4f5e-9a51-3a4c5d6e7f03',
         street: 'Manila mid',
         lat: 14.62035,
-        lng: 120.95805,
+        lng: midLng,
         shopNpub: `npub1${'z'.repeat(58)}`,
       }),
       homeShop('South', {
@@ -2633,7 +2640,11 @@ function sameCountryHomeShops(): Record<string, unknown> {
   };
 }
 
-async function fulfillHomeMapKind(route: Route, kind: 'varied' | 'same-country'): Promise<void> {
+async function fulfillHomeMapKind(
+  route: Route,
+  kind: 'varied' | 'same-country',
+  midLng = 120.95805,
+): Promise<void> {
   const url = new URL(route.request().url());
   if (url.hostname.includes('openfreemap.org')) {
     await route.fulfill({ status: 200, body: '' });
@@ -2646,7 +2657,9 @@ async function fulfillHomeMapKind(route: Route, kind: 'varied' | 'same-country')
   await route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify(kind === 'same-country' ? sameCountryHomeShops() : variedHomeShops()),
+    body: JSON.stringify(
+      kind === 'same-country' ? sameCountryHomeShops() : variedHomeShops(midLng),
+    ),
   });
 }
 
@@ -2658,8 +2671,19 @@ async function fulfillSameCountryHomeMap(route: Route): Promise<void> {
   await fulfillHomeMapKind(route, 'same-country');
 }
 
-async function stubHomeMap(page: Page): Promise<void> {
-  await page.route((url) => isHomeMapRequest(url), fulfillHomeMap);
+/**
+ * Serves the map and four shops.
+ *
+ * @param page - Page under test.
+ * @param midLng - Longitude of the middle shop in Manila. By default it is exactly halfway: when
+ *   the map is framed on the three, a phone has its pin between two pixels, and it rounds either
+ *   way. A test that shows the three pins moves it to the side its baseline has.
+ */
+async function stubHomeMap(page: Page, midLng?: number): Promise<void> {
+  await page.route(
+    (url) => isHomeMapRequest(url),
+    (route) => fulfillHomeMapKind(route, 'varied', midLng),
+  );
 }
 
 async function stubSameCountryHomeMap(page: Page): Promise<void> {
@@ -2669,8 +2693,15 @@ async function stubSameCountryHomeMap(page: Page): Promise<void> {
 /** One pin stays outside the Manila cluster when the map is framed on every shop. */
 async function expectOneShopPin(page: Page): Promise<void> {
   const pin = page.locator('#shop-places-map .shop-place-marker:not(.is-clustered)');
-  await expect(pin).toHaveCount(1, { timeout: 20_000 });
+  await expect(pin).toHaveCount(1, { timeout: HOME_MAP_TIMEOUT });
   await expect(pin).toBeVisible();
+}
+
+/** Opens the homepage and waits for its shops: they arrive on their own and make the page taller. */
+async function openHome(page: Page): Promise<void> {
+  await stubHomeMap(page);
+  await page.goto('/');
+  await expectOneShopPin(page);
 }
 
 test.describe('screen baselines', () => {
@@ -2683,8 +2714,7 @@ test.describe('screen baselines', () => {
   });
 
   test('state / mobile-nav', async ({ page }, testInfo) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     if (isMobileProject(testInfo)) {
       await page.getByRole('button', { name: 'Menu' }).click();
       await expect(
@@ -2697,16 +2727,14 @@ test.describe('screen baselines', () => {
   });
 
   test('state / language-open', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await page.getByLabel('Language').click();
     await expect(page.getByRole('option', { name: 'Español' })).toBeVisible();
     await shotScreen(page, 'state-root-language', true, page.locator('#shop-places-map'));
   });
 
   test('state / shops-table', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await page.getByRole('button', { name: 'Table' }).click();
     const table = page.locator('#shops table');
     await expect(table.getByRole('link', { name: 'Sample', exact: true })).toBeVisible();
@@ -2741,8 +2769,7 @@ test.describe('screen baselines', () => {
   }
 
   test('state / shops-country-open', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await page.getByRole('combobox', { name: 'Country', exact: true }).click();
     await expect(page.getByRole('option', { name: 'Philippines' })).toBeVisible();
     await expect(page.getByRole('option', { name: 'Kenya' })).toBeVisible();
@@ -2752,8 +2779,7 @@ test.describe('screen baselines', () => {
   });
 
   test('state / shops-country-selected', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await page.getByRole('button', { name: 'Table' }).click();
     await page.getByRole('combobox', { name: 'Country', exact: true }).click();
     await page.getByRole('option', { name: 'Philippines' }).click();
@@ -2764,8 +2790,7 @@ test.describe('screen baselines', () => {
   });
 
   test('state / shops-sorted-desc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await page.getByRole('button', { name: 'Table' }).click();
     await page.getByRole('button', { name: 'Location', exact: true }).click();
     await page.getByRole('button', { name: 'Location', exact: true }).click();
@@ -2775,29 +2800,25 @@ test.describe('screen baselines', () => {
   });
 
   test('state / shops-sorted-name-desc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await sortHomeShops(page, 'Name', 'descending');
     await shotScreen(page, 'state-root-shops-sorted-name-desc');
   });
 
   test('state / shops-sorted-location-asc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await sortHomeShops(page, 'Location', 'ascending');
     await shotScreen(page, 'state-root-shops-sorted-location-asc');
   });
 
   test('state / shops-sorted-country-asc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await sortHomeShopsDesktopColumn(page, 'Country', 'ascending');
     await shotScreen(page, 'state-root-shops-sorted-country-asc');
   });
 
   test('state / shops-sorted-country-desc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await sortHomeShopsDesktopColumn(page, 'Country', 'descending');
     await shotScreen(page, 'state-root-shops-sorted-country-desc');
   });
@@ -2807,7 +2828,7 @@ test.describe('screen baselines', () => {
     await stubShopPhoto(page);
     await page.goto('/');
     const marker = page.locator('#shop-places-map .shop-place-marker:not(.is-clustered)');
-    await expect(marker).toHaveCount(1, { timeout: 20_000 });
+    await expect(marker).toHaveCount(1, { timeout: HOME_MAP_TIMEOUT });
     await settleShopMarkers(page);
     await marker.click();
     await expect(page.getByRole('link', { name: 'Sample' })).toBeVisible();
@@ -2823,9 +2844,9 @@ test.describe('screen baselines', () => {
   });
 
   test('state / shops-marker-no-photo', async ({ page }) => {
-    await stubHomeMap(page);
+    await stubHomeMap(page, 120.958049);
     await page.goto('/');
-    await page.getByRole('button', { name: '3 shops' }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: '3 shops' }).click({ timeout: HOME_MAP_TIMEOUT });
     await page.getByRole('button', { name: 'North', exact: true }).click();
     await expect(page.locator('.shop-popup-name')).toHaveText('North');
     await expect(page.locator('.maplibregl-popup a.shop-popup-name')).toHaveCount(1);
@@ -2841,7 +2862,9 @@ test.describe('screen baselines', () => {
   test('state / shops-cluster', async ({ page }) => {
     await stubHomeMap(page);
     await page.goto('/');
-    await expect(page.getByRole('button', { name: '3 shops' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('button', { name: '3 shops' })).toBeVisible({
+      timeout: HOME_MAP_TIMEOUT,
+    });
     await expect(
       page.locator('#shop-places-map .shop-place-marker:not(.is-clustered)'),
     ).toHaveCount(1);
@@ -2852,7 +2875,7 @@ test.describe('screen baselines', () => {
   });
 
   test('state / shops-pins', async ({ page }) => {
-    await stubHomeMap(page);
+    await stubHomeMap(page, 120.958051);
     await page.goto('/');
     await page.getByRole('button', { name: '3 shops' }).click();
     await expect(
@@ -2869,7 +2892,7 @@ test.describe('screen baselines', () => {
     await stubHomeMap(page);
     await page.goto('/');
     const attribution = page.locator('#shop-places-map .maplibregl-ctrl-attrib');
-    await expect(attribution).toBeVisible({ timeout: 20_000 });
+    await expect(attribution).toBeVisible({ timeout: HOME_MAP_TIMEOUT });
     // MapLibre renders the toggle as an empty summary. Playwright does not
     // resolve that summary as a button, so the test clicks the summary itself.
     const toggleAttribution = attribution.locator('summary');
