@@ -9,8 +9,10 @@
  * starts the mock api and the app anew, runs its tests and prints its report as
  * one line; enter.mjs takes the row of docs/test-results.csv only from there.
  * The duration is that of the tests with the start of both servers, without the
- * build. The output of a red run is copied into test-results/. Exit 0: every run was green, 1: one was red, 70: one could
- * not run and has no result.
+ * build. The output of a red run is copied into test-results/.
+ *
+ * Exit 0: every run was green, 1: one was red, 70: one could not run and has no
+ * result.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -65,12 +67,17 @@ async function main(args, { log = console.log } = {}) {
   let isGreen = true;
   try {
     const contents = new Map(wanted.map((run) => [run, contentOf(run.name, runs)]));
-    await container.build();
+    const kindOf = (run) => runs.definition.kinds[run.kind];
+    const browser = await container.build(wanted.map((run) => kindOf(run).browser).find(Boolean));
     for (const run of wanted) {
       const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
-      const command = commandOf(runs.definition.kinds[run.kind], runs.testsOf.get(run.name), read);
+      const command = commandOf(kindOf(run), runs.testsOf.get(run.name), read);
+      const variables = { CI: 'true', E2E_BUILT: '1', ...(kindOf(run).browser ? browser : {}) };
+      if (variables.PW_TEST_CONNECT_WS_ENDPOINT) {
+        command.push('--config=playwright.emulated.config.ts');
+      }
       const started = new Date();
-      const { code } = await container.exec(command, { variables: { CI: 'true', E2E_BUILT: '1' } });
+      const { code } = await container.exec(command, { variables });
       stop.signal.throwIfAborted();
       const report = {
         test: run.name,

@@ -9,7 +9,8 @@
  * - `central`: the files of src/ that belong to no topic (configuration, frame
  *   and shared helpers). A change of one touches no run by itself.
  * - `kinds`: the Playwright projects of a run, and the test file whose tests
- *   are cut by their title (`byTitle`).
+ *   are cut by their title (`byTitle`). `browser` is the platform its browser
+ *   must have, whatever the machine is: that of the baselines.
  * - `words`: the topic of a title that starts with these words; null for shared
  *   code.
  * - `runs`: name, kind and topic, and the tests of the run:
@@ -28,6 +29,7 @@ import ts from 'typescript';
 import { endpointFiles, exportedFunctions, screenFiles } from '../check-handbook.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+/** The path of the definition, relative to the root. */
 export const DEFINITION = 'scripts/heavy-runs/runs.json';
 
 /**

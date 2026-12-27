@@ -306,6 +306,33 @@ async function centreAtRest(node: Locator): Promise<void> {
 }
 
 /**
+ * Waits until a pressed heart is back at rest. A refusal arrives while the heart is still filled and
+ * its +1 rises (700 ms), so a capture right after it shows whatever the machine has reached by then.
+ *
+ * @param page - Page under test.
+ */
+async function heartAtRest(page: Page): Promise<void> {
+  await expect(page.locator('.forum-heart-plus-one')).toHaveCount(0);
+  // Leave the clicked heart and drop its focus: the row is captured neutral.
+  await page.mouse.move(0, 0);
+  await restUnfocused(page);
+}
+
+/**
+ * Keeps the check mark of `NpubCopyButton` once the key is copied. The button takes it back after
+ * 1,200 ms, so a slow machine would capture the copy icon again. Call it before the page opens.
+ *
+ * @param page - Page under test.
+ */
+async function holdCopied(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const start = window.setTimeout.bind(window);
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...rest: unknown[]) =>
+      delay === 1_200 ? 0 : start(handler, delay, ...rest)) as typeof window.setTimeout;
+  });
+}
+
+/**
  * Waits until the pay sheet has slid up over the dimmed page and the page behind it has come to
  * rest. The slide and the scrim fade are plain transitions, which `motionSettled` does not watch.
  *
@@ -11756,6 +11783,16 @@ test.describe('onboarding screens', () => {
     return sheet;
   }
 
+  /** Puts the disabled form behind the pay sheet in the middle of the window. */
+  async function centreReactionForm(page: Page): Promise<void> {
+    await page
+      .getByLabel('Your reaction')
+      .locator('xpath=ancestor::form')
+      .evaluate((node) => {
+        node.scrollIntoView({ block: 'center', inline: 'nearest' });
+      });
+  }
+
   test('state /welcome reaction-pay', async ({ page }) => {
     await installReactionThread(page, [REACTION_REPLY]);
     await stubReactionInvoice(page);
@@ -11778,13 +11815,7 @@ test.describe('onboarding screens', () => {
     await stubReactionInvoice(page);
     await fillReaction(page);
     const sheet = await postReaction(page);
-    // The thread behind the dimmed page, with the disabled form in the middle of the window.
-    await page
-      .getByLabel('Your reaction')
-      .locator('xpath=ancestor::form')
-      .evaluate((node) => {
-        node.scrollIntoView({ block: 'center', inline: 'nearest' });
-      });
+    await centreReactionForm(page);
     await expect(sheet.getByRole('status')).toHaveText(PAY_UNAVAILABLE);
     await expect(page.getByRole('img', { name: ANY_QR })).toHaveCount(0);
     await expect(sheet.getByText(REACTION_ANSWER)).toHaveCount(0);
@@ -11841,6 +11872,7 @@ test.describe('onboarding screens', () => {
     await expect(sheet.getByText(/^Still missing: ₿/)).toHaveText('Still missing: ₿21 · $0.02');
     await expect(sheet.getByRole('button', { name: 'Add Bitcoin' })).toBeVisible();
     await expect(sheet.getByRole('img')).toHaveCount(0);
+    await centreReactionForm(page);
     await shotScreen(page, 'state-welcome-reaction-wallet-pay-insufficient');
   });
 
@@ -12511,6 +12543,7 @@ test.describe('onboarding screens', () => {
     const line = page.getByText("The author's wallet cannot receive this Bitcoin payment");
     await expect(line).toBeVisible();
     await line.scrollIntoViewIfNeeded();
+    await heartAtRest(page);
     await shotScreen(page, 'state-welcome-heart-cannot-receive');
   });
 
@@ -16062,14 +16095,14 @@ test.describe('onboarding screens', () => {
     await page.getByRole('button', { name: 'Show reactions' }).click();
     const replyCard = page.locator(`[data-reply-id="${replyId}"]`);
     await replyCard.getByRole('button', { name: 'Send Bitcoin' }).click();
-    await replyCard.getByLabel('Amount').fill('1.00');
+    await fillPayAmount(replyCard.getByLabel('Amount'), '1.00');
     const cont = replyCard.getByRole('button', { name: 'Continue' });
     await expect(cont).toBeEnabled();
     await cont.click();
     const sentence = replyCard.getByText('The USD exchange rate is still loading.');
     await expect(sentence).toBeVisible();
     await expect(cont).toBeDisabled();
-    await sentence.scrollIntoViewIfNeeded();
+    await centreAtRest(sentence);
     await shotScreen(page, 'state-members-pay-rate-loading');
   });
 
@@ -16151,7 +16184,7 @@ test.describe('onboarding screens', () => {
     const sentence = form.getByText('The USD exchange rate is still loading.');
     await expect(sentence).toBeVisible();
     await expect(post).toBeDisabled();
-    await sentence.scrollIntoViewIfNeeded();
+    await centreAtRest(sentence);
     await shotScreen(page, 'state-members-reply-rate-loading');
   });
 
@@ -17468,6 +17501,7 @@ test.describe('onboarding screens', () => {
     const line = page.getByText('This loan is no longer collecting and cannot receive more money.');
     await expect(line).toBeVisible();
     await centreAtRest(line);
+    await heartAtRest(page);
     await shotScreen(page, 'state-members-posts-open-loan-heart-closed');
   });
 
@@ -20159,14 +20193,14 @@ test.describe('onboarding screens', () => {
     await page.getByRole('button', { name: '1 post' }).click();
     await expect(page.getByText('Hello from my profile note.')).toBeVisible();
     await page.getByRole('button', { name: 'Show reactions' }).click();
-    await expect(page.getByLabel('Your reaction')).toBeVisible();
+    // The reply block eases open first: type where the fields come to rest.
+    await expect(page.getByLabel('Your reaction')).toBeEnabled();
+    await motionSettled(page);
     await page.getByLabel('Your reaction').fill('Hello');
     await page.getByLabel('Amount').fill('1');
     // ForumBoard re-reveals the form when the fiat line grows it; wait before the dialog locks.
     await expect(page.getByText('$0.00')).toBeVisible();
-    await page.evaluate(
-      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-    );
+    await motionSettled(page);
     await page.getByRole('button', { name: 'Post', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Add your 21.gifts name' });
     await expect(dialog).toBeVisible();
@@ -21758,6 +21792,7 @@ test.describe('onboarding screens', () => {
       .evaluate((node) => {
         node.scrollIntoView({ block: 'center', inline: 'nearest' });
       });
+    await heartAtRest(page);
     await shotScreen(page, 'state-members-heart-cannot-receive');
   });
 
@@ -23551,11 +23586,7 @@ test.describe('onboarding screens', () => {
     const line = page.getByText('This loan is no longer collecting and cannot receive more money.');
     await expect(line).toBeVisible();
     await centreAtRest(line);
-    // The refusal arrives before the finite 700 ms heart/+1 press animation resets.
-    await expect(page.locator('.forum-heart-plus-one')).toHaveCount(0);
-    // Leave the clicked heart and drop its focus before capturing the neutral action row.
-    await page.mouse.move(0, 0);
-    await restUnfocused(page);
+    await heartAtRest(page);
     await shotScreen(page, 'state-messages-id-loan-heart-closed');
   });
 
@@ -25815,6 +25846,7 @@ test.describe('onboarding screens', () => {
         }),
       });
     });
+    await holdCopied(page);
     await page.goto(`/messages/${id}/author?name=Robin`);
     await page.getByRole('button', { name: 'Copy' }).click();
     await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
@@ -31010,6 +31042,7 @@ test.describe('welcome forum variants', () => {
     const line = page.getByText('This loan is no longer collecting and cannot receive more money.');
     await expect(line).toBeVisible();
     await centreAtRest(line);
+    await heartAtRest(page);
     await shotScreen(page, 'state-welcome-loan-heart-closed');
   });
 
@@ -34229,7 +34262,7 @@ test.describe('welcome forum variants', () => {
   async function resizeWelcomeMenu(
     page: Page,
     want: 'lifted' | 'sheet',
-    heights: readonly number[],
+    height: number,
   ): Promise<void> {
     await page.setViewportSize({ width: 1280, height: 1200 });
     await seedAda(page);
@@ -34237,47 +34270,13 @@ test.describe('welcome forum variants', () => {
     await page.goto('/welcome');
     await page.getByRole('button', { name: 'Menu' }).click();
     await expect(page.getByRole('link', { name: 'Habit-Tracker' })).toBeVisible();
-    const seen: string[] = [];
-    for (const height of heights) {
-      await page.setViewportSize({ width: 1280, height });
-      const matched = await page
-        .waitForFunction(
-          (expected) => {
-            const panel = document.getElementById('signed-in-menu');
-            const sheet = document.documentElement.dataset['menuSheet'] === '1';
-            const fixed = panel?.classList.contains('fixed') === true;
-            let layout = 'dropdown';
-            if (sheet) {
-              layout = 'sheet';
-            } else if (fixed) {
-              layout = 'lifted';
-            }
-            return layout === expected;
-          },
-          want,
-          { timeout: 800 },
-        )
-        .then(() => true)
-        .catch(() => false);
-      const layout = await menuLayout(page);
-      seen.push(`${height}:${layout}`);
-      if (matched && layout === want) {
-        return;
-      }
-    }
-    throw new Error(`welcome menu never became ${want} (${seen.join(', ')})`);
+    await page.setViewportSize({ width: 1280, height });
+    await expect.poll(() => menuLayout(page)).toBe(want);
   }
 
-  test('welcome menu-lifted', async ({ page }) => {
-    // The Menu account header makes the compact menu taller, so the lift starts in taller windows.
-    await resizeWelcomeMenu(
-      page,
-      'lifted',
-      [
-        1080, 1060, 1040, 1020, 1000, 980, 960, 940, 920, 900, 880, 860, 840, 820, 800, 780, 740,
-        700, 680, 660, 640, 620, 600, 580, 560,
-      ],
-    );
+  test('welcome menu-lifted', async ({ page, isMobile }) => {
+    // The first height of each device kind, in steps of 20 from above, that lifts the menu.
+    await resizeWelcomeMenu(page, 'lifted', isMobile ? 900 : 860);
     await expect(page.locator('#signed-in-menu')).toHaveClass(/\bfixed\b/);
     await expect(page.locator('html')).not.toHaveAttribute('data-menu-sheet');
     await expect(page.getByRole('link', { name: 'Habit-Tracker' })).toBeInViewport();
@@ -34286,7 +34285,7 @@ test.describe('welcome forum variants', () => {
   });
 
   test('welcome menu-tall-sheet', async ({ page }) => {
-    await resizeWelcomeMenu(page, 'sheet', [520, 480, 440, 400, 360]);
+    await resizeWelcomeMenu(page, 'sheet', 520);
     await expect(page.locator('html')).toHaveAttribute('data-menu-sheet', '1');
     await expect(page.locator('#signed-in-menu')).not.toHaveClass(/\bfixed\b/);
     await expect(page.getByRole('link', { name: 'Home' })).toBeInViewport();
@@ -34683,14 +34682,14 @@ test.describe('welcome forum variants', () => {
     await page.getByRole('button', { name: 'Show reactions' }).click();
     const replyCard = page.locator('[data-reply-id="r-pay"]');
     await replyCard.getByRole('button', { name: 'Send Bitcoin' }).click();
-    await replyCard.getByLabel('Amount').fill('1.00');
+    await fillPayAmount(replyCard.getByLabel('Amount'), '1.00');
     const cont = replyCard.getByRole('button', { name: 'Continue' });
     await expect(cont).toBeEnabled();
     await cont.click();
     const sentence = replyCard.getByText('The USD exchange rate is still loading.');
     await expect(sentence).toBeVisible();
     await expect(cont).toBeDisabled();
-    await sentence.scrollIntoViewIfNeeded();
+    await centreAtRest(sentence);
     await shotScreen(page, 'state-welcome-pay-rate-loading');
   });
 
@@ -35433,10 +35432,12 @@ test.describe('public shop screen', () => {
 
   test('public shop copied', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await holdCopied(page);
     await page.goto(`/${listedNpub}`);
+    // The click scrolls to the button; a photo that comes later would move it away again.
+    await photoLoaded(page);
     await page.getByRole('button', { name: 'Copy' }).click();
     await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
-    await photoLoaded(page);
     await shotScreen(page, 'state-npub-copied');
   });
 
@@ -35935,6 +35936,7 @@ test.describe('shops screens', () => {
     await page
       .getByText("The author's wallet cannot receive this Bitcoin payment")
       .scrollIntoViewIfNeeded();
+    await heartAtRest(page);
     await shotScreen(page, 'state-shops-heart-cannot-receive');
   });
 

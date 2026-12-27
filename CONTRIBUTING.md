@@ -967,6 +967,12 @@ A run and a measurement build the app in a container of the Playwright image, ta
 and start the app there. A run tests it against the mock api; after a red run its output is in
 `test-results/`.
 
+The baselines are of linux/amd64. On a machine of another kind a screens run takes its browser from
+a second container of linux/amd64, emulated; everything else stays native. Such a machine needs the
+emulation once: `docker run --privileged --rm tonistiigi/binfmt --install amd64`. A screen must not
+depend on how fast the machine is: a test captures a state that lasts, never one that passes by, and
+waits for it by its cause, never for a fixed time.
+
 A measurement sends the request of every asked handler once, against a stand-in for the api that
 answers at once, and takes the time until the whole answer is there. It opens every asked page once
 in a new browser profile against the mock api and takes the largest contentful paint, from the start
