@@ -4,6 +4,7 @@ out/
 coverage/
 playwright-report/
 test-results/
+environment-results/
 .env*
 *.tsbuildinfo
 .DS_Store

@@ -75,6 +75,7 @@ function walletWith(
     downloading: false,
     setupFailed: false,
     retrying: false,
+    keptBalanceSats: null,
   };
 }
 
@@ -468,6 +469,16 @@ describe('MenuAccountHeader', () => {
     expect(balance.contains(profile)).toBe(false);
     fireEvent.click(balance);
     expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the kept balance with a spinner while the wallet still syncs', async () => {
+    signIn();
+    vi.mocked(useWallet).mockReturnValue({ ...walletWith('connecting'), keptBalanceSats: 21_000 });
+    renderWithLocale(<MenuAccountHeader onNavigate={vi.fn()} tight={false} open />);
+    await settle();
+    const link = screen.getByRole('link', { name: "Balance ₿21'000 $21.00 Updating…" });
+    expect(link.querySelector('svg')?.className.baseVal).toContain('animate-spin');
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('shows the ready balance with fiat as a link to /wallet that closes the Menu', async () => {

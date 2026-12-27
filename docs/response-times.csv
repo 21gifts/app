@@ -1,0 +1,249 @@
+endpoint,duration_ms,measured_at,ignored_until
+/,92.0,2026-12-26T14:25:26.196Z,
+GET /.well-known/lnurlp/[username],7.7,2026-12-26T16:46:14.392Z,
+GET /.well-known/nostr.json,6.4,2026-12-26T14:25:17.270Z,
+/404,124.0,2026-12-26T14:26:21.386Z,2027-01-25T08:00:00Z
+/[npub],92.0,2026-12-26T14:25:30.680Z,
+/about,64.0,2026-12-26T16:46:16.068Z,
+POST /auth/passkey/authenticate/begin,5.7,2026-12-26T14:25:17.277Z,
+POST /auth/passkey/authenticate/finish,6.5,2026-12-26T14:25:17.283Z,
+POST /auth/passkey/recovery/begin,5.5,2026-12-26T14:25:17.289Z,
+POST /auth/passkey/recovery/finish,5.9,2026-12-26T14:25:17.295Z,
+POST /auth/passkey/register/begin,6.5,2026-12-26T14:25:17.301Z,
+POST /auth/passkey/register/finish,5.1,2026-12-26T14:25:17.307Z,
+POST /auth/passkey/replace/begin,5.0,2026-12-26T14:25:17.313Z,
+POST /auth/passkey/replace/finish,5.5,2026-12-26T14:25:17.318Z,
+POST /auth/passkey/seed/begin,4.7,2026-12-26T14:25:17.323Z,
+POST /auth/passkey/seed/finish,5.9,2026-12-26T14:25:17.328Z,
+GET /banners/[accountId],5.8,2026-12-26T14:25:17.334Z,
+GET /banners/me,5.0,2026-12-26T14:25:17.340Z,
+PUT /banners/me,4.5,2026-12-26T14:25:17.345Z,
+/contact,132.0,2026-12-26T14:25:31.574Z,2027-01-25T08:00:00Z
+POST /contact/submit,4.3,2026-12-26T14:25:17.350Z,
+GET /conversations,6.8,2026-12-26T14:25:17.393Z,
+POST /conversations,4.3,2026-12-26T14:25:17.400Z,
+GET /conversations/[id],4.0,2026-12-26T14:25:17.380Z,
+POST /conversations/[id],4.9,2026-12-26T14:25:17.384Z,
+POST /conversations/[id]/invoice,5.5,2026-12-26T14:25:17.354Z,
+GET /conversations/[id]/messages/[messageId]/photo,4.1,2026-12-26T14:25:17.365Z,
+GET /conversations/[id]/messages/[messageId]/photo/[file],5.6,2026-12-26T14:25:17.360Z,
+POST /conversations/[id]/messages/[messageId]/translate,5.2,2026-12-26T14:25:17.370Z,
+POST /conversations/[id]/read,4.6,2026-12-26T14:25:17.375Z,
+GET /conversations/moderator-group,4.5,2026-12-26T14:25:17.389Z,
+POST /diagnostics,3.7,2026-12-26T14:25:17.405Z,
+/donate,44.0,2026-12-26T14:25:32.474Z,
+PUT /fond/deposit-address,4.4,2026-12-26T14:25:17.408Z,
+GET /fond/payouts,4.6,2026-12-26T14:25:17.418Z,
+POST /fond/payouts/[id]/invoice,4.7,2026-12-26T14:25:17.413Z,
+/fonds/[username],128.0,2026-12-26T14:25:33.342Z,2027-01-25T08:00:00Z
+GET /fonds/[username]/summary,6.2,2026-12-26T14:25:17.422Z,
+GET /forum/accounts/by-username/[username],5.2,2026-12-26T14:25:17.429Z,
+GET /forum/members/[accountId],5.3,2026-12-26T14:25:17.455Z,
+GET /forum/members/[accountId]/activity,5.3,2026-12-26T14:25:17.434Z,
+GET /forum/members/[accountId]/credits,5.8,2026-12-26T14:25:17.439Z,
+GET /forum/members/[accountId]/posts,4.1,2026-12-26T14:25:17.445Z,
+GET /forum/members/[accountId]/replies,5.1,2026-12-26T14:25:17.450Z,
+GET /forum/members/[accountId]/shops,5.4,2026-12-26T14:25:17.460Z,
+GET /forum/mentions,4.8,2026-12-26T14:25:17.466Z,
+GET /forum/messages,5.0,2026-12-26T14:25:17.523Z,
+POST /forum/messages,4.7,2026-12-26T14:25:17.528Z,
+DELETE /forum/messages/[id],6.4,2026-12-26T14:25:17.499Z,
+GET /forum/messages/[id],5.2,2026-12-26T14:25:17.494Z,
+GET /forum/messages/[id]/edits,5.8,2026-12-26T14:25:17.470Z,
+PATCH /forum/messages/[id]/photos,6.5,2026-12-26T14:25:17.476Z,
+PATCH /forum/messages/[id]/place,4.5,2026-12-26T14:25:17.483Z,
+GET /forum/messages/[id]/replies,6.0,2026-12-26T14:25:17.488Z,
+PATCH /forum/messages/[id]/shop-account,4.1,2026-12-26T14:25:17.506Z,
+PATCH /forum/messages/[id]/text,4.4,2026-12-26T14:25:17.510Z,
+GET /forum/messages/hidden,4.5,2026-12-26T14:25:17.514Z,
+GET /forum/messages/places,4.3,2026-12-26T14:25:17.519Z,
+GET /forum/messages/shops/public,4.8,2026-12-26T14:25:17.533Z,
+GET /forum/notifications,4.6,2026-12-26T14:25:17.558Z,
+POST /forum/notifications/[id]/read,4.4,2026-12-26T14:25:17.538Z,
+POST /forum/notifications/read-all,5.0,2026-12-26T14:25:17.542Z,
+POST /forum/notifications/read-by-message,4.9,2026-12-26T14:25:17.547Z,
+POST /forum/notifications/read-visible,5.2,2026-12-26T14:25:17.552Z,
+POST /funding/admit,5.4,2026-12-26T14:25:17.563Z,
+GET /funding/applications,4.7,2026-12-26T14:25:17.574Z,
+GET /funding/applications/[accountId],5.5,2026-12-26T14:25:17.568Z,
+POST /funding/apply,5.1,2026-12-26T14:25:17.578Z,
+GET /funding/daily-roster,5.0,2026-12-26T14:25:17.631Z,
+POST /funding/daily-roster/comment,5.0,2026-12-26T14:25:17.584Z,
+POST /funding/daily-roster/moderators,5.1,2026-12-26T14:25:17.601Z,
+POST /funding/daily-roster/moderators/delete,6.3,2026-12-26T14:25:17.589Z,
+POST /funding/daily-roster/moderators/payments,5.9,2026-12-26T14:25:17.595Z,
+POST /funding/daily-roster/moderators/update,5.3,2026-12-26T14:25:17.606Z,
+POST /funding/daily-roster/payments,4.7,2026-12-26T14:25:17.612Z,
+POST /funding/daily-roster/recipients,5.0,2026-12-26T14:25:17.622Z,
+POST /funding/daily-roster/recipients/delete,5.0,2026-12-26T14:25:17.617Z,
+POST /funding/daily-roster/recipients/update,4.4,2026-12-26T14:25:17.627Z,
+GET /funding/goal,5.3,2026-12-26T14:25:17.636Z,
+GET /funding/payout-days,5.8,2026-12-26T14:25:17.642Z,
+GET /funding/places,6.7,2026-12-26T14:25:17.648Z,
+POST /funding/reject,4.5,2026-12-26T14:25:17.654Z,
+POST /funding/trial,4.9,2026-12-26T14:25:17.659Z,
+POST /funding/withdraw,5.2,2026-12-26T14:25:17.664Z,
+GET /fx/spot,5.2,2026-12-26T14:25:17.669Z,
+GET /gifts,4.8,2026-12-26T14:25:17.675Z,
+GET /gifts/stats,4.6,2026-12-26T14:25:17.679Z,
+/grants,128.0,2026-12-26T14:25:38.089Z,2027-01-25T08:00:00Z
+/grants/applications,156.0,2026-12-26T14:25:35.242Z,2027-01-25T08:00:00Z
+/grants/applications/[accountId],156.0,2026-12-26T17:37:22.683Z,2027-01-25T08:00:00Z
+/grants/apply,136.0,2026-12-26T14:25:36.196Z,2027-01-25T08:00:00Z
+/grants/goals,132.0,2026-12-26T14:25:37.149Z,2027-01-25T08:00:00Z
+/grants/payments/amounts,168.0,2026-12-26T17:37:27.439Z,2027-01-25T08:00:00Z
+/grants/payments/comment,156.0,2026-12-26T17:37:28.464Z,2027-01-25T08:00:00Z
+/grants/payments/moderators,140.0,2026-12-26T17:37:29.383Z,2027-01-25T08:00:00Z
+/habit-tracker,188.0,2026-12-26T14:25:41.885Z,2027-01-25T08:00:00Z
+GET /habits,4.8,2026-12-26T14:25:17.684Z,
+POST /habits,5.5,2026-12-26T14:25:17.689Z,
+/handbook,52.0,2026-12-26T14:25:21.936Z,
+/handbook/endpoints,124.0,2026-12-26T14:25:19.471Z,2027-01-25T08:00:00Z
+/handbook/functions,340.0,2026-12-26T14:25:20.399Z,2027-01-25T08:00:00Z
+/handbook/screens,312.0,2026-12-26T14:25:22.806Z,2027-01-25T08:00:00Z
+GET /healthz,2.3,2026-12-26T14:25:17.695Z,
+GET /l/[code],6.3,2026-12-26T14:25:17.697Z,
+/legal,56.0,2026-12-26T14:25:25.308Z,
+GET /links/[code],6.4,2026-12-26T14:25:17.703Z,
+POST /lnurl/invoice,5.1,2026-12-26T14:25:17.710Z,
+POST /lnurl/pay-request,4.2,2026-12-26T14:25:17.715Z,
+GET /lnurlp/[username]/invoice,5.0,2026-12-26T14:25:17.720Z,
+POST /lnurlpay/[pubkey],3.9,2026-12-26T14:25:17.735Z,
+GET /lnurlpay/[pubkey]/metadata,4.5,2026-12-26T14:25:17.725Z,
+POST /lnurlpay/[pubkey]/recover,5.1,2026-12-26T14:25:17.729Z,
+POST /lnurlpay/[pubkey]/transfer,5.9,2026-12-26T14:25:17.739Z,
+/loans/repay,184.0,2026-12-26T14:25:42.865Z,2027-01-25T08:00:00Z
+/login,108.0,2026-12-26T14:25:43.841Z,2027-01-25T08:00:00Z
+GET /maps/key,3.0,2026-12-26T14:25:17.745Z,
+GET /me,4.3,2026-12-26T14:25:17.866Z,
+PUT /me/about,5.3,2026-12-26T14:25:17.752Z,
+GET /me/about/photo,4.4,2026-12-26T14:25:17.748Z,
+GET /me/activity,4.4,2026-12-26T14:25:17.758Z,
+POST /me/amount-unit,4.3,2026-12-26T14:25:17.762Z,
+POST /me/events,4.5,2026-12-26T14:25:17.767Z,
+POST /me/fiat,4.3,2026-12-26T14:25:17.771Z,
+POST /me/forum-laws-dismissed,3.1,2026-12-26T14:25:17.775Z,
+POST /me/heart-notifications,4.5,2026-12-26T14:25:17.779Z,
+POST /me/heart-sats,7.0,2026-12-26T14:25:17.783Z,
+GET /me/held-shares,3.1,2026-12-26T14:25:17.808Z,
+DELETE /me/held-shares/[id],5.4,2026-12-26T14:25:17.802Z,
+PUT /me/held-shares/[id],5.0,2026-12-26T14:25:17.797Z,
+PUT /me/held-shares/[id]/owner,6.5,2026-12-26T14:25:17.790Z,
+GET /me/loans,4.5,2026-12-26T14:25:17.811Z,
+POST /me/locale,4.6,2026-12-26T14:25:17.815Z,
+POST /me/location,4.3,2026-12-26T14:25:17.820Z,
+POST /me/name,5.6,2026-12-26T14:25:17.824Z,
+POST /me/notification-level,6.1,2026-12-26T14:25:17.830Z,
+POST /me/passkey-renew/ack,5.3,2026-12-26T14:25:17.836Z,
+POST /me/passkey-renew/report,5.0,2026-12-26T14:25:17.842Z,
+GET /me/previous-wallets,3.7,2026-12-26T14:25:17.852Z,
+DELETE /me/previous-wallets/[sparkPubkey],5.1,2026-12-26T14:25:17.847Z,
+DELETE /me/push-subscriptions,3.4,2026-12-26T14:25:17.860Z,
+POST /me/push-subscriptions,4.0,2026-12-26T14:25:17.856Z,
+PUT /me/recovery-share,2.8,2026-12-26T14:25:17.863Z,
+POST /me/rules-agreement,4.3,2026-12-26T14:25:17.871Z,
+POST /me/setup/skip,4.4,2026-12-26T14:25:17.875Z,
+POST /me/username,4.4,2026-12-26T14:25:17.879Z,
+PUT /me/wallet,5.8,2026-12-26T14:25:17.898Z,
+POST /me/wallet-backup-seen,4.8,2026-12-26T14:25:17.904Z,
+POST /me/wallet-intro-seen,5.1,2026-12-26T14:25:17.908Z,
+POST /me/wallet/counterparties,4.6,2026-12-26T14:25:17.884Z,
+POST /me/wallet/hearts,4.4,2026-12-26T14:25:17.889Z,
+POST /me/wallet/report,4.5,2026-12-26T14:25:17.893Z,
+/members/[accountId],172.0,2026-12-26T14:25:44.782Z,2027-01-25T08:00:00Z
+/members/[accountId]/verify,176.0,2026-12-26T17:37:34.262Z,2027-01-25T08:00:00Z
+/messages,160.0,2026-12-26T14:25:49.502Z,2027-01-25T08:00:00Z
+/messages/[id],184.0,2026-12-26T17:37:36.186Z,2027-01-25T08:00:00Z
+GET /messages/[id]/[file],4.0,2026-12-26T14:25:17.914Z,
+/messages/[id]/author,152.0,2026-12-26T17:37:35.259Z,2027-01-25T08:00:00Z
+POST /messages/[id]/invoice,4.1,2026-12-26T14:25:17.918Z,
+GET /messages/[id]/photo,4.2,2026-12-26T14:25:17.926Z,
+GET /messages/[id]/photo.jpg,4.9,2026-12-26T14:25:17.930Z,
+GET /messages/[id]/photo/[file],3.8,2026-12-26T14:25:17.922Z,
+GET /messages/[id]/repayment,6.0,2026-12-26T14:25:17.945Z,
+POST /messages/[id]/repayment,4.8,2026-12-26T14:25:17.951Z,
+/messages/[id]/repayment-list,148.0,2026-12-26T17:37:37.196Z,2027-01-25T08:00:00Z
+POST /messages/[id]/repayment/close,4.8,2026-12-26T14:25:17.935Z,
+POST /messages/[id]/repayment/due,5.1,2026-12-26T14:25:17.940Z,
+GET /messages/compose-target,4.8,2026-12-26T14:25:17.956Z,
+GET /messages/stats,4.9,2026-12-26T14:25:17.961Z,
+/moderate,144.0,2026-12-26T14:25:55.253Z,2027-01-25T08:00:00Z
+/moderate/applications,164.0,2026-12-26T14:25:51.382Z,2027-01-25T08:00:00Z
+/moderate/applications/[accountId],160.0,2026-12-26T17:37:39.078Z,2027-01-25T08:00:00Z
+/moderate/group,176.0,2026-12-26T17:37:41.027Z,2027-01-25T08:00:00Z
+/moderate/handbook,140.0,2026-12-26T14:25:53.315Z,2027-01-25T08:00:00Z
+/moderate/hidden,176.0,2026-12-26T14:25:54.271Z,2027-01-25T08:00:00Z
+/moderate/payouts,152.0,2026-12-26T14:25:56.196Z,2027-01-25T08:00:00Z
+/moderate/proposals,160.0,2026-12-26T14:25:57.153Z,2027-01-25T08:00:00Z
+/moderate/shops,144.0,2026-12-26T14:25:58.125Z,2027-01-25T08:00:00Z
+POST /monitoring,3.8,2026-12-26T14:25:17.971Z,
+POST /monitoring/csp,4.6,2026-12-26T14:25:17.966Z,
+/notifications,136.0,2026-12-26T14:25:59.081Z,2027-01-25T08:00:00Z
+GET /pay/[username],4.2,2026-12-26T14:25:17.990Z,
+GET /pay/[username]/charges/[id],4.3,2026-12-26T14:25:17.975Z,
+POST /pay/[username]/invoice,5.0,2026-12-26T14:25:17.979Z,
+POST /pay/[username]/payment,5.5,2026-12-26T14:25:17.984Z,
+GET /pay/charges/[id],4.9,2026-12-26T14:25:17.994Z,
+GET /pictures/[accountId],3.9,2026-12-26T14:25:17.999Z,
+GET /pictures/me,4.0,2026-12-26T14:25:18.003Z,
+PUT /pictures/me,4.3,2026-12-26T14:25:18.007Z,
+/pl,144.0,2026-12-26T17:37:48.763Z,2027-01-25T08:00:00Z
+/pos,132.0,2026-12-26T14:26:01.837Z,2027-01-25T08:00:00Z
+/pos/amount,140.0,2026-12-26T14:26:00.926Z,2027-01-25T08:00:00Z
+DELETE /pos/charge,3.8,2026-12-26T14:25:18.020Z,
+GET /pos/charge,4.0,2026-12-26T14:25:18.011Z,
+POST /pos/charge,4.1,2026-12-26T14:25:18.015Z,
+/profile,152.0,2026-12-26T14:26:03.737Z,2027-01-25T08:00:00Z
+/profile/apply,152.0,2026-12-26T14:26:02.781Z,2027-01-25T08:00:00Z
+GET /public-messages/[id],5.2,2026-12-26T14:25:18.048Z,
+GET /public-messages/[id]/external-credits,2.8,2026-12-26T14:25:18.023Z,
+GET /public-messages/[id]/external-posts,4.6,2026-12-26T14:25:18.026Z,
+GET /public-messages/[id]/external-profile,4.5,2026-12-26T14:25:18.031Z,
+GET /public-messages/[id]/external-replies,4.2,2026-12-26T14:25:18.036Z,
+GET /public-messages/[id]/external-shops,3.8,2026-12-26T14:25:18.040Z,
+GET /public-messages/[id]/replies,4.0,2026-12-26T14:25:18.044Z,
+GET /push/vapid-public,3.9,2026-12-26T14:25:18.053Z,
+/recover,40.0,2026-12-26T14:26:04.651Z,
+/rules,52.0,2026-12-26T14:26:05.496Z,
+/security,136.0,2026-12-26T14:26:06.346Z,2027-01-25T08:00:00Z
+/settings,184.0,2026-12-26T14:26:08.279Z,2027-01-25T08:00:00Z
+/settings/held-shares,172.0,2026-12-26T14:26:07.292Z,2027-01-25T08:00:00Z
+/settings/previous-wallets/[sparkPubkey],172.0,2026-12-26T17:37:58.235Z,2027-01-25T08:00:00Z
+/settings/social-recovery,148.0,2026-12-26T14:26:10.154Z,2027-01-25T08:00:00Z
+/setup/name,124.0,2026-12-26T14:26:11.056Z,2027-01-25T08:00:00Z
+/setup/rules,140.0,2026-12-26T14:26:11.957Z,2027-01-25T08:00:00Z
+/setup/username,228.0,2026-12-26T14:26:12.868Z,2027-01-25T08:00:00Z
+/shops,176.0,2026-12-26T14:26:13.918Z,2027-01-25T08:00:00Z
+GET /shops/activity,4.0,2026-12-26T14:25:18.057Z,
+GET /shops/activity/shops,3.8,2026-12-26T14:25:18.061Z,
+GET /shops/list,3.8,2026-12-26T14:25:18.065Z,
+/statistics,144.0,2026-12-26T14:26:14.903Z,2027-01-25T08:00:00Z
+/stats,56.0,2026-12-26T14:25:28.060Z,
+/stats/[day],68.0,2026-12-26T14:25:27.190Z,
+/stats/wallet,56.0,2026-12-26T14:25:28.948Z,
+/terms,52.0,2026-12-26T14:25:29.838Z,
+GET /translate,4.0,2026-12-26T14:25:18.069Z,
+POST /translate,5.0,2026-12-26T14:25:18.073Z,
+/trust-chain,128.0,2026-12-26T14:26:15.831Z,2027-01-25T08:00:00Z
+POST /trust/appoint-moderator,5.0,2026-12-26T14:25:18.078Z,
+POST /trust/confirm-moderator,4.7,2026-12-26T14:25:18.083Z,
+GET /trust/graph,3.8,2026-12-26T14:25:18.088Z,
+GET /trust/proposals,4.5,2026-12-26T14:25:18.092Z,
+POST /trust/propose-moderator,5.3,2026-12-26T14:25:18.097Z,
+POST /trust/reject-moderator,4.8,2026-12-26T14:25:18.102Z,
+POST /trust/verify,3.7,2026-12-26T14:25:18.107Z,
+GET /verify/[paymentHash],3.9,2026-12-26T14:25:18.111Z,
+GET /view-key/[viewKey],5.5,2026-12-26T14:25:18.137Z,
+GET /view-key/[viewKey]/about/photo,4.2,2026-12-26T14:25:18.115Z,
+GET /view-key/[viewKey]/activity,4.1,2026-12-26T14:25:18.119Z,
+GET /view-key/[viewKey]/credits,4.7,2026-12-26T14:25:18.123Z,
+GET /view-key/[viewKey]/posts,4.7,2026-12-26T14:25:18.128Z,
+GET /view-key/[viewKey]/replies,3.8,2026-12-26T14:25:18.133Z,
+GET /view-key/[viewKey]/shops,4.1,2026-12-26T14:25:18.142Z,
+/view/[viewKey],152.0,2026-12-26T14:26:16.737Z,2027-01-25T08:00:00Z
+/wallet,156.0,2026-12-26T14:26:17.668Z,2027-01-25T08:00:00Z
+/wallet/payment,224.0,2026-12-26T17:38:07.794Z,2027-01-25T08:00:00Z
+/wallet/phrase,140.0,2026-12-26T14:26:19.524Z,2027-01-25T08:00:00Z
+GET /wallets/stats,3.6,2026-12-26T14:25:18.146Z,
+GET /wallets/usage,2.3,2026-12-26T14:25:18.150Z,
+/welcome,152.0,2026-12-26T14:26:20.430Z,2027-01-25T08:00:00Z

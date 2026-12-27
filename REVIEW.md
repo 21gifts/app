@@ -84,7 +84,11 @@ view, or point of sale QR is hidden on a smartphone. Detection is
 `isSmartphoneUserAgent`, not viewport width. The member's own address QR
 shown when the balance is too low, and the one in the `/wallet` Receive view,
 follow the profile rule. That is not a
-reason to reject. Reject a screen or string that names another wallet or
+reason to reject. The move-funds sheet's **Open my other wallet** (smartphone
+only: a fresh invoice with no amount from the member's own wallet, handed over
+with a generic `lightning:` link, with **Copy my address** kept as the
+fallback) is the one owner-approved exception and is not a reason to reject;
+the same on any other member screen is. Reject a screen or string that names another wallet or
 lets a member link an external address.
 See CONTRIBUTING.md “Payment QR vs wallet links”.
 
@@ -99,12 +103,12 @@ These must be green on the PR. A missing or red gate is rejected:
 - `npm run screenshot:check`
 - `npm run test:coverage`
 - `npm run build`
-- `npm run e2e` locally (behavior + four visual combos). CI splits that
-  into `E2E (behavior)` plus `Visual (desktop-light|desktop-dark|mobile-light|mobile-dark)`;
-  all must be green. `E2E (behavior)` is green only when its three shard jobs
-  `E2E (behavior, shard 1/3)` to `3/3` are green. Each `Visual (<combo>)` is green
-  only when all sixteen visual shard jobs (`Visual (<combo>, shard 1/4)` to `4/4`)
-  are green.
+- `node --test scripts/lists/lists.test.mjs`
+- `node scripts/heavy-runs/check.mjs --base origin/develop` and
+  `node scripts/response-times/check.mjs --base origin/develop`: every touched heavy test run is
+  green and every touched response time is measured, after the last change. In CI this is
+  `E2E (behavior)`; each `Visual (<combo>)` is green only when that job is. An ignored row needs its
+  cause in the pull request; see CONTRIBUTING.md “Heavy test runs and response times”.
 
 ## Other CONTRIBUTING rules
 

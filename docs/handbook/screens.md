@@ -9,7 +9,7 @@ Every variant below is captured in all four Linux Chromium combos (desktop/mobil
 ## Screen: /
 
 - **URL:** `/` — public marketing landing (no auth gate).
-- **What the user sees:** Dark 21.gifts header with the wordmark top-left (`/` when unsigned, `/welcome` when a session is hydrated) and no back arrow, whatever this tab showed before, and a language switcher. The hero offers **Ask for help** (`/login`) first and **Send help** (the localized `/donate`) second, with a labeled non-interactive preview of a post. Directly under the hero, the `HomeShops` block uses the same paper, ink, and card tokens as How it works. It lists only shops whose tech provider is exactly 21.gifts. Country, blockchain, asset, and activity filters appear only when the loaded shops differ on that field. The Name filter (SPAR or Others) appears only when both groups occur. Map and Table use `SegmentedControl`. The map clusters overlapping pins, draws no road-number shields, and the table sorts from its column headers. Below `sm`, the table shows Name, Location, and Activity, with shop and country stacked below the name when those columns exist. From `sm`, shop and country are separate sortable columns. A matching shop id links to `/{npub}` on this site. Then How it works, discovery, Why, Happyland (four photographs, an unlinked source paragraph, and three observations), support for the 21.gifts project at the platform account's own address (shown only when the build names that account; distinct from `/donate`), and the FAQ with only one answer open at a time. **Install app** appears in the header and after Send help only for iPhone Safari/Chrome/Firefox/Edge (not standalone, not in-app) or when Chromium fires `beforeinstallprompt`; idle visual snapshots stay without it because the control renders `null` until after mount detection.
+- **What the user sees:** Dark 21.gifts header with the wordmark top-left (`/` when unsigned, `/welcome` when a session is hydrated) and no back arrow, whatever this tab showed before, and a language switcher. The hero offers **Ask for help** (`/login`) first and **Send help** (the localized `/donate`) second, with a labeled non-interactive preview of a post. Directly under the hero, the `HomeShops` block uses the same paper, ink, and card tokens as How it works. It lists the listed 21.gifts shops from the public shop list (`GET /forum/messages/shops/public`); every one of them is paid in Bitcoin over Lightning, so there is no blockchain, asset, or activity filter. The Country filter appears only when the shops are in more than one country. Map and Table use `SegmentedControl`. The map clusters overlapping pins, draws every pin in the same color, draws no road-number shields, and the table sorts from its column headers. Below `sm`, the table shows Name and Location, with the country stacked below the name when the Country column exists. From `sm`, Country is a separate sortable column. Each shop name links to `/{npub}` on this site, and a shop with a photo shows it at the top of its map popup. Then How it works, discovery, Why, Happyland (four photographs, an unlinked source paragraph, and three observations), support for the 21.gifts project at the platform account's own address (shown only when the build names that account; distinct from `/donate`), and the FAQ with only one answer open at a time. **Install app** appears in the header and after Send help only for iPhone Safari/Chrome/Firefox/Edge (not standalone, not in-app) or when Chromium fires `beforeinstallprompt`; idle visual snapshots stay without it because the control renders `null` until after mount detection.
 - **Actions:** Read the pitch, change language, open login, open Send help, optionally install the app (Chromium prompt or iPhone three-step Share sheet), jump to in-page sections, open About, open Stats, open Legal & Privacy, open Terms of Use, open the Handbook.
 - **Calls:** `Home` (`src/app/(marketing)/page.tsx`) inside `MarketingLayout`, `LanguageSwitcher`, `PwaInstall`, `HappylandSection`, `HappylandPhoto`, `HomeShops`, `ProfileChromeLeft`.
 
@@ -87,69 +87,21 @@ The hero **Install app** button on iPhone opens the dialog **Add 21.gifts to you
 
 ### Variant: shops-table
 
-The shops block under the hero is on the table. The visible filters and a Map/Table control are shown with Table selected; on a phone the control sits above the filters, and on a wider screen the filters come first. The table lists only shops whose tech provider is exactly 21.gifts. With this fixture the columns are Name, Location, Country, Shop, and Activity. The table has no Tech provider column. The CSV download still includes Tech provider.
+The shops block under the hero is on the table. The Country filter and a Map/Table control are shown with Table selected; on a phone the control sits above the filter, and on a wider screen the filter comes first. With this fixture the columns are Name, Location, and Country. There is no Shop, Activity, or Tech provider column.
 
 ![21.gifts home shops table](images/root-shops-table.png)
 
-### Variant: shops-blockchain
-
-The shops block under the hero has the Blockchain list open. The listbox option Bitcoin is visible. Country, Name, Blockchain, Asset, and Activity stay in that order, and Map stays selected. Map tiles are hidden.
-
-![21.gifts home shops blockchain](images/root-shops-blockchain.png)
-
-### Variant: shops-asset
-
-Bitcoin is already chosen. The Asset list is open and the listbox option BTC is visible. Map stays selected. Map tiles are hidden.
-
-![21.gifts home shops asset](images/root-shops-asset.png)
-
-### Variant: shops-activity
-
-The Activity list is open and the listbox option Daily is visible. Map stays selected. Activity is not sent on the places query. Map tiles are hidden.
-
-![21.gifts home shops activity](images/root-shops-activity.png)
-
 ### Variant: shops-country-open
 
-The Country list is open. The option Philippines is visible. Kenya is listed. Switzerland is not, because no loaded 21.gifts shop is in Switzerland. Map stays selected. Map tiles are hidden.
+The Country list is open. The option Philippines is visible. Kenya is listed. Switzerland is not, because no loaded shop is in Switzerland. Map stays selected. Map tiles are hidden.
 
 ![21.gifts home shops country open](images/root-shops-country-open.png)
 
-### Variant: shops-name-open
-
-The Name list is open. The option shows the localized others label (`homeShops.otherShops`). SPAR is listed. Map stays selected. Map tiles are hidden.
-
-![21.gifts home shops name open](images/root-shops-name-open.png)
-
 ### Variant: shops-country-selected
 
-The shops block under the hero is on the table. Filters and a Map/Table control are shown with Table selected; on a phone the control sits above the filters, and on a wider screen the filters come first. The Country combobox shows Philippines, the localized country name.
+The shops block under the hero is on the table. The Country filter and a Map/Table control are shown with Table selected; on a phone the control sits above the filter, and on a wider screen the filter comes first. The Country combobox shows Philippines, the localized country name.
 
 ![21.gifts home shops country selected](images/root-shops-country-selected.png)
-
-### Variant: shops-name-selected
-
-The shops block under the hero is on the table. Filters and a Map/Table control are shown with Table selected; on a phone the control sits above the filters, and on a wider screen the filters come first. The Name combobox shows SPAR.
-
-![21.gifts home shops name selected](images/root-shops-name-selected.png)
-
-### Variant: shops-blockchain-selected
-
-The shops block under the hero is on the table. Filters and a Map/Table control are shown with Table selected; on a phone the control sits above the filters, and on a wider screen the filters come first. The Blockchain combobox is closed and its text includes Bitcoin. The listbox is not open.
-
-![21.gifts home shops blockchain selected](images/root-shops-blockchain-selected.png)
-
-### Variant: shops-asset-selected
-
-The shops block under the hero is on the table. Filters and a Map/Table control are shown with Table selected; on a phone the control sits above the filters, and on a wider screen the filters come first. Blockchain Bitcoin is chosen. The Asset list is closed and the Asset combobox text includes BTC.
-
-![21.gifts home shops asset selected](images/root-shops-asset-selected.png)
-
-### Variant: shops-activity-selected
-
-The shops block under the hero is on the table. Filters and a Map/Table control are shown with Table selected; on a phone the control sits above the filters, and on a wider screen the filters come first. The Activity list is closed and its text includes Daily. Activity is not sent on the places query.
-
-![21.gifts home shops activity selected](images/root-shops-activity-selected.png)
 
 ### Variant: shops-sorted-desc
 
@@ -181,39 +133,15 @@ The table is sorted by Country, descending. From `sm`, the Country column header
 
 ![21.gifts home shops sorted by country descending](images/root-shops-sorted-country-desc.png)
 
-### Variant: shops-sorted-shop-asc
-
-The table is sorted by Shop, ascending. From `sm`, the Shop column header has aria-sort ascending, and its triangle points up. On phones the Shop column is hidden; the rows remain in ascending shop order, shown by the shop lines under each name. Name is not the active sort column.
-
-![21.gifts home shops sorted by shop ascending](images/root-shops-sorted-shop-asc.png)
-
-### Variant: shops-sorted-shop-desc
-
-The table is sorted by Shop, descending. From `sm`, the Shop column header has aria-sort descending, and its triangle points down. On phones the Shop column is hidden; the rows remain in descending shop order, shown by the shop lines under each name. Name is not the active sort column.
-
-![21.gifts home shops sorted by shop descending](images/root-shops-sorted-shop-desc.png)
-
-### Variant: shops-sorted-activity-asc
-
-The table is sorted by Activity, ascending. The Activity column header has aria-sort ascending, and its triangle points up. Name is not the active sort column.
-
-![21.gifts home shops sorted by activity ascending](images/root-shops-sorted-activity-asc.png)
-
-### Variant: shops-sorted-activity-desc
-
-The table is sorted by Activity, descending. The Activity column header has aria-sort descending, and its triangle points down. Name is not the active sort column.
-
-![21.gifts home shops sorted by activity descending](images/root-shops-sorted-activity-desc.png)
-
 ### Variant: shops-marker
 
-Map stays selected. The shop marker is open and shows the name Sample as a link. Map tiles are hidden.
+Map stays selected. The shop marker is open and shows the cover photo and the name Sample as a link. Map tiles are hidden.
 
 ![21.gifts home shops marker](images/root-shops-marker.png)
 
 ### Variant: shops-marker-no-photo
 
-Map stays selected. The shop marker is open and shows the name North without a link and without a photo. Map tiles are hidden.
+Map stays selected. The shop marker is open and shows the name North as a link, without a photo. Map tiles are hidden.
 
 ![21.gifts home shops marker without a photo](images/root-shops-marker-no-photo.png)
 
@@ -235,21 +163,15 @@ Map stays selected. The attribution control is open and shows MapLibre. Map tile
 
 ![21.gifts home shops attribution](images/root-shops-attribution.png)
 
-### Variant: shops-help
-
-Table is selected. The button What the activity words mean is open under that button, inside the window, and shows At least 5 days with a payment within the last 7 days.
-
-![21.gifts home shops help](images/root-shops-help.png)
-
 ### Variant: shops-loading
 
-The filter request has not finished, so the filter comboboxes are not shown yet. The heading is These shops accept Bitcoin through 21.gifts. Map stays selected. The place-list error is not visible. No locations published yet is not visible. The map pane is visible and masked.
+The shop list request has not finished, so the Country filter is not shown yet. The heading is These shops accept Bitcoin through 21.gifts. Map stays selected. The place-list error is not visible. No locations published yet is not visible. The map pane is visible and masked.
 
 ![21.gifts home shops loading](images/root-shops-loading.png)
 
 ### Variant: shops-error
 
-The filter response is status 500. Map stays selected. The alert says Could not load places. Please try again. Try again is visible. No locations published yet is not visible. The map is masked.
+The shop list answers status 503. Map stays selected. The alert says Could not load places. Please try again. Try again is visible. No locations published yet is not visible. The map is masked.
 
 ![21.gifts home shops error](images/root-shops-error.png)
 
@@ -261,19 +183,19 @@ The MapLibre script is aborted, the same way as the behavior test. Table is sele
 
 ### Variant: shops-empty-map
 
-The places response is an empty array. No locations published yet is visible. No filter, help button, or legend is shown. The map stays visible and is masked.
+The shop list is empty. No locations published yet is visible. No filter is shown. The map stays visible and is masked.
 
 ![21.gifts home shops empty map](images/root-shops-empty-map.png)
 
 ### Variant: shops-empty-table
 
-The places response is an empty array and Table is selected. No locations published yet is visible. There is no Sample shop row. No filter or help button is shown.
+The shop list is empty and Table is selected. No locations published yet is visible. There is no Sample shop row. No filter is shown.
 
 ![21.gifts home shops empty table](images/root-shops-empty-table.png)
 
 ### Variant: shops-filters-hidden
 
-The loaded shops do not differ by country, name, blockchain, asset, or activity, so no filter combobox is shown. Table is selected. The columns are Name, Location, and Activity. The help button stays, because shops are loaded.
+The loaded shops are all in one country, so no filter combobox is shown. Table is selected. The columns are Name and Location.
 
 ![21.gifts home shops filters hidden](images/root-shops-filters-hidden.png)
 
@@ -698,6 +620,12 @@ Pinned fixture (`?visual=balance-connecting`, Playwright builds only), not a liv
 Pinned fixture (`?visual=balance-downloading`, Playwright builds only), not a live wallet. Region **Balance** shows the spinner and **Downloading wallet…**: the wallet code is still being downloaded for the first time in this page. On slow mobile data this can take longer than opening the wallet; it has no time limit, it is never cut off, restarted, or replaced by a page reload, and a retry waits on the same download. Once the code is there the line turns into **Opening your wallet…**, and the 30-second limit covers only connecting.
 
 ![21.gifts wallet balance downloading](images/wallet-balance-downloading.png)
+
+### Variant: balance-refreshing
+
+Pinned fixture (`?visual=balance-refreshing`, Playwright builds only), not a live wallet. Region **Balance** shows the balance of the last sync in this browser, `₿21'000` with the default fiat (`$21.00`) under it, and below a small spinner with **Updating…**: the wallet is connected and still syncs. The header shows the same figure with a small spinner. **Payments** and the loans appear once the synced balance has replaced it. Without a kept balance (first open in this browser, another wallet, cleared storage) the region shows **Opening your wallet…** instead.
+
+![21.gifts wallet balance refreshing](images/wallet-balance-refreshing.png)
 
 ### Variant: balance-ready
 
@@ -1126,7 +1054,7 @@ The same first step, opened with **Move Bitcoin from another wallet** in the Rec
 
 ### Variant: move-address
 
-After **Start**: two dots filled, **Send to your 21.gifts address**, the member's own address. On a desktop also **Open your other wallet on your phone, tap Send and scan this code** above the same address QR as Receive; a phone shows no QR. Then **Copy my address** and **I sent it**. No other wallet app is named or opened. The top-left arrow goes back to the first step.
+After **Start**: two dots filled, **Send to your 21.gifts address**, the member's own address. On a desktop also **Open your other wallet on your phone, tap Send and scan this code** above the same address QR as Receive. A phone shows no QR but **Open my other wallet**: as the step opens, the member's own wallet makes a fresh payment request with no amount, with the note **Transfer to your 21.gifts account**, and once it is in, a tap opens the phone's Bitcoin wallet app with it at once, where the member enters the amount; the sheet then waits for the payment. A request close to expiry is renewed first, and the member taps again. Then **Copy my address** (also on a phone, as the fallback) and **I sent it**. No other wallet app is named. The top-left arrow goes back to the first step.
 
 ![21.gifts move Bitcoin, address step](images/wallet-move-address.png)
 
@@ -1135,6 +1063,18 @@ After **Start**: two dots filled, **Send to your 21.gifts address**, the member'
 The address step right after **Copy my address**: the button shows a check mark and **Copied**. After two seconds it says **Copy my address** again.
 
 ![21.gifts move Bitcoin, address copied](images/wallet-move-address-copied.png)
+
+### Variant: move-address-minting
+
+Pinned fixture (`?visual=move-minting`, Playwright builds only): the address step on a phone as it opens, while the member's own wallet makes the payment request. The button is disabled and shows a spinner in front of **Open my other wallet**; **Copy my address** and **I sent it** stay. Once the request is in, the button can be tapped and opens the phone's Bitcoin wallet app at once.
+
+![21.gifts move Bitcoin, making the payment request](images/wallet-move-address-minting.png)
+
+### Variant: move-address-error
+
+The address step on a phone when the member's wallet could not make the payment request (the wallet could not be opened in time, or the request failed): in the button's place **Your 21.gifts wallet could not create a payment request. Try again, or copy your address.** and **Try again**, which asks again. **Copy my address** and **I sent it** stay, so the address can still be copied by hand.
+
+![21.gifts move Bitcoin, payment request failed](images/wallet-move-address-error.png)
 
 ### Variant: move-waiting
 
@@ -5167,6 +5107,12 @@ The open Menu with the wallet open (pin `?visual=balance-ready`) while the spot 
 The open Menu while the wallet opens (pin `?visual=balance-connecting`): two skeleton bars hold the balance corner (`role="status"`, **Opening your wallet…**).
 
 ![21.gifts welcome menu header connecting](images/welcome-menu-header-connecting.png)
+
+### Variant: menu-header-refreshing
+
+The open Menu while the wallet still syncs and this browser kept its last balance (pin `?visual=balance-refreshing`): the corner shows **₿21'000** with its fiat and a small spinner left of it.
+
+![21.gifts welcome menu header refreshing](images/welcome-menu-header-refreshing.png)
 
 ### Variant: menu-header-photo
 
@@ -10026,22 +9972,46 @@ Open thread. The incoming message **Hello @ada** stores a profile mark. **View p
 ## Screen: /notifications
 
 - **URL:** `/notifications` — signed-in notifications for living-room posts, replies, payments, moderator appointment, and moderator proposal. A heart row opens `/messages/{parentId}` and is marked read, the same as a zap. Same onboarding gate as `/welcome`. Public notes stay at `/messages/[id]`. JSON is `/forum/notifications` (Next.js forbids `route.ts` beside this page).
-- **What the user sees:** Chrome is the page-frame header (`ProfileChromeLeft` (the arrow returns to the previous in-app view, or `/welcome` when this tab has none; wordmark → `/welcome`), and Menu, inside the rounded sheet). Fill `AppShell` (`align="center"`). Open **Menu** (see **Signed-in header**) for **Home**, **Balance** (`/wallet`), **Shops**, **Point of sale**, Profile, **Grants**, **Account security**, **Settings**, **Living room rules**, **Habit-Tracker**, **Trust Chain**, **Statistics**, **Notifications**, **Messages**, **Contact**, optional **Install app**, and **Log out**. Heading **Notifications**, a list of posts, replies, payments, hearts, moderator appointment, and moderator proposal (actor `{name} posted` / `{name} replied` / `{name} sent bitcoin` / `{name} sent you a heart` / `{name} proposed a moderator`, or **You are a moderator** without `{name}`; post or reply text or **Photo** / **Photo reaction**; zap amount as stored; appointment or proposal with empty text has no body line; time), empty copy **No notifications yet.**, **Loading…**, or **Try again**. Unread rows (`readAt` absent) are a section headed **Unread** above rows that already have `readAt`, headed **Already seen**. Each section keeps the fetched order, and a section with no rows is omitted. Unread rows are semibold; read rows muted. No composer and no filter. `IntroduceYourselfOverlay` never opens here; only `/welcome` shows it. Visiting this screen / mark-all-read treats notification unread as 0; the badge becomes remaining inbox unread plus remaining staff-room unread (0 or 1). Visiting this screen does not clear staff-room unread. Under the list, in every state, a small muted underlined link **Notification settings**.
-- **Actions:** **Notification settings** opens the Notifications section of `/settings` (`/settings#notifications`) without a page load. Click a `moderator_proposal` row to open `/moderate/proposals` (does **not** mark that notification read). Click a `moderator_appointed` row to open `/welcome` (mark that notification read). Click a `forum_reply` or `forum_mention` row to open `/messages/{replyId}`, and a `forum_post`, `zap`, or `heart` row to open `/messages/{parentId}` (mark that notification read; ids are URI-encoded). The top-left arrow returns to the previous in-app view in this tab, or `/welcome` when this tab has none. One arrow. The wordmark is not that control. Open **Menu** (see **Signed-in header**) for **Home**, **Balance** (`/wallet`), **Shops**, **Point of sale**, Profile, **Grants**, **Account security**, **Settings**, **Living room rules**, **Habit-Tracker**, **Trust Chain**, **Statistics**, **Notifications**, **Messages**, **Contact**, optional **Install app**, or **Log out**. Visiting this screen / mark-all-read treats notification unread as 0; the badge becomes remaining inbox unread plus remaining staff-room unread (0 or 1). Visiting this screen does not clear staff-room unread.
+- **What the user sees:** Chrome is the page-frame header (`ProfileChromeLeft` (the arrow returns to the previous in-app view, or `/welcome` when this tab has none; wordmark → `/welcome`), and Menu, inside the rounded sheet). Fill `AppShell` (`align="center"`). Open **Menu** (see **Signed-in header**) for **Home**, **Balance** (`/wallet`), **Shops**, **Point of sale**, Profile, **Grants**, **Account security**, **Settings**, **Living room rules**, **Habit-Tracker**, **Trust Chain**, **Statistics**, **Notifications**, **Messages**, **Contact**, optional **Install app**, and **Log out**. Heading **Notifications**, then (once the list has loaded) a segmented control **For you** | **Living room** (group name **Notification view**). **For you** is selected on load and lists rows the api marks `personal` (a mention of the member, a heart, a moderator appointment or proposal, a reply to or payment on the member's own note); **Living room** lists every other row (other members' posts, replies, and payments; a row without `personal` from an older api counts as Living room). Each option shows its own unread count as a chip when above zero, with the accessible name **For you, {count} unread** / **Living room, {count} unread**. The choice is not stored. The shown view is a list of posts, replies, payments, hearts, moderator appointment, and moderator proposal (actor `{name} posted` / `{name} replied` / `{name} sent bitcoin` / `{name} sent you a heart` / `{name} proposed a moderator`, or **You are a moderator** without `{name}`; post or reply text or **Photo** / **Photo reaction**; zap amount as stored; appointment or proposal with empty text has no body line; time), the view's empty copy **Nothing for you yet.** or **Nothing from the living room yet.**, **Loading…**, or **Try again** (loading and error show no view control). Inside the shown view, unread rows (`readAt` absent) are a section headed **Unread** above rows that already have `readAt`, headed **Already seen**. Each section keeps the fetched order, and a section with no rows is omitted. Unread rows are semibold; read rows muted. No composer. `IntroduceYourselfOverlay` never opens here; only `/welcome` shows it. Visiting this screen / mark-all-read treats notification unread as 0; the badge becomes remaining inbox unread plus remaining staff-room unread (0 or 1). Visiting this screen does not clear staff-room unread. Under the list, in every state, a small muted underlined link **Notification settings**.
+- **Actions:** **For you** and **Living room** switch the shown view on the page; switching sends no request and marks nothing read. **Notification settings** opens the Notifications section of `/settings` (`/settings#notifications`) without a page load. Click a `moderator_proposal` row to open `/moderate/proposals` (does **not** mark that notification read). Click a `moderator_appointed` row to open `/welcome` (mark that notification read). Click a `forum_reply` or `forum_mention` row to open `/messages/{replyId}`, and a `forum_post`, `zap`, or `heart` row to open `/messages/{parentId}` (mark that notification read; ids are URI-encoded). The top-left arrow returns to the previous in-app view in this tab, or `/welcome` when this tab has none. One arrow. The wordmark is not that control. Open **Menu** (see **Signed-in header**) for **Home**, **Balance** (`/wallet`), **Shops**, **Point of sale**, Profile, **Grants**, **Account security**, **Settings**, **Living room rules**, **Habit-Tracker**, **Trust Chain**, **Statistics**, **Notifications**, **Messages**, **Contact**, optional **Install app**, or **Log out**. Visiting this screen / mark-all-read treats notification unread as 0; the badge becomes remaining inbox unread plus remaining staff-room unread (0 or 1). Visiting this screen does not clear staff-room unread.
 - **Calls:** `AppShell`, `ProfileChromeLeft`, `NotificationsPage`, `NotificationsLoader`, `NotificationsScreen`, `SignedInChrome`, `OnboardingGate`, `fetchNotifications`, `fetchConversations`, `fetchModeratorGroup`, `markNotificationRead`, `markAllNotificationsRead`.
 - **Auth:** Bearer session; `OnboardingGate screen="welcome"`.
 
 ### Variant: default
 
-Loaded list with at least one unread forum reply (actor **Bob**, copy **Bob replied**).
+Loaded list, **For you** selected: one unread reply to the member's own note (actor **Bob**, copy **Bob replied**). **For you** shows the chip **1** (accessible name **For you, 1 unread**); **Living room** shows **2** for two unread posts by other members that this view does not list.
 
 ![21.gifts notifications](images/notifications.png)
 
 ### Variant: empty
 
-No notifications. Copy **No notifications yet.**
+No notifications. **For you** is selected with copy **Nothing for you yet.** Neither option shows a count.
 
 ![21.gifts notifications empty](images/notifications-empty.png)
+
+### Variant: empty-living-room
+
+No notifications, after pressing **Living room**: **Living room** is selected with copy **Nothing from the living room yet.** and no list. Neither option shows a count.
+
+![21.gifts notifications empty living room](images/notifications-empty-living-room.png)
+
+### Variant: for-you-empty
+
+Loaded list with only rows that are not personal, for example while the api does not send `personal` yet: **For you** is selected with copy **Nothing for you yet.** and no list; **Living room** shows the chip **2** (accessible name **Living room, 2 unread**).
+
+![21.gifts notifications for you empty](images/notifications-for-you-empty.png)
+
+### Variant: living-room
+
+After pressing **Living room** on the default list: **Living room** is selected and lists the two unread posts by other members (**Olga posted**, **Otto posted**) under **Unread**. Bob's reply stays under **For you**, which keeps its chip **1**.
+
+![21.gifts notifications living room](images/notifications-living-room.png)
+
+### Variant: living-room-empty
+
+After pressing **Living room** when every row is personal: **Living room** is selected with copy **Nothing from the living room yet.** and no list; **For you** keeps its unread chip.
+
+![21.gifts notifications living room empty](images/notifications-living-room-empty.png)
 
 ### Variant: loading
 
@@ -10057,7 +10027,7 @@ List fetch failed. Button **Try again**. Copy **Could not load notifications. Pl
 
 ### Variant: moderator-proposal
 
-Unread `moderator_proposal` row (actor **Bob**, copy **Bob proposed a moderator**).
+Unread `moderator_proposal` row under **For you** (actor **Bob**, copy **Bob proposed a moderator**; chip **1** on **For you**).
 
 ![21.gifts notifications moderator proposal](images/notifications-moderator-proposal.png)
 

@@ -13,6 +13,7 @@ import {
 } from './no-prf';
 import { pageFrameProblems } from '../src/lib/page-frame';
 import { fulfillSpot, spotRatesFromStats, type SpotRates } from './fx-spot';
+import { MAP_LIBRARY, fulfillMapLibrary } from './map-library';
 import { motionSettled } from './motion';
 import { fulfillStablecoinUnavailable, stubPlainPayLink, stubShopPayment } from './shop-payment';
 import {
@@ -302,6 +303,33 @@ async function centreAtRest(node: Locator): Promise<void> {
   // Scrolling can fold the footer on its own timer. Let that second layout settle as well.
   await restUnfocused(node.page());
   await expect(node).toBeInViewport();
+}
+
+/**
+ * Waits until a pressed heart is back at rest. A refusal arrives while the heart is still filled and
+ * its +1 rises (700 ms), so a capture right after it shows whatever the machine has reached by then.
+ *
+ * @param page - Page under test.
+ */
+async function heartAtRest(page: Page): Promise<void> {
+  await expect(page.locator('.forum-heart-plus-one')).toHaveCount(0);
+  // Leave the clicked heart and drop its focus: the row is captured neutral.
+  await page.mouse.move(0, 0);
+  await restUnfocused(page);
+}
+
+/**
+ * Keeps the check mark of `NpubCopyButton` once the key is copied. The button takes it back after
+ * 1,200 ms, so a slow machine would capture the copy icon again. Call it before the page opens.
+ *
+ * @param page - Page under test.
+ */
+async function holdCopied(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const start = window.setTimeout.bind(window);
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...rest: unknown[]) =>
+      delay === 1_200 ? 0 : start(handler, delay, ...rest)) as typeof window.setTimeout;
+  });
 }
 
 /**
@@ -1253,24 +1281,6 @@ async function expandScrollportForFullShot(page: Page): Promise<void> {
     if (!(port instanceof HTMLElement)) {
       return;
     }
-    const panel = document.querySelector('[data-shops-help-panel]');
-    const button =
-      panel instanceof HTMLElement && panel.id !== ''
-        ? document.querySelector(`[aria-controls="${CSS.escape(panel.id)}"]`)
-        : null;
-    const anchor = button instanceof HTMLElement ? button.getBoundingClientRect() : null;
-    const portBox = port.getBoundingClientRect();
-    const panelBox = panel instanceof HTMLElement ? panel.getBoundingClientRect() : null;
-    // Fixed `top` is a viewport offset. The capture stretches the page, so
-    // that offset paints on the hero. Keep the content offset under the button.
-    const pin =
-      anchor === null || panelBox === null
-        ? null
-        : {
-            top: anchor.bottom - portBox.top + port.scrollTop + 8,
-            left: anchor.left - portBox.left + port.scrollLeft,
-            width: panelBox.width,
-          };
     const height = Math.max(port.scrollHeight, document.documentElement.clientHeight);
     port.style.setProperty('overflow', 'visible', 'important');
     port.style.flex = 'none';
@@ -1279,30 +1289,6 @@ async function expandScrollportForFullShot(page: Page): Promise<void> {
     document.body.style.setProperty('overflow', 'visible', 'important');
     document.documentElement.style.height = `${height}px`;
     document.body.style.height = `${height}px`;
-    if (pin === null || !(panel instanceof HTMLElement)) return;
-    port.scrollTop = 0;
-    port.scrollLeft = 0;
-    const margin = 16;
-    let left = pin.left;
-    if (left + pin.width > port.clientWidth - margin) {
-      left = Math.max(margin, port.clientWidth - margin - pin.width);
-    }
-    panel.style.setProperty('position', 'absolute', 'important');
-    const host =
-      panel.offsetParent instanceof HTMLElement ? panel.offsetParent : document.documentElement;
-    const hostBox = host.getBoundingClientRect();
-    const portNow = port.getBoundingClientRect();
-    const top = portNow.top + pin.top - hostBox.top + host.scrollTop;
-    const side = portNow.left + left - hostBox.left + host.scrollLeft;
-    const rule = document.createElement('style');
-    rule.setAttribute('data-shot-help-pin', '');
-    rule.textContent = [
-      '[data-shops-help-panel]{position:absolute !important;',
-      `top:${top}px !important;left:${side}px !important;`,
-      'bottom:auto !important;right:auto !important;',
-      `width:${pin.width}px !important;margin:0 !important;}`,
-    ].join('');
-    document.head.appendChild(rule);
   });
 }
 
@@ -1350,7 +1336,7 @@ async function sortHomeShops(
  */
 async function sortHomeShopsDesktopColumn(
   page: Page,
-  column: 'Country' | 'Shop',
+  column: 'Country',
   direction: 'ascending' | 'descending',
 ): Promise<void> {
   const viewport = page.viewportSize();
@@ -1366,7 +1352,7 @@ async function sortHomeShopsDesktopColumn(
   }
   const table = page.locator('#shops table');
   await expect(table).toBeVisible();
-  await expect(table.getByRole('columnheader')).toHaveCount(3);
+  await expect(table.getByRole('columnheader')).toHaveCount(2);
   const header = table.locator('th').filter({ hasText: column });
   await expect(header).toBeHidden();
   await expect(header).toHaveAttribute('aria-sort', direction);
@@ -1389,6 +1375,9 @@ async function waitForShopPopupInsideMap(page: Page): Promise<void> {
     );
   });
 }
+
+/** The map library is large: in an emulated browser under load the map needs longer than 20 s. */
+const HOME_MAP_TIMEOUT = 60_000;
 
 async function settleShopMarkers(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -1429,7 +1418,7 @@ async function settleShopMarkers(page: Page): Promise<void> {
       return Number(holder.dataset['shopMarkerStable']) >= 12;
     },
     undefined,
-    { timeout: 10_000, polling: 50 },
+    { timeout: HOME_MAP_TIMEOUT, polling: 50 },
   );
 }
 
@@ -1440,17 +1429,13 @@ const SHOP_PHOTO_PNG = Buffer.from(
 
 /** The browser's broken-image icon moves between captures. Serve one flat picture. */
 async function stubShopPhoto(page: Page): Promise<void> {
-  await page.route(
-    (url) =>
-      url.origin === 'https://dev-api.opencryptopay.io' && url.pathname.startsWith('/map/photos/'),
-    async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'image/png',
-        body: SHOP_PHOTO_PNG,
-      });
-    },
-  );
+  await page.route(/\/messages\/[^/]+\/photo\.jpg$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: SHOP_PHOTO_PNG,
+    });
+  });
 }
 
 async function waitForShopPhoto(page: Page): Promise<void> {
@@ -2578,150 +2563,103 @@ function isHomeMapRequest(url: URL): boolean {
   if (url.hostname.includes('openfreemap.org')) {
     return true;
   }
-  const api =
-    url.hostname === 'api.opencryptopay.io' || url.hostname === 'dev-api.opencryptopay.io';
-  return api && (url.pathname === '/map/filters' || url.pathname === '/map/places');
+  return MAP_LIBRARY.test(url.href) || url.pathname === '/forum/messages/shops/public';
 }
 
-function homeMapFilters(): Record<string, unknown> {
+function homeShop(name: string, extra: Record<string, unknown>): Record<string, unknown> {
   return {
-    activities: ['daily', 'within7Days', 'within30Days', 'olderThan30Days', 'none'],
-    countries: ['CH', 'KE', 'PH'],
-    shopNames: ['Mini', 'SPAR'],
-    techProviders: [
-      {
-        name: '21.gifts',
-        blockchains: ['Bitcoin'],
-        assets: ['BTC'],
-        pairs: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-      },
-      {
-        name: 'DFX.swiss',
-        blockchains: ['Liquid'],
-        assets: ['L-BTC'],
-        pairs: [{ blockchain: 'Liquid', asset: 'L-BTC' }],
-      },
-    ],
+    id: '',
+    name,
+    description: '',
+    lat: 14.6203,
+    lng: 120.958,
+    street: '',
+    houseNumber: '',
+    postalCode: '',
+    city: '',
+    country: 'Philippines',
+    countryCode: 'PH',
+    shopNpub: `npub1${'q'.repeat(58)}`,
+    ...extra,
   };
 }
 
-/** Four 21.gifts shops that differ, plus one hidden DFX desk. */
-function variedHomePlaces(): Record<string, unknown> {
+/**
+ * Four 21.gifts shops in two countries; three share a corner of Manila.
+ *
+ * @param midLng - Longitude of the middle shop of the three.
+ */
+function variedHomeShops(midLng: number): Record<string, unknown> {
   return {
-    places: [
-      {
-        id: `npub1${'q'.repeat(58)}`,
-        name: 'Sample',
-        shopName: 'SPAR',
-        country: 'PH',
-        activity: 'daily',
-        category: 'shopping',
+    shops: [
+      homeShop('Sample', {
+        id: '0b1d7a58-63c4-4f5e-9a51-3a4c5d6e7f01',
         street: 'Nairobi road',
         lat: -1.29,
-        lon: 36.82,
-        techProvider: '21.gifts',
-        coverPhoto: { url: 'https://dev-api.opencryptopay.io/map/photos/sample.jpg' },
-        supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-      },
-      {
-        name: 'North',
-        shopName: null,
-        country: 'PH',
-        activity: 'within7Days',
-        category: 'cafe',
+        lng: 36.82,
+        photoUrl: 'https://api.21.gifts/messages/0b1d7a58-63c4-4f5e-9a51-3a4c5d6e7f01/photo.jpg',
+      }),
+      homeShop('North', {
+        id: '0b1d7a58-63c4-4f5e-9a51-3a4c5d6e7f02',
         street: 'Manila north',
-        lat: 14.6203,
-        lon: 120.958,
-        techProvider: '21.gifts',
-        supports: [{ blockchain: 'Tron', asset: 'USDT' }],
-      },
-      {
-        name: 'Mid',
-        shopName: null,
-        country: 'PH',
-        activity: 'within30Days',
-        category: 'grocery',
+        shopNpub: `npub1${'p'.repeat(58)}`,
+      }),
+      homeShop('Mid', {
+        id: '0b1d7a58-63c4-4f5e-9a51-3a4c5d6e7f03',
         street: 'Manila mid',
         lat: 14.62035,
-        lon: 120.95805,
-        techProvider: '21.gifts',
-        supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-      },
-      {
-        name: 'South',
-        shopName: null,
-        country: 'KE',
-        activity: 'none',
-        category: 'cafe',
+        lng: midLng,
+        shopNpub: `npub1${'z'.repeat(58)}`,
+      }),
+      homeShop('South', {
+        id: '0b1d7a58-63c4-4f5e-9a51-3a4c5d6e7f04',
         street: 'Manila south',
         lat: 14.6204,
-        lon: 120.9581,
-        techProvider: '21.gifts',
-        supports: [{ blockchain: 'Lightning', asset: 'BTC' }],
-      },
-      {
-        name: 'Other desk',
-        techProvider: 'DFX.swiss',
-        id: 'dfx-hidden',
-        country: 'PH',
-        activity: 'daily',
-        lat: 14.7,
-        lon: 121.1,
-      },
+        lng: 120.9581,
+        country: 'Kenya',
+        countryCode: 'KE',
+        shopNpub: `npub1${'a'.repeat(58)}`,
+      }),
     ],
   };
 }
 
-/** Two 21.gifts shops that do not differ on any filter field. */
-function identicalHomePlaces(): Record<string, unknown> {
+/** Two 21.gifts shops in one country. */
+function sameCountryHomeShops(): Record<string, unknown> {
   return {
-    places: [
-      {
-        id: `npub1${'a'.repeat(58)}`,
-        name: 'Ann',
-        shopName: null,
-        country: 'PH',
-        activity: 'daily',
-        category: 'shopping',
+    shops: [
+      homeShop('Ann', {
+        id: '0b1d7a58-63c4-4f5e-9a51-3a4c5d6e7f05',
         street: 'Nairobi road',
         lat: -1.29,
-        lon: 36.82,
-        techProvider: '21.gifts',
-        coverPhoto: { url: 'https://dev-api.opencryptopay.io/map/photos/ann.jpg' },
-        supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-      },
-      {
-        name: 'Bea',
-        shopName: null,
-        country: 'PH',
-        activity: 'daily',
-        category: 'shopping',
-        street: 'Manila north',
-        lat: 14.6203,
-        lon: 120.958,
-        techProvider: '21.gifts',
-        supports: [{ blockchain: 'Bitcoin', asset: 'BTC' }],
-      },
+        lng: 36.82,
+        shopNpub: `npub1${'a'.repeat(58)}`,
+      }),
+      homeShop('Bea', { id: '0b1d7a58-63c4-4f5e-9a51-3a4c5d6e7f06', street: 'Manila north' }),
     ],
   };
 }
 
-async function fulfillHomeMapKind(route: Route, kind: 'varied' | 'identical'): Promise<void> {
+async function fulfillHomeMapKind(
+  route: Route,
+  kind: 'varied' | 'same-country',
+  midLng = 120.95805,
+): Promise<void> {
   const url = new URL(route.request().url());
   if (url.hostname.includes('openfreemap.org')) {
     await route.fulfill({ status: 200, body: '' });
     return;
   }
-  const body =
-    url.pathname === '/map/filters'
-      ? homeMapFilters()
-      : kind === 'identical'
-        ? identicalHomePlaces()
-        : variedHomePlaces();
+  if (MAP_LIBRARY.test(url.href)) {
+    await fulfillMapLibrary(route);
+    return;
+  }
   await route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify(body),
+    body: JSON.stringify(
+      kind === 'same-country' ? sameCountryHomeShops() : variedHomeShops(midLng),
+    ),
   });
 }
 
@@ -2729,23 +2667,41 @@ async function fulfillHomeMap(route: Route): Promise<void> {
   await fulfillHomeMapKind(route, 'varied');
 }
 
-async function fulfillIdenticalHomeMap(route: Route): Promise<void> {
-  await fulfillHomeMapKind(route, 'identical');
+async function fulfillSameCountryHomeMap(route: Route): Promise<void> {
+  await fulfillHomeMapKind(route, 'same-country');
 }
 
-async function stubHomeMap(page: Page): Promise<void> {
-  await page.route((url) => isHomeMapRequest(url), fulfillHomeMap);
+/**
+ * Serves the map and four shops.
+ *
+ * @param page - Page under test.
+ * @param midLng - Longitude of the middle shop in Manila. By default it is exactly halfway: when
+ *   the map is framed on the three, a phone has its pin between two pixels, and it rounds either
+ *   way. A test that shows the three pins moves it to the side its baseline has.
+ */
+async function stubHomeMap(page: Page, midLng?: number): Promise<void> {
+  await page.route(
+    (url) => isHomeMapRequest(url),
+    (route) => fulfillHomeMapKind(route, 'varied', midLng),
+  );
 }
 
-async function stubIdenticalHomeMap(page: Page): Promise<void> {
-  await page.route((url) => isHomeMapRequest(url), fulfillIdenticalHomeMap);
+async function stubSameCountryHomeMap(page: Page): Promise<void> {
+  await page.route((url) => isHomeMapRequest(url), fulfillSameCountryHomeMap);
 }
 
 /** One pin stays outside the Manila cluster when the map is framed on every shop. */
 async function expectOneShopPin(page: Page): Promise<void> {
   const pin = page.locator('#shop-places-map .shop-place-marker:not(.is-clustered)');
-  await expect(pin).toHaveCount(1, { timeout: 20_000 });
+  await expect(pin).toHaveCount(1, { timeout: HOME_MAP_TIMEOUT });
   await expect(pin).toBeVisible();
+}
+
+/** Opens the homepage and waits for its shops: they arrive on their own and make the page taller. */
+async function openHome(page: Page): Promise<void> {
+  await stubHomeMap(page);
+  await page.goto('/');
+  await expectOneShopPin(page);
 }
 
 test.describe('screen baselines', () => {
@@ -2758,8 +2714,7 @@ test.describe('screen baselines', () => {
   });
 
   test('state / mobile-nav', async ({ page }, testInfo) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     if (isMobileProject(testInfo)) {
       await page.getByRole('button', { name: 'Menu' }).click();
       await expect(
@@ -2772,16 +2727,14 @@ test.describe('screen baselines', () => {
   });
 
   test('state / language-open', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await page.getByLabel('Language').click();
     await expect(page.getByRole('option', { name: 'Español' })).toBeVisible();
     await shotScreen(page, 'state-root-language', true, page.locator('#shop-places-map'));
   });
 
   test('state / shops-table', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await page.getByRole('button', { name: 'Table' }).click();
     const table = page.locator('#shops table');
     await expect(table.getByRole('link', { name: 'Sample', exact: true })).toBeVisible();
@@ -2793,7 +2746,7 @@ test.describe('screen baselines', () => {
     } else {
       await expect(table.getByRole('columnheader', { name: 'Country' })).toBeVisible();
     }
-    await expect(page.getByRole('columnheader', { name: 'Tech provider' })).toHaveCount(0);
+    await expect(page.getByRole('columnheader', { name: 'Activity' })).toHaveCount(0);
     await shotScreen(page, 'state-root-shops-table');
   });
 
@@ -2802,11 +2755,11 @@ test.describe('screen baselines', () => {
       (url) => isHomeMapRequest(url),
       async (route) => {
         const requestUrl = new URL(route.request().url());
-        if (requestUrl.pathname === '/map/places') {
+        if (requestUrl.pathname === '/forum/messages/shops/public') {
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
-            body: JSON.stringify({ places: [] }),
+            body: JSON.stringify({ shops: [] }),
           });
           return;
         }
@@ -2815,45 +2768,8 @@ test.describe('screen baselines', () => {
     );
   }
 
-  test('state / shops-blockchain', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('combobox', { name: 'Blockchain', exact: true }).click();
-    await expect(page.getByRole('option', { name: 'Bitcoin' })).toBeVisible();
-    await hideMapTiles(page);
-    await shotScreen(page, 'state-root-shops-blockchain');
-  });
-
-  test('state / shops-asset', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('combobox', { name: 'Blockchain', exact: true }).click();
-    await page.getByRole('option', { name: 'Bitcoin' }).click();
-    const asset = page.getByRole('combobox', { name: 'Asset', exact: true });
-    // The pill sits on the first window's lower edge. The open list is a few
-    // pixels taller than the old one, so one capture flips it above the
-    // heading and the next opens it below. Centering the pill keeps it below.
-    await asset.evaluate((node) => {
-      node.scrollIntoView({ block: 'center', inline: 'nearest' });
-    });
-    await asset.click();
-    await expect(page.getByRole('option', { name: 'BTC' })).toBeVisible();
-    await hideMapTiles(page);
-    await shotScreen(page, 'state-root-shops-asset');
-  });
-
-  test('state / shops-activity', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('combobox', { name: 'Activity', exact: true }).click();
-    await expect(page.getByRole('option', { name: 'Daily' })).toBeVisible();
-    await hideMapTiles(page);
-    await shotScreen(page, 'state-root-shops-activity');
-  });
-
   test('state / shops-country-open', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await page.getByRole('combobox', { name: 'Country', exact: true }).click();
     await expect(page.getByRole('option', { name: 'Philippines' })).toBeVisible();
     await expect(page.getByRole('option', { name: 'Kenya' })).toBeVisible();
@@ -2862,19 +2778,8 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-root-shops-country-open');
   });
 
-  test('state / shops-name-open', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('combobox', { name: 'Name', exact: true }).click();
-    await expect(page.getByRole('option', { name: 'Others' })).toBeVisible();
-    await expect(page.getByRole('option', { name: 'SPAR' })).toBeVisible();
-    await hideMapTiles(page);
-    await shotScreen(page, 'state-root-shops-name-open');
-  });
-
   test('state / shops-country-selected', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await page.getByRole('button', { name: 'Table' }).click();
     await page.getByRole('combobox', { name: 'Country', exact: true }).click();
     await page.getByRole('option', { name: 'Philippines' }).click();
@@ -2884,58 +2789,8 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-root-shops-country-selected');
   });
 
-  test('state / shops-name-selected', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Table' }).click();
-    await page.getByRole('combobox', { name: 'Name', exact: true }).click();
-    await page.getByRole('option', { name: 'SPAR' }).click();
-    await expect(page.getByRole('combobox', { name: 'Name', exact: true })).toContainText('SPAR');
-    await shotScreen(page, 'state-root-shops-name-selected');
-  });
-
-  test('state / shops-blockchain-selected', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Table' }).click();
-    await page.getByRole('combobox', { name: 'Blockchain', exact: true }).click();
-    await page.getByRole('option', { name: 'Bitcoin' }).click();
-    await expect(page.getByRole('combobox', { name: 'Blockchain', exact: true })).toContainText(
-      'Bitcoin',
-    );
-    await expect(page.getByRole('listbox', { name: 'Blockchain' })).toHaveCount(0);
-    await shotScreen(page, 'state-root-shops-blockchain-selected');
-  });
-
-  test('state / shops-asset-selected', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Table' }).click();
-    await page.getByRole('combobox', { name: 'Blockchain', exact: true }).click();
-    await page.getByRole('option', { name: 'Bitcoin' }).click();
-    await page.getByRole('combobox', { name: 'Asset', exact: true }).click();
-    await page.getByRole('option', { name: 'BTC' }).click();
-    await expect(page.getByRole('combobox', { name: 'Asset', exact: true })).toContainText('BTC');
-    await expect(page.getByRole('listbox', { name: 'Asset' })).toHaveCount(0);
-    await shotScreen(page, 'state-root-shops-asset-selected');
-  });
-
-  test('state / shops-activity-selected', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Table' }).click();
-    await page.getByRole('combobox', { name: 'Activity', exact: true }).click();
-    await page.getByRole('option', { name: 'Daily' }).click();
-    await expect(page.getByRole('combobox', { name: 'Activity', exact: true })).toContainText(
-      'Daily',
-    );
-    await expect(page.getByRole('listbox', { name: 'Activity' })).toHaveCount(0);
-    await shotScreen(page, 'state-root-shops-activity-selected');
-  });
-
   test('state / shops-sorted-desc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await page.getByRole('button', { name: 'Table' }).click();
     await page.getByRole('button', { name: 'Location', exact: true }).click();
     await page.getByRole('button', { name: 'Location', exact: true }).click();
@@ -2945,59 +2800,27 @@ test.describe('screen baselines', () => {
   });
 
   test('state / shops-sorted-name-desc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await sortHomeShops(page, 'Name', 'descending');
     await shotScreen(page, 'state-root-shops-sorted-name-desc');
   });
 
   test('state / shops-sorted-location-asc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await sortHomeShops(page, 'Location', 'ascending');
     await shotScreen(page, 'state-root-shops-sorted-location-asc');
   });
 
   test('state / shops-sorted-country-asc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await sortHomeShopsDesktopColumn(page, 'Country', 'ascending');
     await shotScreen(page, 'state-root-shops-sorted-country-asc');
   });
 
   test('state / shops-sorted-country-desc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await sortHomeShopsDesktopColumn(page, 'Country', 'descending');
     await shotScreen(page, 'state-root-shops-sorted-country-desc');
-  });
-
-  test('state / shops-sorted-shop-asc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await sortHomeShopsDesktopColumn(page, 'Shop', 'ascending');
-    await shotScreen(page, 'state-root-shops-sorted-shop-asc');
-  });
-
-  test('state / shops-sorted-shop-desc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await sortHomeShopsDesktopColumn(page, 'Shop', 'descending');
-    await shotScreen(page, 'state-root-shops-sorted-shop-desc');
-  });
-
-  test('state / shops-sorted-activity-asc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await sortHomeShops(page, 'Activity', 'ascending');
-    await shotScreen(page, 'state-root-shops-sorted-activity-asc');
-  });
-
-  test('state / shops-sorted-activity-desc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await sortHomeShops(page, 'Activity', 'descending');
-    await shotScreen(page, 'state-root-shops-sorted-activity-desc');
   });
 
   test('state / shops-marker', async ({ page }) => {
@@ -3005,7 +2828,7 @@ test.describe('screen baselines', () => {
     await stubShopPhoto(page);
     await page.goto('/');
     const marker = page.locator('#shop-places-map .shop-place-marker:not(.is-clustered)');
-    await expect(marker).toHaveCount(1, { timeout: 20_000 });
+    await expect(marker).toHaveCount(1, { timeout: HOME_MAP_TIMEOUT });
     await settleShopMarkers(page);
     await marker.click();
     await expect(page.getByRole('link', { name: 'Sample' })).toBeVisible();
@@ -3021,13 +2844,13 @@ test.describe('screen baselines', () => {
   });
 
   test('state / shops-marker-no-photo', async ({ page }) => {
-    await stubHomeMap(page);
+    await stubHomeMap(page, 120.958049);
     await page.goto('/');
-    await page.getByRole('button', { name: '3 shops' }).click({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'North, Weekly' }).click();
+    await page.getByRole('button', { name: '3 shops' }).click({ timeout: HOME_MAP_TIMEOUT });
+    await page.getByRole('button', { name: 'North', exact: true }).click();
     await expect(page.locator('.shop-popup-name')).toHaveText('North');
-    await expect(page.locator('.maplibregl-popup a.shop-popup-name')).toHaveCount(0);
-    await expect(page.locator('.shop-popup-photo')).toHaveCount(0);
+    await expect(page.locator('.maplibregl-popup a.shop-popup-name')).toHaveCount(1);
+    await expect(page.locator('.maplibregl-popup .shop-popup-photo')).toHaveCount(0);
     await page.mouse.move(0, 0);
     await hideMapTiles(page);
     await unstickStickyChrome(page);
@@ -3039,7 +2862,9 @@ test.describe('screen baselines', () => {
   test('state / shops-cluster', async ({ page }) => {
     await stubHomeMap(page);
     await page.goto('/');
-    await expect(page.getByRole('button', { name: '3 shops' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('button', { name: '3 shops' })).toBeVisible({
+      timeout: HOME_MAP_TIMEOUT,
+    });
     await expect(
       page.locator('#shop-places-map .shop-place-marker:not(.is-clustered)'),
     ).toHaveCount(1);
@@ -3050,7 +2875,7 @@ test.describe('screen baselines', () => {
   });
 
   test('state / shops-pins', async ({ page }) => {
-    await stubHomeMap(page);
+    await stubHomeMap(page, 120.958051);
     await page.goto('/');
     await page.getByRole('button', { name: '3 shops' }).click();
     await expect(
@@ -3067,7 +2892,7 @@ test.describe('screen baselines', () => {
     await stubHomeMap(page);
     await page.goto('/');
     const attribution = page.locator('#shop-places-map .maplibregl-ctrl-attrib');
-    await expect(attribution).toBeVisible({ timeout: 20_000 });
+    await expect(attribution).toBeVisible({ timeout: HOME_MAP_TIMEOUT });
     // MapLibre renders the toggle as an empty summary. Playwright does not
     // resolve that summary as a button, so the test clicks the summary itself.
     const toggleAttribution = attribution.locator('summary');
@@ -3092,23 +2917,12 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-root-shops-attribution');
   });
 
-  test('state / shops-help', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Table' }).click();
-    await page.getByRole('button', { name: 'What the activity words mean' }).click();
-    await expect(
-      page.getByText('At least 5 days with a payment within the last 7 days.'),
-    ).toBeVisible();
-    await shotScreen(page, 'state-root-shops-help');
-  });
-
   test('state / shops-loading', async ({ page }) => {
     await page.route(
       (url) => isHomeMapRequest(url),
       async (route) => {
         const requestUrl = new URL(route.request().url());
-        if (requestUrl.pathname === '/map/filters') {
+        if (requestUrl.pathname === '/forum/messages/shops/public') {
           return;
         }
         await fulfillHomeMap(route);
@@ -3136,8 +2950,12 @@ test.describe('screen baselines', () => {
       (url) => isHomeMapRequest(url),
       async (route) => {
         const requestUrl = new URL(route.request().url());
-        if (requestUrl.pathname === '/map/filters') {
-          await route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+        if (requestUrl.pathname === '/forum/messages/shops/public') {
+          await route.fulfill({
+            status: 503,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: 'Messages are unavailable' }),
+          });
           return;
         }
         await fulfillHomeMap(route);
@@ -3186,16 +3004,14 @@ test.describe('screen baselines', () => {
   });
 
   test('state / shops-filters-hidden', async ({ page }) => {
-    await stubIdenticalHomeMap(page);
+    await stubSameCountryHomeMap(page);
     await page.goto('/');
     await page.getByRole('button', { name: 'Table' }).click();
     await expect(page.getByRole('cell', { name: 'Ann', exact: true })).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Country', exact: true })).toHaveCount(0);
     await expect(page.getByRole('columnheader', { name: 'Name' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Location' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Activity' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Country' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'What the activity words mean' })).toBeVisible();
     await shotScreen(page, 'state-root-shops-filters-hidden');
   });
 
@@ -4854,6 +4670,43 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-wallet-balance-downloading');
   });
 
+  test('wallet balance-refreshing', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('21gifts.session', 'sess-e2e');
+    });
+    await page.route(/\/me$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...E2E_ACCOUNT,
+          name: 'Ada',
+          username: 'ada',
+          lightningAddress: null,
+          rulesAgreedAt: 1,
+          setup: null,
+          missing: [],
+          walletRequired: true,
+          walletBackupSeenAt: 1,
+          passkeyCredentialId: 'cred-seed',
+        }),
+      });
+    });
+    await page.route(/\/pos\/charge$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ charge: null, history: [] }),
+      });
+    });
+    await fulfillRateDay(page);
+    await page.goto('/wallet?visual=balance-refreshing');
+    const balance = page.getByRole('region', { name: 'Balance' });
+    await expect(balance.getByRole('status')).toHaveText('Updating…');
+    await expect(balance.getByRole('button', { name: "₿21'000 $21.00" })).toBeVisible();
+    await shotScreen(page, 'state-wallet-balance-refreshing');
+  });
+
   test('wallet balance-ready', async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem('21gifts.session', 'sess-e2e');
@@ -5963,11 +5816,15 @@ test.describe('screen baselines', () => {
 
   test('wallet move-address', async ({ page }) => {
     await seedWalletSend(page);
-    await page.goto('/wallet?move=1&visual=balance-ready');
+    // A phone combo shows Open my other wallet with its invoice ready.
+    await page.goto('/wallet?move=1&visual=move-invoice');
     await page.getByRole('button', { name: 'Start' }).click();
     const sheet = page.getByRole('dialog', { name: 'Send to your 21.gifts address' });
     await expect(sheet.getByText('ada@21.gifts')).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Copy my address' })).toBeVisible();
+    if (test.info().project.name.startsWith('mobile')) {
+      await expect(sheet.getByRole('button', { name: 'Open my other wallet' })).toBeEnabled();
+    }
     await shotScreen(page, 'state-wallet-move-address');
   });
 
@@ -5975,7 +5832,7 @@ test.describe('screen baselines', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await seedWalletSend(page);
     await page.clock.install();
-    await page.goto('/wallet?move=1&visual=balance-ready');
+    await page.goto('/wallet?move=1&visual=move-invoice');
     await page.getByRole('button', { name: 'Start' }).click();
     const sheet = page.getByRole('dialog', { name: 'Send to your 21.gifts address' });
     await expect(sheet.getByText('ada@21.gifts')).toBeVisible();
@@ -5983,7 +5840,47 @@ test.describe('screen baselines', () => {
     await page.clock.pauseAt(now + 1_000);
     await sheet.getByRole('button', { name: 'Copy my address' }).click();
     await expect(sheet.getByRole('button', { name: 'Copied' })).toBeVisible();
+    if (test.info().project.name.startsWith('mobile')) {
+      await expect(sheet.getByRole('button', { name: 'Open my other wallet' })).toBeEnabled();
+    }
     await shotScreen(page, 'state-wallet-move-address-copied');
+  });
+
+  test('wallet move-address-minting', async ({ page }) => {
+    // The button is smartphone-only; every combo shoots it on a phone UA.
+    await page.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, 'userAgent', {
+        configurable: true,
+        get: () =>
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+      });
+    });
+    await seedWalletSend(page);
+    await page.goto('/wallet?move=1&visual=move-minting');
+    await page.getByRole('button', { name: 'Start' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Send to your 21.gifts address' });
+    // The invoice is minted as the step opens and never answers under this pin.
+    await expect(sheet.getByRole('button', { name: 'Open my other wallet' })).toBeDisabled();
+    await shotScreen(page, 'state-wallet-move-address-minting');
+  });
+
+  test('wallet move-address-error', async ({ page }) => {
+    // The button and its error are smartphone-only; every combo shoots them on a phone UA.
+    await page.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, 'userAgent', {
+        configurable: true,
+        get: () =>
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+      });
+    });
+    await seedWalletSend(page);
+    await page.goto('/wallet?move=1&visual=balance-ready');
+    await page.getByRole('button', { name: 'Start' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Send to your 21.gifts address' });
+    // Without a wallet the invoice minted as the step opens fails at once.
+    await expect(sheet.getByRole('alert')).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await shotScreen(page, 'state-wallet-move-address-error');
   });
 
   test('wallet move-waiting', async ({ page }) => {
@@ -11909,6 +11806,16 @@ test.describe('onboarding screens', () => {
     return sheet;
   }
 
+  /** Puts the disabled form behind the pay sheet in the middle of the window. */
+  async function centreReactionForm(page: Page): Promise<void> {
+    await page
+      .getByLabel('Your reaction')
+      .locator('xpath=ancestor::form')
+      .evaluate((node) => {
+        node.scrollIntoView({ block: 'center', inline: 'nearest' });
+      });
+  }
+
   test('state /welcome reaction-pay', async ({ page }) => {
     await installReactionThread(page, [REACTION_REPLY]);
     await stubReactionInvoice(page);
@@ -11931,13 +11838,7 @@ test.describe('onboarding screens', () => {
     await stubReactionInvoice(page);
     await fillReaction(page);
     const sheet = await postReaction(page);
-    // The thread behind the dimmed page, with the disabled form in the middle of the window.
-    await page
-      .getByLabel('Your reaction')
-      .locator('xpath=ancestor::form')
-      .evaluate((node) => {
-        node.scrollIntoView({ block: 'center', inline: 'nearest' });
-      });
+    await centreReactionForm(page);
     await expect(sheet.getByRole('status')).toHaveText(PAY_UNAVAILABLE);
     await expect(page.getByRole('img', { name: ANY_QR })).toHaveCount(0);
     await expect(sheet.getByText(REACTION_ANSWER)).toHaveCount(0);
@@ -11994,6 +11895,7 @@ test.describe('onboarding screens', () => {
     await expect(sheet.getByText(/^Still missing: ₿/)).toHaveText('Still missing: ₿21 · $0.02');
     await expect(sheet.getByRole('button', { name: 'Add Bitcoin' })).toBeVisible();
     await expect(sheet.getByRole('img')).toHaveCount(0);
+    await centreReactionForm(page);
     await shotScreen(page, 'state-welcome-reaction-wallet-pay-insufficient');
   });
 
@@ -12664,6 +12566,7 @@ test.describe('onboarding screens', () => {
     const line = page.getByText("The author's wallet cannot receive this Bitcoin payment");
     await expect(line).toBeVisible();
     await line.scrollIntoViewIfNeeded();
+    await heartAtRest(page);
     await shotScreen(page, 'state-welcome-heart-cannot-receive');
   });
 
@@ -16215,14 +16118,14 @@ test.describe('onboarding screens', () => {
     await page.getByRole('button', { name: 'Show reactions' }).click();
     const replyCard = page.locator(`[data-reply-id="${replyId}"]`);
     await replyCard.getByRole('button', { name: 'Send Bitcoin' }).click();
-    await replyCard.getByLabel('Amount').fill('1.00');
+    await fillPayAmount(replyCard.getByLabel('Amount'), '1.00');
     const cont = replyCard.getByRole('button', { name: 'Continue' });
     await expect(cont).toBeEnabled();
     await cont.click();
     const sentence = replyCard.getByText('The USD exchange rate is still loading.');
     await expect(sentence).toBeVisible();
     await expect(cont).toBeDisabled();
-    await sentence.scrollIntoViewIfNeeded();
+    await centreAtRest(sentence);
     await shotScreen(page, 'state-members-pay-rate-loading');
   });
 
@@ -16304,7 +16207,7 @@ test.describe('onboarding screens', () => {
     const sentence = form.getByText('The USD exchange rate is still loading.');
     await expect(sentence).toBeVisible();
     await expect(post).toBeDisabled();
-    await sentence.scrollIntoViewIfNeeded();
+    await centreAtRest(sentence);
     await shotScreen(page, 'state-members-reply-rate-loading');
   });
 
@@ -17621,6 +17524,7 @@ test.describe('onboarding screens', () => {
     const line = page.getByText('This loan is no longer collecting and cannot receive more money.');
     await expect(line).toBeVisible();
     await centreAtRest(line);
+    await heartAtRest(page);
     await shotScreen(page, 'state-members-posts-open-loan-heart-closed');
   });
 
@@ -20312,14 +20216,14 @@ test.describe('onboarding screens', () => {
     await page.getByRole('button', { name: '1 post' }).click();
     await expect(page.getByText('Hello from my profile note.')).toBeVisible();
     await page.getByRole('button', { name: 'Show reactions' }).click();
-    await expect(page.getByLabel('Your reaction')).toBeVisible();
+    // The reply block eases open first: type where the fields come to rest.
+    await expect(page.getByLabel('Your reaction')).toBeEnabled();
+    await motionSettled(page);
     await page.getByLabel('Your reaction').fill('Hello');
     await page.getByLabel('Amount').fill('1');
     // ForumBoard re-reveals the form when the fiat line grows it; wait before the dialog locks.
     await expect(page.getByText('$0.00')).toBeVisible();
-    await page.evaluate(
-      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-    );
+    await motionSettled(page);
     await page.getByRole('button', { name: 'Post', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Add your 21.gifts name' });
     await expect(dialog).toBeVisible();
@@ -21911,6 +21815,7 @@ test.describe('onboarding screens', () => {
       .evaluate((node) => {
         node.scrollIntoView({ block: 'center', inline: 'nearest' });
       });
+    await heartAtRest(page);
     await shotScreen(page, 'state-members-heart-cannot-receive');
   });
 
@@ -23704,11 +23609,7 @@ test.describe('onboarding screens', () => {
     const line = page.getByText('This loan is no longer collecting and cannot receive more money.');
     await expect(line).toBeVisible();
     await centreAtRest(line);
-    // The refusal arrives before the finite 700 ms heart/+1 press animation resets.
-    await expect(page.locator('.forum-heart-plus-one')).toHaveCount(0);
-    // Leave the clicked heart and drop its focus before capturing the neutral action row.
-    await page.mouse.move(0, 0);
-    await restUnfocused(page);
+    await heartAtRest(page);
     await shotScreen(page, 'state-messages-id-loan-heart-closed');
   });
 
@@ -25968,6 +25869,7 @@ test.describe('onboarding screens', () => {
         }),
       });
     });
+    await holdCopied(page);
     await page.goto(`/messages/${id}/author?name=Robin`);
     await page.getByRole('button', { name: 'Copy' }).click();
     await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
@@ -31163,6 +31065,7 @@ test.describe('welcome forum variants', () => {
     const line = page.getByText('This loan is no longer collecting and cannot receive more money.');
     await expect(line).toBeVisible();
     await centreAtRest(line);
+    await heartAtRest(page);
     await shotScreen(page, 'state-welcome-loan-heart-closed');
   });
 
@@ -34382,7 +34285,7 @@ test.describe('welcome forum variants', () => {
   async function resizeWelcomeMenu(
     page: Page,
     want: 'lifted' | 'sheet',
-    heights: readonly number[],
+    height: number,
   ): Promise<void> {
     await page.setViewportSize({ width: 1280, height: 1200 });
     await seedAda(page);
@@ -34390,47 +34293,13 @@ test.describe('welcome forum variants', () => {
     await page.goto('/welcome');
     await page.getByRole('button', { name: 'Menu' }).click();
     await expect(page.getByRole('link', { name: 'Habit-Tracker' })).toBeVisible();
-    const seen: string[] = [];
-    for (const height of heights) {
-      await page.setViewportSize({ width: 1280, height });
-      const matched = await page
-        .waitForFunction(
-          (expected) => {
-            const panel = document.getElementById('signed-in-menu');
-            const sheet = document.documentElement.dataset['menuSheet'] === '1';
-            const fixed = panel?.classList.contains('fixed') === true;
-            let layout = 'dropdown';
-            if (sheet) {
-              layout = 'sheet';
-            } else if (fixed) {
-              layout = 'lifted';
-            }
-            return layout === expected;
-          },
-          want,
-          { timeout: 800 },
-        )
-        .then(() => true)
-        .catch(() => false);
-      const layout = await menuLayout(page);
-      seen.push(`${height}:${layout}`);
-      if (matched && layout === want) {
-        return;
-      }
-    }
-    throw new Error(`welcome menu never became ${want} (${seen.join(', ')})`);
+    await page.setViewportSize({ width: 1280, height });
+    await expect.poll(() => menuLayout(page)).toBe(want);
   }
 
-  test('welcome menu-lifted', async ({ page }) => {
-    // The Menu account header makes the compact menu taller, so the lift starts in taller windows.
-    await resizeWelcomeMenu(
-      page,
-      'lifted',
-      [
-        1080, 1060, 1040, 1020, 1000, 980, 960, 940, 920, 900, 880, 860, 840, 820, 800, 780, 740,
-        700, 680, 660, 640, 620, 600, 580, 560,
-      ],
-    );
+  test('welcome menu-lifted', async ({ page, isMobile }) => {
+    // The first height of each device kind, in steps of 20 from above, that lifts the menu.
+    await resizeWelcomeMenu(page, 'lifted', isMobile ? 900 : 860);
     await expect(page.locator('#signed-in-menu')).toHaveClass(/\bfixed\b/);
     await expect(page.locator('html')).not.toHaveAttribute('data-menu-sheet');
     await expect(page.getByRole('link', { name: 'Habit-Tracker' })).toBeInViewport();
@@ -34439,7 +34308,7 @@ test.describe('welcome forum variants', () => {
   });
 
   test('welcome menu-tall-sheet', async ({ page }) => {
-    await resizeWelcomeMenu(page, 'sheet', [520, 480, 440, 400, 360]);
+    await resizeWelcomeMenu(page, 'sheet', 520);
     await expect(page.locator('html')).toHaveAttribute('data-menu-sheet', '1');
     await expect(page.locator('#signed-in-menu')).not.toHaveClass(/\bfixed\b/);
     await expect(page.getByRole('link', { name: 'Home' })).toBeInViewport();
@@ -34482,6 +34351,19 @@ test.describe('welcome forum variants', () => {
     const menu = page.locator('#signed-in-menu');
     await expect(menu.getByRole('status', { name: 'Opening your wallet…' })).toBeVisible();
     await shotScreen(page, 'state-welcome-menu-header-connecting');
+  });
+
+  test('welcome menu-header-refreshing', async ({ page }) => {
+    await seedAda(page);
+    await emptyForum(page);
+    await fulfillRateDay(page);
+    await page.goto('/welcome?visual=balance-refreshing');
+    await page.getByRole('button', { name: 'Menu' }).click();
+    const menu = page.locator('#signed-in-menu');
+    await expect(
+      menu.getByRole('link', { name: "Balance ₿21'000 $21.00 Updating…" }),
+    ).toBeVisible();
+    await shotScreen(page, 'state-welcome-menu-header-refreshing');
   });
 
   test('welcome menu-header-photo', async ({ page }) => {
@@ -34823,14 +34705,14 @@ test.describe('welcome forum variants', () => {
     await page.getByRole('button', { name: 'Show reactions' }).click();
     const replyCard = page.locator('[data-reply-id="r-pay"]');
     await replyCard.getByRole('button', { name: 'Send Bitcoin' }).click();
-    await replyCard.getByLabel('Amount').fill('1.00');
+    await fillPayAmount(replyCard.getByLabel('Amount'), '1.00');
     const cont = replyCard.getByRole('button', { name: 'Continue' });
     await expect(cont).toBeEnabled();
     await cont.click();
     const sentence = replyCard.getByText('The USD exchange rate is still loading.');
     await expect(sentence).toBeVisible();
     await expect(cont).toBeDisabled();
-    await sentence.scrollIntoViewIfNeeded();
+    await centreAtRest(sentence);
     await shotScreen(page, 'state-welcome-pay-rate-loading');
   });
 
@@ -35573,10 +35455,12 @@ test.describe('public shop screen', () => {
 
   test('public shop copied', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await holdCopied(page);
     await page.goto(`/${listedNpub}`);
+    // The click scrolls to the button; a photo that comes later would move it away again.
+    await photoLoaded(page);
     await page.getByRole('button', { name: 'Copy' }).click();
     await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
-    await photoLoaded(page);
     await shotScreen(page, 'state-npub-copied');
   });
 
@@ -36075,6 +35959,7 @@ test.describe('shops screens', () => {
     await page
       .getByText("The author's wallet cannot receive this Bitcoin payment")
       .scrollIntoViewIfNeeded();
+    await heartAtRest(page);
     await shotScreen(page, 'state-shops-heart-cannot-receive');
   });
 
@@ -42302,33 +42187,96 @@ test.describe('notifications screens', () => {
     });
   }
 
-  test('screen /notifications', async ({ page }) => {
-    await seedAda(page);
+  const BOB_REPLY = {
+    id: 'n1',
+    type: 'forum_reply',
+    parentId: 'parent-1',
+    replyId: 'reply-1',
+    name: 'Bob',
+    text: 'Nice post',
+    createdAt: '2026-08-28T12:00:00.000Z',
+    readAt: null,
+    personal: true,
+  };
+  const LIVING_ROOM_POSTS = [
+    {
+      id: 'n2',
+      type: 'forum_post',
+      parentId: 'post-olga',
+      replyId: 'post-olga',
+      name: 'Olga',
+      text: 'Fresh bread at the market today',
+      createdAt: '2026-08-28T11:00:00.000Z',
+      readAt: null,
+      personal: false,
+    },
+    {
+      id: 'n3',
+      type: 'forum_post',
+      parentId: 'post-otto',
+      replyId: 'post-otto',
+      name: 'Otto',
+      text: 'Who wants to swap seeds?',
+      createdAt: '2026-08-28T10:00:00.000Z',
+      readAt: null,
+      personal: false,
+    },
+  ];
+
+  async function routeNotifications(page: Page, notifications: unknown[]): Promise<void> {
     await page.route('**/forum/notifications', async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          notifications: [
-            {
-              id: 'n1',
-              type: 'forum_reply',
-              parentId: 'parent-1',
-              replyId: 'reply-1',
-              name: 'Bob',
-              text: 'Nice post',
-              createdAt: '2026-08-28T12:00:00.000Z',
-              readAt: null,
-            },
-          ],
-          unreadCount: 1,
-        }),
+        body: JSON.stringify({ notifications, unreadCount: notifications.length }),
       });
     });
+  }
+
+  test('screen /notifications', async ({ page }) => {
+    await seedAda(page);
+    await routeNotifications(page, [BOB_REPLY, ...LIVING_ROOM_POSTS]);
     await page.goto('/notifications');
     await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible();
     await expect(page.getByText('Bob replied')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'For you, 1 unread' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByRole('button', { name: 'Living room, 2 unread' })).toBeVisible();
+    await expect(page.getByText('Olga posted')).toHaveCount(0);
     await shotScreen(page, 'screen-notifications');
+  });
+
+  test('notifications living-room', async ({ page }) => {
+    await seedAda(page);
+    await routeNotifications(page, [BOB_REPLY, ...LIVING_ROOM_POSTS]);
+    await page.goto('/notifications');
+    await expect(page.getByText('Bob replied')).toBeVisible();
+    await page.getByRole('button', { name: 'Living room, 2 unread' }).click();
+    await expect(page.getByText('Olga posted')).toBeVisible();
+    await expect(page.getByText('Otto posted')).toBeVisible();
+    await expect(page.getByText('Bob replied')).toHaveCount(0);
+    await shotScreen(page, 'state-notifications-living-room');
+  });
+
+  test('notifications living-room-empty', async ({ page }) => {
+    await seedAda(page);
+    await routeNotifications(page, [BOB_REPLY]);
+    await page.goto('/notifications');
+    await expect(page.getByText('Bob replied')).toBeVisible();
+    await page.getByRole('button', { name: 'Living room' }).click();
+    await expect(page.getByText('Nothing from the living room yet.')).toBeVisible();
+    await shotScreen(page, 'state-notifications-living-room-empty');
+  });
+
+  test('notifications for-you-empty', async ({ page }) => {
+    await seedAda(page);
+    await routeNotifications(page, LIVING_ROOM_POSTS);
+    await page.goto('/notifications');
+    await expect(page.getByText('Nothing for you yet.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Living room, 2 unread' })).toBeVisible();
+    await shotScreen(page, 'state-notifications-for-you-empty');
   });
 
   test('notifications empty', async ({ page }) => {
@@ -42341,8 +42289,22 @@ test.describe('notifications screens', () => {
       });
     });
     await page.goto('/notifications');
-    await expect(page.getByText('No notifications yet.')).toBeVisible();
+    await expect(page.getByText('Nothing for you yet.')).toBeVisible();
     await shotScreen(page, 'state-notifications-empty');
+  });
+
+  test('notifications empty-living-room', async ({ page }) => {
+    await seedAda(page);
+    await routeNotifications(page, []);
+    await page.goto('/notifications');
+    await expect(page.getByText('Nothing for you yet.')).toBeVisible();
+    await page.getByRole('button', { name: 'Living room' }).click();
+    await expect(page.getByRole('button', { name: 'Living room' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByText('Nothing from the living room yet.')).toBeVisible();
+    await shotScreen(page, 'state-notifications-empty-living-room');
   });
 
   test('notifications loading', async ({ page }) => {
@@ -42386,6 +42348,7 @@ test.describe('notifications screens', () => {
               text: 'Rose',
               createdAt: '2026-08-28T12:00:00.000Z',
               readAt: null,
+              personal: true,
             },
           ],
           unreadCount: 1,

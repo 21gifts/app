@@ -65,9 +65,9 @@
 
 ## Endpoint: GET /healthz
 
-- **Purpose:** Liveness JSON `{ status: 'ok' }` from `src/app/healthz/route.ts`.
+- **Purpose:** Liveness JSON `{ status: 'ok', version, commit }` from `src/app/healthz/route.ts`. `version` is the Menu version and `commit` the build id of the running app (`dev` in a build without them), both already public in the browser bundle.
 - **Errors:** None if the process is up (always 200).
-- **Used by:** Container probes and Playwright smoke.
+- **Used by:** Container probes, Playwright smoke, and the live check, which reads the running commit.
 - **Auth:** Public.
 
 ## Endpoint: POST /auth/passkey/authenticate/begin
@@ -689,6 +689,13 @@
 - **Used by:** `fetchPlaces`.
 - **Auth:** Bearer.
 
+## Endpoint: GET /forum/messages/shops/public
+
+- **Purpose:** Same-origin proxy of the public api GET `/messages/shops/public`: the listed 21.gifts shops, newest first, as `{ shops: [{ id, name, description, lat, lng, street, houseNumber, postalCode, city, country, countryCode, shopNpub, photoUrl? }] }`. The api's `Cache-Control: public, max-age=60` is passed on.
+- **Errors:** Upstream 503 `{ error: 'Messages are unavailable' }`, or 502 if the api is unreachable.
+- **Used by:** `fetchPublicShops` (the homepage shop map and table, `HomeShops`).
+- **Auth:** None.
+
 ## Endpoint: GET /maps/key
 
 - **Purpose:** Returns `{ key }` for the browser map, or `{ key: null }` when `GOOGLE_MAPS_API_KEY` is unset or blank. An empty value does not fail container boot. The key is not logged.
@@ -861,7 +868,7 @@
 
 - **Purpose:** Same-origin proxy of the api file of that extension. Authorization is removed before the upstream call so the edge can store the public still; `cache-control` is copied from the api.
 - **Errors:** Upstream 404, or 502 when the api is unreachable.
-- **Used by:** `forumPhotoSrc`.
+- **Used by:** `forumPhotoSrc` (forum cards, quoted notes, the public note page, and the homepage shop popup in `HomeShops`).
 - **Auth:** None.
 
 ## Endpoint: GET /messages/[id]/photo/[file]
@@ -971,7 +978,7 @@
 
 ## Endpoint: GET /forum/notifications
 
-- **Purpose:** Same-origin Bearer proxy of api GET `/notifications` (posts, replies, payments, moderator appointment, and moderator proposal for the session). App path is `/forum/notifications` so HTML `/notifications` can serve the page.
+- **Purpose:** Same-origin Bearer proxy of api GET `/notifications` (posts, replies, payments, moderator appointment, and moderator proposal for the session). App path is `/forum/notifications` so HTML `/notifications` can serve the page. Each row may carry a boolean `personal` (true for a mention of the member, a heart, a moderator appointment or proposal, and a reply to or payment on the member's own note); `notificationSchema` reads a missing `personal` as `false`.
 - **Errors:** Upstream 401/503, or 502 if the api is unreachable.
 - **Used by:** `fetchNotifications` via `NotificationsLoader` on `/notifications`, via `useUnreadCount` in `SignedInChrome`, via `ForumLoader` on `/welcome`, and via `refreshUnreadAppBadge` (from `InboxLoader` after mark-read).
 - **Auth:** Bearer.

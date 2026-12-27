@@ -19,6 +19,8 @@ import {
   forumMessageSchema,
   externalAuthorProfileSchema,
   forumPlacesResponseSchema,
+  publicShopSchema,
+  publicShopsResponseSchema,
   hiddenListSchema,
   lnurlInvoiceSchema,
   lnurlPayRequestSchema,
@@ -75,6 +77,7 @@ import {
   type ExternalAuthorProfile,
   type ForumPlacePin,
   type ForumPlaceRow,
+  type PublicShop,
   type HiddenMessage,
   type GiftDay,
   type GiftStats,
@@ -2608,6 +2611,46 @@ export async function fetchPlaces(sessionToken: string): Promise<ForumPlaceRow[]
   } catch {
     throw new Error(PLACES_LOAD_ERROR);
   }
+}
+
+/**
+ * Fetches the public list of listed 21.gifts shops, newest first.
+ *
+ * Hits same-origin `GET /forum/messages/shops/public` without a session. A
+ * row that does not match {@link publicShopSchema} is left out; the others
+ * are kept.
+ *
+ * @param signal - Optional abort signal of the caller.
+ * @returns The shops that match {@link publicShopSchema}.
+ * @throws Error with visitor-facing copy on a non-2xx status, a network
+ * failure, or a body without a `shops` array; the caller's abort is
+ * rethrown unchanged.
+ */
+export async function fetchPublicShops(signal?: AbortSignal): Promise<PublicShop[]> {
+  let body: unknown;
+  try {
+    const response = await fetch('/forum/messages/shops/public', {
+      credentials: 'omit',
+      ...(signal === undefined ? {} : { signal }),
+    });
+    if (!response.ok) {
+      throw new Error(PLACES_LOAD_ERROR);
+    }
+    body = await response.json();
+  } catch (error: unknown) {
+    if (signal?.aborted === true) throw error;
+    throw new Error(PLACES_LOAD_ERROR);
+  }
+  const parsed = publicShopsResponseSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new Error(PLACES_LOAD_ERROR);
+  }
+  const shops: PublicShop[] = [];
+  for (const row of parsed.data.shops) {
+    const shop = publicShopSchema.safeParse(row);
+    if (shop.success) shops.push(shop.data);
+  }
+  return shops;
 }
 
 /**
