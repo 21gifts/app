@@ -567,13 +567,13 @@ app/
 
 | Branch    | Purpose                                                          | Deploy target |
 | --------- | ---------------------------------------------------------------- | ------------- |
-| `develop` | Default branch, active development                               | DEV           |
-| `staging` | Experimental testing (branch currently absent, no pull requests) | staging       |
+| `develop` | Default branch, active development                               | none          |
+| `staging` | Experimental testing (branch currently absent, no pull requests) | none          |
 | `main`    | Production releases                                              | PRD           |
 
 - Open feature work through a **feature branch and a pull request**. Feature pull requests target `develop`; they must not target `main` or `staging`.
-- `main` is protected. The only pull request that may target `main` is the automatic release (`Release: develop -> main`). Production still deploys when `main` itself is pushed.
-- **Hard requirement:** `staging` is the environment for experimental testing. It publishes `21gifts/app:staging`. No pull request targets `staging` at present. The product owner decides whether pull requests may target `staging` again and how experimental changes reach it; this section is updated before that changes. When the `staging` branch exists, its changes reach `develop` only through a release pull request (`Release: staging -> develop`); that release is the explicit request to target `develop`. `main` receives changes only through `Release: develop -> main`. `staging` is never released directly to `main`. An open release pull request is left unchanged. The staging release is not opened when the three-dot diff against `develop` has no file changes.
+- `main` is protected. The only pull request that may target `main` is the automatic release (`Release: develop -> main`). A push to `main` deploys nothing by itself; production runs a pinned commit of `main` ([CI / CD](#ci--cd)).
+- **Hard requirement:** `staging` is the environment for experimental testing. No pull request targets `staging` at present. The product owner decides whether pull requests may target `staging` again and how experimental changes reach it; this section is updated before that changes. When the `staging` branch exists, its changes reach `develop` only through a release pull request (`Release: staging -> develop`); that release is the explicit request to target `develop`. `main` receives changes only through `Release: develop -> main`. `staging` is never released directly to `main`. An open release pull request is left unchanged. The staging release is not opened when the three-dot diff against `develop` has no file changes.
 - Never force-push, never amend published commits, except publishing a rebase of `staging` onto `develop` with `git push --force-with-lease` to `staging` only.
 
 ### Commit messages
@@ -1236,10 +1236,10 @@ The app ships as a Next.js standalone server on `node:22-alpine`:
 
 ```bash
 docker build -t 21gifts/app:dev .
-docker run -p 3000:3000 -e NEXT_PUBLIC_API_URL=https://dev-api.21.gifts 21gifts/app:dev
+docker run -p 3000:3000 -e NEXT_PUBLIC_API_URL=https://api.21.gifts 21gifts/app:dev
 ```
 
-**One image per environment**: each deploy workflow builds its own image,
+**One image per environment**: each environment builds its own image,
 because the Breez API key (`NEXT_PUBLIC_BREEZ_API_KEY`) and the build id
 (`NEXT_PUBLIC_BUILD_ID`) are baked in at `next build` (below). An image built
 for one environment is not deployed to another. `NEXT_PUBLIC_APP_VERSION` is
@@ -1269,14 +1269,14 @@ its container environment.
 `NEXT_PUBLIC_API_URL` is the **upstream api**. The browser calls same-origin
 paths (`/auth/passkey/…`, `/me`, …) which the App Router proxies to that URL.
 
-`APP_VERSION` is a Docker **build-arg** (default `dev`), passed by the deploy
-workflows as `github.run_number`. It is inlined at `next build` as
+`APP_VERSION` is a Docker **build-arg** (default `dev`), passed by the
+production build as the commit SHA. It is inlined at `next build` as
 `NEXT_PUBLIC_APP_VERSION` and shown in the signed-in Menu via `getAppVersion()`.
 It is not substituted at container start and is not an `entrypoint.sh`
 placeholder. Local and Playwright builds without the arg show `dev`.
 
 `NEXT_PUBLIC_BUILD_ID` is a Docker **build-arg** (default `dev`), passed by
-every deploy as the commit SHA (see CI / CD). `next.config.ts` inlines it at
+the production build as the commit SHA (see CI / CD). `next.config.ts` inlines it at
 `next build` (unset or empty → `dev`), and `getBuildId()` reads it. Passkey
 begin and finish send it as `X-App-Build`; the same-origin proxy passes the
 browser's value through and never sets it. When the api has
@@ -1285,11 +1285,11 @@ login card shows **A new version is ready** with **Reload**. It is not an
 `entrypoint.sh` placeholder.
 
 `NEXT_PUBLIC_BREEZ_API_KEY` is a second Docker **build-arg** (no default),
-passed by every deploy from that environment's secret (see
+passed by the production build (see
 [Breez SDK Spark](#breez-sdk-spark)). It is inlined at `next build` and is not
-an `entrypoint.sh` placeholder. An unset or empty value still builds a local or
-DEV/staging image with the wallet off; `deploy-prd.yaml` fails before the build
-when `BREEZ_API_KEY_PRD` is empty.
+an `entrypoint.sh` placeholder. An unset or empty value still builds an image,
+with the wallet off; the production build stops before `docker build` when the
+key is missing.
 
 `NEXT_PUBLIC_PLATFORM_USERNAME` is an optional `entrypoint.sh` placeholder,
 set per deployment and read through `getPlatformUsername()`. It is the
@@ -1513,37 +1513,17 @@ performance traces, both through its scrubber.
 | Workflow                | Trigger                                                                           | Action                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ----------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ci.yaml`               | PR (including drafts); `workflow_dispatch`                                        | Lint (`npm run lint` + script tests on Node 22) + Check (typecheck, handbook, e2e-check, test (100% coverage), build on Node 22) + Screenshot baselines (`npm run screenshot:check`, 10 minutes) + E2E (behavior): results of the touched heavy runs and response times (to `main`: all) + four Visual (<combo>) jobs, green only when E2E (behavior) is; Check **15 minutes**, every other job **10 minutes** |
-| `deploy-dev.yaml`       | push to `develop`                                                                 | Docker build (`NEXT_PUBLIC_BREEZ_API_KEY` from `BREEZ_API_KEY_DEV`) → push `21gifts/app:beta` and `21gifts/app:beta-<sha>` → notify → wait for deploy                                                                                                                                                                                                                                                          |
-| `deploy-staging.yaml`   | push to `staging`                                                                 | Docker build (`NEXT_PUBLIC_BREEZ_API_KEY` from `BREEZ_API_KEY_STAGING`) → push `21gifts/app:staging` and `21gifts/app:staging-<sha>` → notify → wait for deploy                                                                                                                                                                                                                                                |
-| `deploy-prd.yaml`       | push to `main`                                                                    | Fail when `BREEZ_API_KEY_PRD` is empty → Docker build (`NEXT_PUBLIC_BREEZ_API_KEY` from `BREEZ_API_KEY_PRD`) → push `21gifts/app:latest` and `21gifts/app:latest-<sha>` → notify → wait for deploy                                                                                                                                                                                                             |
 | `auto-release-pr.yaml`  | push to `develop` or `staging`                                                    | Open a missing release only (`staging → develop`, and `develop → main`). Leave an open release unchanged. Skip `staging → develop` when that diff has no file changes.                                                                                                                                                                                                                                         |
 | `a38-guard.yml`         | `pull_request_target`; PR comments; `workflow_run`; schedule; `workflow_dispatch` | `dfx pr guard` verifies the A38 report, releases held fork runs of `ci.yaml`, and sets ready; never checks out the PR code                                                                                                                                                                                                                                                                                     |
 | `visual-baselines.yaml` | `workflow_dispatch`, and a push that changes this file                            | Regenerate Linux Chromium baselines, upload the artifact, and do not gate a pull request                                                                                                                                                                                                                                                                                                                       |
 
-Images target `linux/arm64`. Every deploy passes the build-arg
-`NEXT_PUBLIC_BUILD_ID` as the full commit SHA (`github.sha`), read by the
-Dockerfile's `ARG NEXT_PUBLIC_BUILD_ID`. Every deploy also pushes the image as
-`21gifts/app:<tag>-<sha>`, where `<tag>` is that workflow's moving tag
-(`beta`, `staging`, or `latest`) and `<sha>` is the full 40-character
-`github.sha`, for example `21gifts/app:latest-<sha>`. The image bakes
-environment-specific build-args, so the tag names the environment as well as
-the commit; no later commit writes it. A re-run for the same commit pushes the
-same tag again. The moving tags and the deploy dispatch are unchanged.
-
-Deploy workflows require these GitHub Actions secrets:
-
-| Secret              | Purpose                                                                    |
-| ------------------- | -------------------------------------------------------------------------- |
-| `DOCKER_USERNAME`   | Docker Hub username for image push                                         |
-| `DOCKER_PASSWORD`   | Docker Hub token for image push                                            |
-| `DISPATCH_TOKEN`    | PAT to dispatch `image-published` and read that run                        |
-| `DISPATCH_REPO`     | Target `owner/repo` that receives `image-published`                        |
-| `BREEZ_API_KEY_PRD` | Breez API key baked into the PRD image; `deploy-prd.yaml` fails without it |
-
-If `DISPATCH_TOKEN` or `DISPATCH_REPO` is missing, deploy fails loud (the image
-may already be on Hub). After `image-published`, the job waits for the
-infrastructure run whose title is `image-published 21gifts/app:<tag> <sha>`
-and fails if that run does not succeed. The wait is what makes a failed DEV deploy visible on the develop→main PR. A failed staging deploy fails that staging workflow, not the release pull request.
+No workflow of this repository builds or deploys an image, and none is pushed to
+a registry. The operator's separate infrastructure repository pins one full
+commit SHA of `main`; a rollout there builds the image for `linux/arm64` from
+this repository's `Dockerfile` at that commit and starts it. A merge into `main`
+therefore reaches production only with a new pin. That build passes the
+build-args `APP_VERSION` and `NEXT_PUBLIC_BUILD_ID` (both the pinned commit) and
+`NEXT_PUBLIC_BREEZ_API_KEY`. DEV and staging have no deployment at present.
 
 ## Breez SDK Spark
 
@@ -1552,32 +1532,13 @@ It is inlined at `next build`. Unset or empty disables the in-app wallet. It
 is the only wallet, so members then cannot pay from the app: the pay sheets say
 that the wallet is not available here. Local use:
 `NEXT_PUBLIC_BREEZ_API_KEY=<key> npm run dev`. Playwright and CI builds leave
-it unset. Every deploy passes its own environment's key (see below).
+it unset.
 
-This repository stores three GitHub Actions secrets for the Breez SDK (Spark).
-Each deploy passes its own secret as the Docker build-arg
-`NEXT_PUBLIC_BREEZ_API_KEY`, which `next build` bakes into the app:
-`deploy-dev.yaml` reads `BREEZ_API_KEY_DEV`, `deploy-staging.yaml` reads
-`BREEZ_API_KEY_STAGING`, and `deploy-prd.yaml` reads `BREEZ_API_KEY_PRD`. On
-DEV and staging an unset or empty secret still builds with the wallet off.
-`deploy-prd.yaml` fails before the build, with an error that names
-`BREEZ_API_KEY_PRD`, when that secret is unset, empty, or only whitespace.
-GitHub does not show the values again, and the values are not in git.
-
-| Secret                  | Use                                                            |
-| ----------------------- | -------------------------------------------------------------- |
-| `BREEZ_API_KEY_PRD`     | Breez SDK API key for production (`https://api.21.gifts`)      |
-| `BREEZ_API_KEY_DEV`     | Breez SDK API key for development (`https://dev-api.21.gifts`) |
-| `BREEZ_API_KEY_STAGING` | Breez SDK API key for staging (`https://staging-api.21.gifts`) |
-
-```yaml
-env:
-  BREEZ_API_KEY: ${{ secrets.BREEZ_API_KEY_DEV }}
-```
-
-Pass `BREEZ_API_KEY` to the SDK as `apiKey`. Use `BREEZ_API_KEY_PRD` only for
-production and `BREEZ_API_KEY_STAGING` only for staging. The same three secret
-names are set on [`21gifts/api`](https://github.com/21gifts/api).
+The production build passes the key as the Docker build-arg
+`NEXT_PUBLIC_BREEZ_API_KEY`, which `next build` bakes into the app. The key
+comes from the operator's deployment configuration, not from this repository,
+and that build stops when it is missing. Use the production key only for
+production. No workflow of this repository reads a Breez key.
 
 ## Related repos
 
