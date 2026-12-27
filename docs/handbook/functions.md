@@ -3457,7 +3457,7 @@ The No gifts yet mode keeps only loaded messages with exactly zero sats, includi
 
 - **Purpose:** Typed accessor for the baked Menu version (`NEXT_PUBLIC_APP_VERSION`).
 - **Inputs:** None.
-- **Returns / side effects:** Decimal deploy run number string, or `dev`. Throws if unset/empty. Does not go through `entrypoint.sh`. Does not truncate.
+- **Returns / side effects:** Full commit SHA the image was built from, or `dev`. Throws if unset/empty. Does not go through `entrypoint.sh`. Does not truncate.
 - **Used by:** `SignedInChrome`, `GET /healthz`.
 
 ## Function: getE2eNow
