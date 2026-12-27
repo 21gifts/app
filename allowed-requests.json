@@ -32,6 +32,7 @@
   { "method": "GET", "path": "/gifts/stats", "why": "the public figures" },
   { "method": "GET", "path": "/maps/key", "why": "the settings of the map" },
   { "method": "GET", "path": "/shops/activity", "why": "the public figures of the shops" },
+  { "method": "GET", "path": "/shops/list", "why": "the public directory of shops" },
   { "method": "GET", "path": "/wallets/stats", "why": "the public figures of the wallets" },
   { "method": "GET", "path": "/welcome", "why": "the home of the app, which the pages load ahead" },
   {

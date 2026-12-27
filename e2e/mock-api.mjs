@@ -1069,8 +1069,9 @@ const server = http.createServer(async (req, res) => {
       json(res, 200, { kind: 'message', id: '77e0510d-03a8-4063-8716-75d61178e7f1' });
       return;
     }
-    if (code === '5d2c0a52') {
-      json(res, 200, { kind: 'message', id: '5d2c0a52-7f4e-4f0a-9d55-0f3c3f0b6a11' });
+    // The note of the shop of `GET /shops`.
+    if (code === '11111111') {
+      json(res, 200, { kind: 'message', id: '11111111-1111-4111-8111-111111111111' });
       return;
     }
     if (code === 'd70c4763') {
