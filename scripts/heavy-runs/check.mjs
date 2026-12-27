@@ -31,7 +31,7 @@ import { FILE, parseList, partsOf } from './list.mjs';
 
 /** What several runs share: a change of it is a note of the report. */
 const SHARED =
-  /^(src|e2e|scripts\/heavy-runs)\/|^(playwright\.config\.ts|next\.config\.ts|tsconfig\.json|package(-lock)?\.json)$/;
+  /^(src|e2e|scripts\/heavy-runs)\/|^(playwright(\.emulated)?\.config\.ts|next\.config\.ts|tsconfig\.json|package(-lock)?\.json)$/;
 
 const isNote = (file) =>
   SHARED.test(file) && !/(^|\/)__tests__\/|-snapshots\/|\.test\.mjs$/.test(file);
