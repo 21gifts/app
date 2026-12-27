@@ -428,6 +428,12 @@ test('a release finds the runs due that ran before a shared file changed', (t) =
   commit({ 'README.md': 'x' }, ago(3 * HOUR));
   git('merge', '-q', '--no-edit', 'other');
   assert.equal(check('--due').text, 'a\nb');
+
+  // The configuration of the emulated browser is shared as well.
+  commit(rows(2 * HOUR, 2 * HOUR), ago(2 * HOUR));
+  assert.equal(check().code, 0);
+  commit({ 'playwright.emulated.config.ts': '//' }, ago(HOUR));
+  assert.equal(check('--due').text, 'a\nb');
 });
 
 test('a change touches a page or handler through what it calls and renders itself', (t) => {
