@@ -999,20 +999,24 @@ for its merge: they change neither its code nor its results, and nobody holds th
   the checks of the branch as well.
 - To release a newer state, close the open release and start the workflow, or wait for the next merge
   into `develop`. The results of the closed one stay behind; delete its branch.
-- Whoever releases checks out the branch with its history, runs the due rows (`--due` names them), one
-  at a time, enters them there (`enter.mjs --release`, `measure.mjs`) and pushes both lists to the
-  branch, in one commit. A run of any other code than that of the branch is refused; a copy
-  without git, or without the branch checked out, needs `--release` for that. The cause of an ignored row goes into the pull request of
-  the release.
-- The branch keeps its commit of `develop` and changes the two lists, nothing else. The results stay on it and do not go back to
-  `develop`, which may hold other code by then.
+- Whoever releases checks out the branch with its history, runs the due rows (`--due` names them),
+  one at a time, enters them there (`enter.mjs --release`, `measure.mjs`) and pushes both lists to
+  the branch, in one commit. A run of any other code than that of the branch is refused; a copy
+  without git, or without the branch checked out, needs `--release` for that. The cause of an
+  ignored row goes into the pull request of the release.
+- The branch keeps its commit of `develop` and changes the two lists, nothing else. The results stay
+  on it and do not go back to `develop`, which may hold other code by then: CI refuses a pull
+  request that brings one (`release.mjs results`).
 - A red run is repaired in `develop`, and the release opened anew from there.
 - CI judges the release when its head moves: `scripts/release/release.mjs check` its files, the two
   other checks every row. When the last run of the job is older than an hour, whoever releases re-runs
   it right before the merge: that judges the age of the rows again. A manual start of `ci.yaml` is
   always judged as a release, so on any other branch it is red.
-- Merge it with a merge commit. When `main` has changes that the history of `develop` lacks, also
-  after a squash, no release opens until `main` is merged into `develop`.
+- Merge it with a merge commit, never a squash: only so a rollback on `main` stays visible.
+- When `main` has changes that `develop` lacks, a rollback included, no release opens until `main` is
+  merged into `develop` with a pull request, also with a merge commit and never a squash. That merge
+  keeps the two lists of `develop`:
+  `git checkout origin/develop -- docs/test-results.csv docs/response-times.csv`.
 
 ### E2E (hard requirement)
 
