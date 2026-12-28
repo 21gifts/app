@@ -52,6 +52,7 @@
     "why": "the posts a visitor may read, and the refusal of all others"
   },
   { "method": "GET", "path": "/public-messages/*", "why": "a public note and its replies" },
+  { "method": "GET", "path": "/links/*", "why": "where a short link in a post leads" },
   { "method": "GET", "path": "/translate", "why": "whether notes can be translated" },
   { "method": "GET", "path": "/gifts", "why": "the donations of one day" },
   { "method": "GET", "path": "/fonds/tondo-fond", "why": "the public page of the fund" },

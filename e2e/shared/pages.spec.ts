@@ -33,6 +33,33 @@ test(
   },
 );
 
+// Two public pages of a note. Which notes have an external author or a loan depends on the data, and both name people, so
+// they are opened for an id no note has: the frame of the page is seen, its content by the suite.
+const NO_NOTE = '/messages/00000000-0000-4000-8000-000000000000';
+
+test(
+  'the page of an external author opens',
+  topic('Pages', 'Unknown addresses', 'Page of an external author opens'),
+  async ({ page }) => {
+    await page.goto(`${NO_NOTE}/author`);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Profile', exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText('External', { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+  },
+);
+
+test(
+  'the page of a repayment list opens',
+  topic('Pages', 'Unknown addresses', 'Page of a repayment list opens'),
+  async ({ page }) => {
+    await page.goto(`${NO_NOTE}/repayment-list`);
+    await expect(page.getByRole('link', { name: 'Back to the forum' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+  },
+);
+
 // a real view address opens the profile of a member, so only one that cannot exist is opened
 test(
   'an unknown view address shows no profile',

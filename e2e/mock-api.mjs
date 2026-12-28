@@ -163,12 +163,15 @@ const ROLE_ORDER = [
   'founder',
 ];
 
-/** The note of the shop of `GET /shops`: a visitor without a session sees it alone and in the active list. */
+/**
+ * The note of the shop of `GET /shops`: a visitor without a session sees it alone and in the active list. Its text holds
+ * a short link (to itself), as posts do, so the page asks where the link leads.
+ */
 const SHOP_NOTE = {
   id: '11111111-1111-4111-8111-111111111111',
   accountId: 'acc-luna',
   name: 'Cafe Luna',
-  text: 'Coffee, gifts, and moonlight.',
+  text: 'Coffee, gifts, and moonlight. https://21.gifts/l/11111111',
   createdAt: '2026-08-28T12:00:00.000Z',
   sats: 21,
   payable: true,
@@ -2394,6 +2397,10 @@ const server = http.createServer(async (req, res) => {
   if (method === 'GET' && repliesMatch) {
     const parentId = decodeURIComponent(repliesMatch[1]);
     const token = bearer(req);
+    if (token === null && parentId === SHOP_NOTE.id) {
+      json(res, 200, { messages: [], hearts: [] });
+      return;
+    }
     if (token === null || !byToken.has(token)) {
       json(res, 401, { error: 'Unauthorized' });
       return;

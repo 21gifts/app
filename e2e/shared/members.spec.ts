@@ -4,15 +4,13 @@
 // refuses the data of members. What a page shows after the login is covered by the suite only.
 import { expect, test, topic } from '../fixtures/environment';
 
-/** An id no member and no note has. */
+/** An id no member has. */
 const NOBODY = '00000000-0000-4000-8000-000000000000';
 
 /** Every page behind the login, by the first part of its address. */
 const PAGES = {
   Forum: [
     '/messages',
-    `/messages/${NOBODY}/author`,
-    `/messages/${NOBODY}/repayment-list`,
     `/members/${NOBODY}`,
     `/members/${NOBODY}/verify`,
     '/notifications',

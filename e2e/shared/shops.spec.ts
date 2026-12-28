@@ -49,7 +49,7 @@ test(
     expect(id !== '', 'the note of the shop').toBe(true);
     await page.goto(`/messages/${id}`);
     // only a note that was found offers the login to answer it
-    await expect(page.getByRole('link', { name: 'Log in' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Log in', exact: true })).toBeVisible();
     await page.waitForLoadState('networkidle');
   },
 );
