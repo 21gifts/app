@@ -930,8 +930,8 @@ provider, a real wallet or a real payment.
   that code, a function that code calls itself or a component it renders itself.
 - A shared file (`central` in `runs.json`, dependencies, test helpers) and a component or function more
   than three pages use touch no row by themselves. A release needs the runs again that ran before the
-  last change of a shared file reached the branch, or of what the run itself tests, unless the commit
-  of that change entered the result.
+  last change of a shared file reached the branch, or the last change of what the run itself tests.
+  Only a change of the second kind does not count when its own commit entered the result.
 - A touched run has to be green. A time over the bound is entered as it is and named in the pull
   request.
 - Never run a whole suite for a pull request. One run at a time.

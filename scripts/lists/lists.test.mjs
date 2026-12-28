@@ -502,6 +502,24 @@ test('a release finds a run due that never ran with two changes of its topic tog
   assert.equal(check('--due').text, 'a');
 });
 
+test('a release finds a run due that is older than the removal of one of its test files', (t) => {
+  const { commit, git, runs: check } = repository(t);
+  const rows = (a) => ({
+    'docs/test-results.csv': list(`a,${ago(a)},9.0,1,pass,`, `b,${ago(9 * HOUR)},9.0,1,pass,`),
+  });
+  commit(rows(9 * HOUR), ago(8 * HOUR));
+  const [a, b] = runs.runs;
+  git('rm', '-q', 'e2e/a.spec.ts');
+  const definition = JSON.stringify({ ...runs, runs: [{ ...a, files: [] }, b] });
+  commit({ 'scripts/heavy-runs/runs.json': definition, ...rows(6 * HOUR) }, ago(4 * HOUR));
+  assert.equal(check().code, 0);
+  // Another change of the topic was measured before the removal and arrives after it.
+  commit({ ...rows(5 * HOUR), 'src/lib/a.ts': functionOf('a', 'x + 1') }, ago(3 * HOUR));
+  assert.match(check().text, /^1 of 2 [^]*- a: ran before e2e\/a\.spec\.ts changed \(/);
+  commit(rows(2 * HOUR), ago(HOUR));
+  assert.equal(check().code, 0);
+});
+
 test('a change touches a page or handler through what it calls and renders itself', (t) => {
   const { commit, times: check } = repository(t);
   commit({ 'src/components/B.tsx': '// moved\n\nexport function B(x) { return x; }\n' });

@@ -79,6 +79,20 @@ function historyOf(root) {
 }
 
 /**
+ * The runs, with the definition of an earlier commit for the test files that are
+ * gone: one touches the run it belonged to, as long as that is in the list.
+ */
+function withRemoved(runs, definition) {
+  const before = JSON.parse(definition || '{"runs":[]}').runs;
+  const runBefore = (file) =>
+    before.find(({ name, files }) => files?.includes(file) && runs.testsOf.has(name))?.name;
+  return {
+    ...runs,
+    runOfTest: (file, title) => runs.runOfTest(file, title) ?? runBefore(file),
+  };
+}
+
+/**
  * The green rows whose run is older than the last change of a shared file, or of
  * what the run itself tests. A change counts from the time its commit reached the
  * branch (first parent). The commit that entered the row may hold a change of the
@@ -108,17 +122,17 @@ function judgeChanges(runs, rows, root) {
   const isShared = (file) =>
     isNote(file) && !file.startsWith('scripts/') && !isTest(file) && !runs.runsOfFile(file).length;
   /** Per run a file of the commit that touches it. */
-  const touchedIn = ({ hash, parent, files }) =>
-    new Map(
+  const touchedIn = ({ hash, parent, files }) => {
+    const then = withRemoved(runs, parent ? textAt(parent, DEFINITION) : '');
+    return new Map(
       files.flatMap((file) => {
         const isUnitFile = runs.isHeavy(file) && runs.isSplit(file);
         const textOf = (commit) => (isUnitFile && commit ? textAt(commit, file) : '');
-        return touchedByFile(runs, file, textOf(hash), [textOf(parent)]).map((name) => [
-          name,
-          file,
-        ]);
+        const names = touchedByFile(then, file, textOf(hash), [textOf(parent)]);
+        return names.map((name) => [name, file]);
       }),
     );
+  };
   const changes = commits.map((commit) => ({
     ...commit,
     shared: commit.files.find(isShared),
@@ -182,14 +196,7 @@ function judgeTouched(current, rows, base, root, now) {
   const added = list(git('ls-files', '--others', '--exclude-standard', '-z'));
   const from = git('merge-base', base, 'HEAD').trim();
 
-  // A removed test file touches the run it belonged to, as long as that is in the list.
-  const before = JSON.parse(textAt(from, DEFINITION) || '{"runs":[]}').runs;
-  const runBefore = (file) =>
-    before.find(({ name, files }) => files?.includes(file) && current.testsOf.has(name))?.name;
-  const runs = {
-    ...current,
-    runOfTest: (file, title) => current.runOfTest(file, title) ?? runBefore(file),
-  };
+  const runs = withRemoved(current, textAt(from, DEFINITION));
 
   /** The runs the working tree touches compared with a commit, by file. */
   const treeSince = (commit) =>
