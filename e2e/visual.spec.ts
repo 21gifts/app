@@ -5449,8 +5449,13 @@ test.describe('screen baselines', () => {
     await stubWalletSetupAccount(page, { sparkWalletVerified: true });
     await fulfillRateDay(page);
     await clipboardText(page, '');
+    await page.clock.install();
     await page.goto('/wallet/payment?id=9bc2f53d-fe70-45e8-bc5d-92184b7b0e01&visual=history-rows');
     await page.getByRole('button', { name: 'Details' }).click();
+    await motionSettled(page);
+    // The check mark lasts two seconds; the paused clock keeps it on screen.
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.pauseAt(now + 1_000);
     await page.getByRole('button', { name: 'Copy Payment ID' }).click();
     await expect(page.getByText('Copied')).toBeAttached();
     await shotScreen(page, 'state-wallet-payment-copied');
@@ -46886,7 +46891,12 @@ test.describe('settings states', () => {
   test('settings address-copied', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await seedSettingsAccount(page);
+    await page.clock.install();
     await openSettings(page);
+    await motionSettled(page);
+    // The check mark lasts two seconds; the paused clock keeps it on screen.
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.pauseAt(now + 1_000);
     await page.getByRole('button', { name: 'Copy 21.gifts address' }).click();
     await expect(page.getByText('Copied')).toBeAttached();
     await shotScreen(page, 'state-settings-address-copied');

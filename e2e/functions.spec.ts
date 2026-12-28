@@ -10562,9 +10562,16 @@ test('Function: fetchPublicForumMessages — signed-out welcome asks for the act
 test('Function: PublicForumUnauthorizedError — a later public page 401 is login, not the load error', async ({
   page,
 }) => {
+  // The page asks for the next page by itself, and its 401 leaves for /login: the answer waits
+  // until the note was seen.
+  let answerNextPage = (): void => undefined;
+  const noteSeen = new Promise<void>((resolve) => {
+    answerNextPage = resolve;
+  });
   await page.route(/\/messages(?:\?|$)/, async (route) => {
     const url = new URL(route.request().url());
     if (url.searchParams.get('cursor') !== null) {
+      await noteSeen;
       await route.fulfill({
         status: 401,
         contentType: 'application/json',
@@ -10595,6 +10602,7 @@ test('Function: PublicForumUnauthorizedError — a later public page 401 is logi
   });
   await page.goto('/welcome');
   await expect(page.getByText('Public note')).toBeVisible();
+  answerNextPage();
   await expect(page).toHaveURL(/\/login$/);
 });
 
