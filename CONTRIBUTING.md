@@ -1026,7 +1026,8 @@ credential.
 
 - **`test-environments.json`** has one line per shared spec, sorted by name, with
   the switches `ci`, `dev`, `stg`, and `prd`. `ci` is always `true`. A new spec
-  starts with the other three `false`. Only `prd` has a public address
+  starts with `prd` on only when its pull request names a green run against
+  `prd`; otherwise all three others are `false`. Only `prd` has a public address
   (`https://21.gifts`), so a switch for `dev` or `stg` is an error until
   `REAL_ENVIRONMENTS` in `e2e/fixtures/test-environments.ts` names one.
 - **`allowed-requests.json`** names every request a run may send: `GET` or `HEAD`
