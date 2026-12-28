@@ -1,6 +1,14 @@
 // Read-only, so it also runs against the running systems (CONTRIBUTING.md, Live check).
 import { expect, test, topic } from '../fixtures/environment';
 
+/** The currencies a visitor chooses from, with the names of the api for a total and for one donation. */
+const CURRENCIES = [
+  { code: 'CHF', total: 'totalChf', amount: 'amountChf', prefix: 'CHF ' },
+  { code: 'EUR', total: 'totalEur', amount: 'amountEur', prefix: 'EUR ' },
+  { code: 'PHP', total: 'totalPhp', amount: 'amountPhp', prefix: '₱' },
+  { code: 'USD', total: 'totalUsd', amount: 'amountUsd', prefix: '$' },
+] as const;
+
 test(
   'a visitor without an account sees the statistics',
   topic('Figures', 'Statistics', 'Statistics show people and shops'),
@@ -51,12 +59,7 @@ test(
     const total = page
       .locator('dl > div')
       .filter({ has: page.getByText('Total spent', { exact: true }) });
-    for (const { code, key, prefix } of [
-      { code: 'CHF', key: 'totalChf', prefix: 'CHF ' },
-      { code: 'EUR', key: 'totalEur', prefix: 'EUR ' },
-      { code: 'PHP', key: 'totalPhp', prefix: '₱' },
-      { code: 'USD', key: 'totalUsd', prefix: '$' },
-    ]) {
+    for (const { code, total: key, prefix } of CURRENCIES) {
       const choice = currency.getByRole('button', { name: code });
       await choice.click();
       await expect(choice).toHaveAttribute('aria-pressed', 'true');
@@ -99,6 +102,53 @@ test(
   },
 );
 
+// The table names who received a donation: only its rows are counted, and the amounts are compared as yes or no.
+test(
+  'a visitor chooses the currency of the donations of one day',
+  topic('Figures', 'Donations', 'Currency of one day can be chosen'),
+  async ({ page, request }) => {
+    const { lastPaidAt } = (await (await request.get('/gifts/stats')).json()) as {
+      lastPaidAt: string | null;
+    };
+    // the day of the last donation; the stand-in names none and has one donation on this day
+    const day = (lastPaidAt ?? '2026-06-01').slice(0, 10);
+    const answer = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/gifts',
+    );
+    await page.goto(`/stats/${day}`);
+    const payload = (await (await answer).json()) as Record<string, unknown> & {
+      gifts: Record<string, unknown>[];
+    };
+    const { gifts } = payload;
+    const total = page.getByText(/^\S+ donations? · ₿/);
+    const table = page.getByRole('table', { name: `Donations on ${day}` });
+    const rows = table.locator('tbody tr');
+    await expect(table).toHaveCount(gifts.length === 0 ? 0 : 1);
+    await expect(rows).toHaveCount(gifts.length);
+    if (gifts.length === 0)
+      await expect(page.getByText('No donations recorded on this day.')).toBeVisible();
+    for (const { code, total: totalKey, amount, prefix } of CURRENCIES) {
+      const choice = page
+        .getByRole('group', { name: 'Fiat currency' })
+        .getByRole('button', { name: code });
+      await choice.click();
+      await expect(choice).toHaveAttribute('aria-pressed', 'true');
+      await expect(total).toContainText(payload[totalKey] === null ? '—' : prefix);
+      if (gifts.length > 0) {
+        await expect(table.getByRole('columnheader').nth(3)).toHaveText(code);
+        const amounts = await rows.locator('td:nth-child(4)').allTextContents();
+        expect(
+          amounts.every((text, index) =>
+            text.startsWith(gifts[index]?.[amount] === null ? '—' : prefix),
+          ),
+          `amounts in ${code}`,
+        ).toBe(true);
+      }
+    }
+    await page.waitForLoadState('networkidle');
+  },
+);
+
 // Read without a browser: the figures of the page take the api about ten seconds each time, too much work for a check
 // that repeats every few minutes. The suite checks the charts.
 test(
@@ -120,6 +170,32 @@ test(
     await expect(page.getByRole('heading', { name: 'Top up this Fond' })).toBeVisible();
     for (const total of ['Received', 'Paid out', 'Balance'])
       await expect(page.getByText(total, { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+  },
+);
+
+test(
+  'a visitor chooses how to top up the fund',
+  topic('Figures', 'Fund', 'Way to top up the fund can be chosen'),
+  async ({ page }) => {
+    const answer = page.waitForResponse('**/fonds/tondo-fond/summary');
+    await page.goto('/fonds/tondo-fond');
+    // the api may leave the address out, which means the same as null
+    const { onchainAddress = null } = (await (await answer).json()) as {
+      onchainAddress?: string | null;
+    };
+    await expect(page.getByRole('heading', { name: 'Top up this Fond' })).toBeVisible();
+    const method = page.getByRole('group', { name: 'Deposit method' });
+    // without an address of its own the fund takes instant payments only
+    await expect(method).toHaveCount(onchainAddress === null ? 0 : 1);
+    if (onchainAddress !== null) {
+      const code = page.getByLabel('Bitcoin address QR code');
+      await expect(code).toBeHidden();
+      await method.getByRole('button', { name: 'On-chain deposit' }).click();
+      await expect(code).toBeVisible();
+      await method.getByRole('button', { name: 'Instant payment' }).click();
+      await expect(code).toBeHidden();
+    }
     await page.waitForLoadState('networkidle');
   },
 );
