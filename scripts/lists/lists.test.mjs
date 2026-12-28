@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import * as runCheck from '../heavy-runs/check.mjs';
-import { ROOT, readRuns, unitsOf } from '../heavy-runs/definition.mjs';
+import { ROOT, codeOf, readRuns, unitsOf } from '../heavy-runs/definition.mjs';
 import { enter, ignore, reportsOf, sync } from '../heavy-runs/enter.mjs';
 import { HEADER, NEVER, parseList } from '../heavy-runs/list.mjs';
 import { commandOf } from '../heavy-runs/run.mjs';
@@ -85,10 +85,36 @@ test('a result comes only from the report of a run of this content', () => {
   assert.throws(() => enter(text, [report({ last_run: ago(-1000) })], options), /future/);
   assert.throws(() => enter(text, [report({ result: 'ok' })], options), /not the report/);
   assert.throws(() => enter(text, [report({ test: 'c' })], options), /not the report/);
+  // For a release the whole code has to be that of the run.
+  const release = { ...options, code: 'r' };
+  assert.throws(() => enter(text, [report()], release), /other code than this release/);
+  assert.throws(() => enter(text, [report({ code: 's' })], release), /other code/);
+  assert.match(enter(text, [report({ code: 'r' })], release), /^a,.*,pass,$/m);
   assert.throws(() => ignore(text, { names: ['c'], until: '' }, names), /no such run/);
   assert.equal(sync(red, ['b', 'c', 'a']).split('\n')[2], `c,${NEVER},`);
   assert.throws(() => parseList(list(`a,${NEVER},`), names), /no row for b/);
   assert.throws(() => parseList(list(`b,${NEVER},`, `a,${NEVER},`), names), /order/);
+});
+
+test('the code of a release is all of it but the lists and what a build makes', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'code-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const codeWith = (file, text) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), text);
+    return codeOf(root);
+  };
+  let last = codeWith('src/a.ts', '1');
+  const same = ['docs/test-results.csv', 'docs/response-times.csv', 'next-env.d.ts', 'run.log'];
+  for (const file of [...same, 'public/handbook-images/a.png']) {
+    assert.equal(codeWith(file, 'x'), last, file);
+  }
+  const other = ['src/a.ts', 'e2e/a.ts', 'public/a.png', 'docs/a.md', 'scripts/a.mjs'];
+  for (const file of [...other, 'package-lock.json', 'next.config.ts', 'postcss.config.mjs']) {
+    const code = codeWith(file, '2');
+    assert.notEqual(code, last, file);
+    last = code;
+  }
 });
 
 test('a release takes a green row of up to 72 hours and nothing else', () => {
