@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ROOT, contentOf, readRuns, unitsOf } from './definition.mjs';
+import { ROOT, codeOf, contentOf, readRuns, unitsOf } from './definition.mjs';
 import { REPORT } from './enter.mjs';
 import { createContainer } from './prepare.mjs';
 
@@ -67,6 +67,7 @@ async function main(args, { log = console.log } = {}) {
   let isGreen = true;
   try {
     const contents = new Map(wanted.map((run) => [run, contentOf(run.name, runs)]));
+    const code = codeOf();
     const kindOf = (run) => runs.definition.kinds[run.kind];
     const browser = await container.build(wanted.map((run) => kindOf(run).browser).find(Boolean));
     for (const run of wanted) {
@@ -77,18 +78,19 @@ async function main(args, { log = console.log } = {}) {
         command.push('--config=playwright.emulated.config.ts');
       }
       const started = new Date();
-      const { code } = await container.exec(command, { variables });
+      const { code: exit } = await container.exec(command, { variables });
       stop.signal.throwIfAborted();
       const report = {
         test: run.name,
         last_run: `${started.toISOString().slice(0, 19)}Z`,
         duration_seconds: ((Date.now() - started.getTime()) / 1000).toFixed(1),
         cpu_cores: os.availableParallelism(),
-        result: code === 0 ? 'pass' : 'fail',
+        result: exit === 0 ? 'pass' : 'fail',
         content: contents.get(run),
+        code,
       };
       log(`${REPORT}${JSON.stringify(report)}`);
-      if (code !== 0) {
+      if (exit !== 0) {
         isGreen = false;
         await container.copyOut('test-results', path.join(ROOT, 'test-results'));
       }
