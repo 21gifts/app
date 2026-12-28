@@ -10,8 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import * as runCheck from '../heavy-runs/check.mjs';
-import { ROOT, readRuns, unitsOf } from '../heavy-runs/definition.mjs';
-import { enter, ignore, reportsOf, sync } from '../heavy-runs/enter.mjs';
+import { ROOT, codeOf, contentOf, readRuns, unitsOf } from '../heavy-runs/definition.mjs';
+import { enter, main as enterMain, ignore, reportsOf, sync } from '../heavy-runs/enter.mjs';
 import { HEADER, NEVER, parseList } from '../heavy-runs/list.mjs';
 import { commandOf } from '../heavy-runs/run.mjs';
 import * as timeCheck from '../response-times/check.mjs';
@@ -85,10 +85,36 @@ test('a result comes only from the report of a run of this content', () => {
   assert.throws(() => enter(text, [report({ last_run: ago(-1000) })], options), /future/);
   assert.throws(() => enter(text, [report({ result: 'ok' })], options), /not the report/);
   assert.throws(() => enter(text, [report({ test: 'c' })], options), /not the report/);
+  // For a release the whole code has to be that of the run.
+  const release = { ...options, code: 'r' };
+  assert.throws(() => enter(text, [report()], release), /other code than this release/);
+  assert.throws(() => enter(text, [report({ code: 's' })], release), /other code/);
+  assert.match(enter(text, [report({ code: 'r' })], release), /^a,.*,pass,$/m);
   assert.throws(() => ignore(text, { names: ['c'], until: '' }, names), /no such run/);
   assert.equal(sync(red, ['b', 'c', 'a']).split('\n')[2], `c,${NEVER},`);
   assert.throws(() => parseList(list(`a,${NEVER},`), names), /no row for b/);
   assert.throws(() => parseList(list(`b,${NEVER},`, `a,${NEVER},`), names), /order/);
+});
+
+test('the code of a release is all of it but the lists and what a build makes', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'code-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const codeWith = (file, text) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), text);
+    return codeOf(root);
+  };
+  let last = codeWith('src/a.ts', '1');
+  const same = ['docs/test-results.csv', 'docs/response-times.csv', 'next-env.d.ts', 'run.log'];
+  for (const file of [...same, 'public/handbook-images/a.png']) {
+    assert.equal(codeWith(file, 'x'), last, file);
+  }
+  const other = ['src/a.ts', 'e2e/a.ts', 'public/a.png', 'docs/a.md', 'scripts/a.mjs'];
+  for (const file of [...other, 'package-lock.json', 'next.config.ts', 'postcss.config.mjs']) {
+    const code = codeWith(file, '2');
+    assert.notEqual(code, last, file);
+    last = code;
+  }
 });
 
 test('a release takes a green row of up to 72 hours and nothing else', () => {
@@ -273,7 +299,7 @@ function repository(t) {
     'src/app/not-found.tsx': 'export default function NotFound() {\n  return null;\n}\n',
   });
   git('checkout', '-q', '-b', 'feature');
-  return { commit, git, runs: judgeWith(runCheck), times: judgeWith(timeCheck) };
+  return { commit, git, root, runs: judgeWith(runCheck), times: judgeWith(timeCheck) };
 }
 
 test('a change must renew exactly the runs it touches, after its last change', (t) => {
@@ -387,6 +413,23 @@ test('what a merge brings from the base is no change and no result of the branch
   commit(taken);
   commit(row);
   assert.equal(check('--base', 'develop', '--due').text, 'a');
+});
+
+test('on the branch of a release a result of other code is refused by itself', (t) => {
+  const { commit, git, root } = repository(t);
+  const log = path.join(root, 'run.log');
+  const content = contentOf('a', readRuns(root), root);
+  const enterWith = (code) => {
+    fs.writeFileSync(log, `heavy-run-report ${JSON.stringify(report({ content, code }))}\n`);
+    enterMain([log], { root, log: () => {}, now: NOW });
+  };
+  const before = codeOf(root);
+  commit({ 'src/lib/shared.ts': '//' });
+  git('checkout', '-q', '-b', 'release/x');
+  assert.throws(() => enterWith(before), /other code than this release/);
+  enterWith(codeOf(root));
+  git('checkout', '-q', '-f', 'feature');
+  enterWith(before);
 });
 
 test('the release judges every run and every endpoint', (t) => {

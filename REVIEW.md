@@ -104,6 +104,7 @@ These must be green on the PR. A missing or red gate is rejected:
 - `npm run test:coverage`
 - `npm run build`
 - `node --test scripts/lists/lists.test.mjs`
+- `node --test scripts/release/release.test.mjs`
 - `node scripts/heavy-runs/check.mjs --base origin/develop` and
   `node scripts/response-times/check.mjs --base origin/develop`: every touched heavy test run is
   green and every touched response time is measured, after the last change. In CI this is

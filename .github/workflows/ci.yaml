@@ -12,6 +12,11 @@ concurrency:
 permissions:
   contents: read
 
+# A pull request into main, or a start without a pull request, as auto-release-pr.yaml makes it for
+# a release. Its checks count for the commit, so it is never judged by less than a release.
+env:
+  IS_RELEASE: ${{ github.base_ref == 'main' || github.event_name == 'workflow_dispatch' }}
+
 # Every job but Check finishes within 10 minutes.
 # The Check job is 15 minutes because coverage needs about 10:30.
 # Screenshot compare is its own job: a release can change thousands of
@@ -41,6 +46,9 @@ jobs:
 
       - name: Test the lists of heavy test runs and response times
         run: node --test scripts/lists/lists.test.mjs
+
+      - name: Test the release
+        run: node --test scripts/release/release.test.mjs
 
   check:
     name: Typecheck, Handbook, E2E-check, Screenshots, Test (100% coverage), Build
@@ -93,6 +101,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Without a pull request the check does not know that a release is compared with main.
+      - name: Compare a started release with main
+        if: github.base_ref == '' && env.IS_RELEASE == 'true'
+        run: |
+          git fetch --quiet --no-tags --depth=1 origin main
+          echo "SCREENSHOT_BASE=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_ENV"
+
       - name: Screenshot baselines
         run: npm run screenshot:check
 
@@ -125,27 +140,43 @@ jobs:
           BASE_REF: ${{ github.base_ref || 'develop' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          git fetch --quiet --no-tags --filter=blob:none --unshallow origin "${HEAD_SHA}" "+refs/heads/${BASE_REF}:refs/remotes/origin/base"
+          git fetch --quiet --no-tags --filter=blob:none --unshallow origin "${HEAD_SHA}" "+refs/heads/${BASE_REF}:refs/remotes/origin/base" "+refs/heads/develop:refs/remotes/origin/develop" "+refs/heads/main:refs/remotes/origin/main" "+refs/heads/release/*:refs/remotes/origin/release/*"
+          cp scripts/release/release.mjs "${RUNNER_TEMP}/release.mjs"
           git checkout --quiet --detach "${HEAD_SHA}"
           git diff --shortstat origin/base...HEAD -- src docs 'e2e/*.ts'
 
+      # A result of a release was measured on older code than develop has. The script is the one of
+      # the merge: the branch may be older than it.
+      - name: No results of a release
+        if: env.IS_RELEASE != 'true'
+        run: node "${RUNNER_TEMP}/release.mjs" results origin/base
+
       # A release into main has no change of its own.
       - name: Results of the touched heavy test runs
-        if: github.base_ref != 'main'
+        if: ${{ !cancelled() && steps.history.outcome == 'success' && env.IS_RELEASE != 'true' }}
         run: node scripts/heavy-runs/check.mjs --base origin/base
 
       - name: Response times of the touched pages and route handlers
-        if: ${{ !cancelled() && steps.history.outcome == 'success' && github.base_ref != 'main' }}
+        if: ${{ !cancelled() && steps.history.outcome == 'success' && env.IS_RELEASE != 'true' }}
         run: node scripts/response-times/check.mjs --base origin/base
+
+      # The files that go to production are those of one commit of develop, the ones the results are
+      # of. Release 780 was opened from develop itself, before there were branches of releases, and
+      # is judged by its rows alone.
+      - name: The fixed state of a release
+        if: env.IS_RELEASE == 'true' && github.event.pull_request.number != 780
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: node scripts/release/release.mjs check HEAD "${BRANCH}"
 
       # A release needs every row of both lists: green, within the bound, at most 72 hours old and,
       # for a test run, not older than the last change of a shared file - or validly ignored.
       - name: Every heavy test run, for a release
-        if: github.base_ref == 'main'
+        if: ${{ !cancelled() && steps.history.outcome == 'success' && env.IS_RELEASE == 'true' }}
         run: node scripts/heavy-runs/check.mjs
 
       - name: Every response time, for a release
-        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        if: ${{ !cancelled() && env.IS_RELEASE == 'true' }}
         run: node scripts/response-times/check.mjs
 
   # The required checks Visual (<project>). They run no test: a heavy run of a topic holds its
