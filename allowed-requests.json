@@ -42,8 +42,16 @@
   { "method": "GET", "path": "/rules", "why": "the rules of the living room" },
   { "method": "GET", "path": "/donate", "why": "the page on how to donate" },
   { "method": "GET", "path": "/no-such-page", "why": "an address without a page" },
-  { "method": "GET", "path": "/view/0*", "why": "a view address no member has" },
-  { "method": "GET", "path": "/view-key/0*", "why": "the answer for a view address no member has" },
+  {
+    "method": "GET",
+    "path": "/view/0000000000000000000000000000000000000000000000000000000000000000",
+    "why": "a view address no member has"
+  },
+  {
+    "method": "GET",
+    "path": "/view-key/0000000000000000000000000000000000000000000000000000000000000000",
+    "why": "the answer for a view address no member has"
+  },
   { "method": "GET", "path": "/habit-tracker", "why": "the page of the habits" },
   { "method": "GET", "path": "/habits", "why": "the public habits" },
   {

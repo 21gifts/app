@@ -40,6 +40,65 @@ test(
   },
 );
 
+test(
+  'a visitor chooses the currency of the donation totals and of the charts',
+  topic('Figures', 'Donations', 'Currency of the donations can be chosen'),
+  async ({ page }) => {
+    const answer = page.waitForResponse('**/gifts/stats');
+    await page.goto('/stats');
+    const stats = (await (await answer).json()) as Record<string, unknown>;
+    const currency = page.getByRole('group', { name: 'Fiat currency' });
+    const total = page
+      .locator('dl > div')
+      .filter({ has: page.getByText('Total spent', { exact: true }) });
+    for (const { code, key, prefix } of [
+      { code: 'CHF', key: 'totalChf', prefix: 'CHF ' },
+      { code: 'EUR', key: 'totalEur', prefix: 'EUR ' },
+      { code: 'PHP', key: 'totalPhp', prefix: '₱' },
+      { code: 'USD', key: 'totalUsd', prefix: '$' },
+    ]) {
+      const choice = currency.getByRole('button', { name: code });
+      await choice.click();
+      await expect(choice).toHaveAttribute('aria-pressed', 'true');
+      // a total without an exchange rate is a dash
+      await expect(total).toContainText(stats[key] === null ? '—' : prefix);
+    }
+    if (stats['giftCount'] === 0) {
+      await expect(page.getByText('No donations recorded yet.')).toBeVisible();
+    } else {
+      for (const { scale, chart } of [
+        { scale: 'Over time scale', chart: 'Spend over time in' },
+        { scale: 'By month bar scale', chart: 'Spend by month in' },
+      ]) {
+        await expect(page.getByLabel(`${chart} ₿`, { exact: true })).toBeVisible();
+        await page.getByRole('group', { name: scale }).getByRole('button', { name: 'USD' }).click();
+        await expect(page.getByLabel(`${chart} USD`, { exact: true })).toBeVisible();
+      }
+    }
+    await page.waitForLoadState('networkidle');
+  },
+);
+
+test(
+  'a visitor chooses another day of the donations',
+  topic('Figures', 'Donations', 'Another day can be chosen'),
+  async ({ page }) => {
+    const [yesterday, before] = [1, 2].map((days) =>
+      new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10),
+    ) as [string, string];
+    await page.goto(`/stats/${yesterday}`);
+    // the total shows that the page is ready for the choice
+    await expect(page.getByText(/^\S+ donations? · ₿/)).toBeVisible();
+    await page.getByLabel('UTC day').fill(before);
+    await expect(
+      page.getByRole('heading', { level: 1, name: `Donations on ${before}` }),
+    ).toBeVisible();
+    await expect(page.getByText(/^\S+ donations? · ₿/)).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe(`/stats/${before}`);
+    await page.waitForLoadState('networkidle');
+  },
+);
+
 // Read without a browser: the figures of the page take the api about ten seconds each time, too much work for a check
 // that repeats every few minutes. The suite checks the charts.
 test(
