@@ -930,7 +930,8 @@ provider, a real wallet or a real payment.
   that code, a function that code calls itself or a component it renders itself.
 - A shared file (`central` in `runs.json`, dependencies, test helpers) and a component or function more
   than three pages use touch no row by themselves. A release needs the runs again that ran before the
-  last change of a shared file reached the branch.
+  last change of a shared file reached the branch, or of what the run itself tests, unless the commit
+  of that change entered the result.
 - A touched run has to be green. A time over the bound is entered as it is and named in the pull
   request.
 - Never run a whole suite for a pull request. One run at a time.
@@ -1006,7 +1007,8 @@ for its merge: they change neither its code nor its results, and nobody holds th
   ignored row goes into the pull request of the release.
 - The branch keeps its commit of `develop` and changes the two lists, nothing else. The results stay
   on it and do not go back to `develop`, which may hold other code by then: CI refuses a pull
-  request that brings one (`release.mjs results`).
+  request that brings one (`release.mjs results`). A newer result of `develop` is of other code as
+  well, and the release that has one is refused.
 - A red run is repaired in `develop`, and the release opened anew from there.
 - CI judges the release when its head moves: `scripts/release/release.mjs check` its files, the two
   other checks every row. When the last run of the job is older than an hour, whoever releases re-runs
