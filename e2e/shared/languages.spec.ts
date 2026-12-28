@@ -14,8 +14,14 @@ test(
   topic('Languages', 'Shown page', 'Language can be changed'),
   async ({ page }) => {
     await page.goto('/en/about');
-    await page.getByRole('combobox', { name: 'Language' }).click();
-    await page.getByRole('option', { name: 'Deutsch' }).click();
+    const german = page.getByRole('option', { name: 'Deutsch' });
+    // the control stands in the page before its program runs, and a click before that opens nothing
+    await expect(async () => {
+      if (!(await german.isVisible()))
+        await page.getByRole('combobox', { name: 'Language' }).click();
+      await expect(german).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
+    await german.click();
     await page.waitForURL('**/de/about');
     await expect(page.locator('html')).toHaveAttribute('lang', 'de');
     await expect(page.getByRole('heading', { level: 1, name: LANGUAGES[1].about })).toBeVisible();
