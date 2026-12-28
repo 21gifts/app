@@ -498,7 +498,7 @@ app/
 │       └── images/              # Markdown still references images/<file>.png; PNGs are not committed
 ├── scripts/
 │   ├── heavy-runs/              # The heavy test runs: definition (runs.json), run, enter, check
-│   ├── response-times/          # The list of the response times: update, check
+│   ├── response-times/          # The list of the response times: measure, update, check
 │   ├── lists/                   # ignored_until of both lists, and the tests of the scripts
 │   ├── check-handbook.mjs       # CI gate: missing heading (screen, function, or endpoint) → exit 1
 │   ├── check-scrollports.mjs    # CI gate: a second layout scrollport → exit 1; detector self-test first
@@ -567,13 +567,13 @@ app/
 
 | Branch    | Purpose                                                          | Deploy target |
 | --------- | ---------------------------------------------------------------- | ------------- |
-| `develop` | Default branch, active development                               | DEV           |
-| `staging` | Experimental testing (branch currently absent, no pull requests) | staging       |
+| `develop` | Default branch, active development                               | none          |
+| `staging` | Experimental testing (branch currently absent, no pull requests) | none          |
 | `main`    | Production releases                                              | PRD           |
 
 - Open feature work through a **feature branch and a pull request**. Feature pull requests target `develop`; they must not target `main` or `staging`.
-- `main` is protected. The only pull request that may target `main` is the automatic release (`Release: develop -> main`). Production still deploys when `main` itself is pushed.
-- **Hard requirement:** `staging` is the environment for experimental testing. It publishes `21gifts/app:staging`. No pull request targets `staging` at present. The product owner decides whether pull requests may target `staging` again and how experimental changes reach it; this section is updated before that changes. When the `staging` branch exists, its changes reach `develop` only through a release pull request (`Release: staging -> develop`); that release is the explicit request to target `develop`. `main` receives changes only through `Release: develop -> main`. `staging` is never released directly to `main`. An open release pull request is left unchanged. The staging release is not opened when the three-dot diff against `develop` has no file changes.
+- `main` is protected. The only pull request that may target `main` is the automatic release (`Release: develop -> main`). A push to `main` deploys nothing by itself; production runs a pinned commit of `main` ([CI / CD](#ci--cd)).
+- **Hard requirement:** `staging` is the environment for experimental testing. No pull request targets `staging` at present. The product owner decides whether pull requests may target `staging` again and how experimental changes reach it; this section is updated before that changes. When the `staging` branch exists, its changes reach `develop` only through a release pull request (`Release: staging -> develop`); that release is the explicit request to target `develop`. `main` receives changes only through `Release: develop -> main`. `staging` is never released directly to `main`. An open release pull request is left unchanged. The staging release is not opened when the three-dot diff against `develop` has no file changes.
 - Never force-push, never amend published commits, except publishing a rebase of `staging` onto `develop` with `git push --force-with-lease` to `staging` only.
 
 ### Commit messages
@@ -927,15 +927,20 @@ provider, a real wallet or a real payment.
 - It touches a run when it changes one of its tests, with the helpers of the test file it uses, a
   baseline the test compares, or a file of its topic. It touches a page or a handler when it changes
   that code, a function that code calls itself or a component it renders itself.
-- A shared file (`central` in `runs.json`, dependencies, test helpers) and a component more than
-  three pages render touch no row by themselves.
+- A shared file (`central` in `runs.json`, dependencies, test helpers) and a component or function more
+  than three pages use touch no row by themselves. A release needs the runs again that ran before the
+  last change of a shared file reached the branch.
 - A touched run has to be green. A time over the bound is entered as it is and named in the pull
   request.
 - Never run a whole suite for a pull request. One run at a time.
+- CI starts no heavy test. It is red until every touched row is renewed, after the last change of
+  what it covers.
 
 **A release** into `main` needs every row of both lists green, within the bound and at most 72
-hours old. Nothing renews a row by itself: whoever releases runs the due rows (`--due` names them),
-one at a time, and brings them into `develop` with a pull request.
+hours old. CI judges this when the head of the pull request into `main` moves; nothing renews a row by
+itself. Whoever releases runs the due rows (`--due` names them), one at a time, and brings them into
+`develop` with a pull request. When the last run of the job is older than an hour, whoever releases
+re-runs it right before the merge: that judges the age of the rows again.
 
 **`ignored_until`**, the last column of both lists, takes a row out of this until a time at most 30
 days ahead. The row keeps its value and every report names it. Ignore a row only for a red result, a
@@ -949,6 +954,8 @@ node scripts/heavy-runs/enter.mjs run.log                # enters its result
 node scripts/heavy-runs/check.mjs --base origin/develop  # the runs a change touches
 node scripts/heavy-runs/check.mjs                        # what a release finds due
 
+node scripts/response-times/measure.mjs --base origin/develop # measures and enters what a change touches
+node scripts/response-times/measure.mjs '<endpoint>' ...      # these; without a name every row
 node scripts/response-times/check.mjs --base origin/develop   # the pages and handlers a change touches
 node scripts/response-times/check.mjs                         # what a release finds due
 
@@ -956,8 +963,23 @@ node scripts/heavy-runs/enter.mjs --ignore 2027-01-10T00:00:00Z '<name>'        
 node scripts/response-times/update.mjs --ignore 2027-01-10T00:00:00Z '<endpoint>'
 ```
 
-A run builds the app in a container of the Playwright image, takes the network away and starts the
-app against the mock api. After a red run its output is in `test-results/`.
+A run and a measurement build the app in a container of the Playwright image, take the network away
+and start the app there. A run tests it against the mock api; after a red run its output is in
+`test-results/`.
+
+The baselines are of linux/amd64. On a machine of another kind a screens run takes its browser from
+a second container of linux/amd64, emulated; everything else stays native. Such a machine needs the
+emulation once: `docker run --privileged --rm tonistiigi/binfmt --install amd64`. A screen must not
+depend on how fast the machine is: a test captures a state that lasts, never one that passes by, and
+waits for it by its cause, never for a fixed time.
+
+A measurement sends the request of every asked handler once, against a stand-in for the api that
+answers at once, and takes the time until the whole answer is there. It opens every asked page once
+in a new browser profile against the mock api and takes the largest contentful paint, from the start
+of the navigation. The first asked handler and the first asked page go once unmeasured before, so no
+value carries the start of the server or of the browser. The time of the network and of the real api
+is not in the values. A page or handler that needs more than a signed-in member and an empty JSON
+body gets its entry in `scripts/response-times/visits.mjs`.
 
 Both checks take `--due` to print only the names of the due rows. After a new or removed page or
 handler run `node scripts/response-times/update.mjs`, after one of the runs
@@ -983,14 +1005,11 @@ and **fails the PR** if a screen has no matching `goto`, a variant has no
 no `test('Function: <Name> …')` title. Adding a `page.tsx`, `route.ts`, or other `src/` export without an e2e
 spec (`page.goto` / `request.<verb>` / `Function: <Name>`) in the **same PR**
 is an undeclared deviation and is rejected. CI runs `e2e:check` in the Check
-job, behavioral specs in three parallel shard jobs (`chromium` project,
-`--shard=1/3` to `3/3`), and pixel compare in sixteen parallel visual shard jobs
-(each of the four visual combos in four shards, `--shard=1/4` to `4/4`). The
-E2E (behavior) job and the four Visual (<combo>) jobs run no tests. E2E
-(behavior) is green only when every behavior shard is green, and each Visual
-(<combo>) job only when all sixteen visual shards are green.
-`npm run e2e:behavior` and `npm run e2e:visual` still run the whole suite
-locally.
+job and no Playwright test: the E2E (behavior) job checks that the results of
+the touched heavy test runs and the touched response times are entered
+([Heavy test runs and response times](#heavy-test-runs-and-response-times)), and
+each Visual (<combo>) job is green only when that job is. While you work on one
+test, start it alone: `npx playwright test --project=<project> <file>:<line>`.
 
 ### Live check
 
@@ -1023,11 +1042,12 @@ credential.
 - **Rules of a shared spec:** it imports only `../fixtures/environment`, sends no
   form, signs nobody in, and writes no name, address, or id of a shop or member
   into a title or an assertion. A test that opens a page ends with a wait for
-  `networkidle`, so a request the page sends late is judged in every run.
+  `networkidle`, so what the page loads ahead is judged before the test ends.
   `src/__tests__/e2e/live-check.test.ts` lints the import and what would go
   around the request guard; the rest is for the review.
-- **Limits:** one worker, no retry, 60 s per test, at most 120 reads of
-  lists and figures a minute. No trace, video, or screenshot is kept.
+- **Limits:** one worker, no retry, 60 s per test, 180 s for the whole run, at
+  most 120 reads of lists and figures a minute. No trace, video, or screenshot
+  is kept, and no call log of Playwright, which can quote the page.
 - **Result:** JSON lines on stdout, the `run` line last. It names the running
   build from `GET /healthz` as `app_version`; `api_version` is always `null`,
   because no public path names the build of the api. Tokens, mail addresses,
@@ -1117,9 +1137,9 @@ unexpected PNG sits under `e2e/visual.spec.ts-snapshots/` (not a screen or
 `SCREEN_VARIANTS` combo). Exported functions need a handbook
 `## Function: <Name>` section and an e2e `Function: <Name>` needle, not a
 screenshot of that markdown.
-`screenshot:check` runs as its own CI job (`Screenshot baselines`, 10 minutes), so the Check job can spend its 15 minutes on coverage. The Check job keeps its name, which the guard on the base branch requires. CI also runs the four visual
-combo projects in sixteen parallel shard jobs on every PR (each with a 10-minute budget) so
-pixel compare remains a gate.
+`screenshot:check` runs as its own CI job (`Screenshot baselines`, 10 minutes), so the Check job can spend its 15 minutes on coverage. The Check job keeps its name, which the guard on the base branch requires. Pixel compare
+remains a gate through the heavy test runs: a changed baseline touches the screens run of its topic,
+which compares it in all four combos.
 
 A PR's snapshot diff must contain only screens whose intended appearance
 changed. Do not commit a baseline whose pixels moved only as an incidental
@@ -1165,7 +1185,8 @@ npm run screenshot:check
 node --test scripts/lists/lists.test.mjs
 npm run test:coverage
 npm run build
-npm run e2e
+node scripts/heavy-runs/check.mjs --base origin/develop
+node scripts/response-times/check.mjs --base origin/develop
 ```
 
 CI will fail on the same conditions; catching them locally is faster.
@@ -1179,13 +1200,14 @@ at commit `b421c4a7c957738187aa620a44e2f115dd939bd1`. Repo job selection:
 `.github/pr-guard.json`. `dfx pr guard` is
 [wired in](https://github.com/DFXswiss/agent/blob/b421c4a7c957738187aa620a44e2f115dd939bd1/docs/a38-guard.md#how-fork-github-actions-are-meant-to-work).
 
-This is a **public** repository. GitHub-hosted runners execute the heavy suite
+This is a **public** repository. GitHub-hosted runners execute the light checks
 (typecheck, handbook completeness, e2e completeness, screenshot baselines,
-Vitest with the coverage gate, the production build, Playwright behavior, and
-the sixteen visual shard jobs). A38 does not replace those GitHub checks. The author
-report only covers the light local job in `.github/a38.json` (`npm run lint`
-on Node 22). Do not run Vitest, the production build, or Playwright locally
-for A38.
+Vitest with the coverage gate, the production build, and the check of the
+entered results of the touched heavy test runs and response times). A38 does not
+replace those GitHub checks. The author report only covers the light local job
+in `.github/a38.json` (`npm run lint` and the script test
+`scripts/lists/lists.test.mjs`, on Node 22). Do not run Vitest, the production
+build, or Playwright locally for A38.
 
 Draft pull requests run the GitHub CI jobs. GitHub holds fork runs from
 external contributors as `action_required`. Ready does not start CI. After a
@@ -1214,10 +1236,10 @@ The app ships as a Next.js standalone server on `node:22-alpine`:
 
 ```bash
 docker build -t 21gifts/app:dev .
-docker run -p 3000:3000 -e NEXT_PUBLIC_API_URL=https://dev-api.21.gifts 21gifts/app:dev
+docker run -p 3000:3000 -e NEXT_PUBLIC_API_URL=https://api.21.gifts 21gifts/app:dev
 ```
 
-**One image per environment**: each deploy workflow builds its own image,
+**One image per environment**: each environment builds its own image,
 because the Breez API key (`NEXT_PUBLIC_BREEZ_API_KEY`) and the build id
 (`NEXT_PUBLIC_BUILD_ID`) are baked in at `next build` (below). An image built
 for one environment is not deployed to another. `NEXT_PUBLIC_APP_VERSION` is
@@ -1247,14 +1269,14 @@ its container environment.
 `NEXT_PUBLIC_API_URL` is the **upstream api**. The browser calls same-origin
 paths (`/auth/passkey/…`, `/me`, …) which the App Router proxies to that URL.
 
-`APP_VERSION` is a Docker **build-arg** (default `dev`), passed by the deploy
-workflows as `github.run_number`. It is inlined at `next build` as
+`APP_VERSION` is a Docker **build-arg** (default `dev`), passed by the
+production build as the commit SHA. It is inlined at `next build` as
 `NEXT_PUBLIC_APP_VERSION` and shown in the signed-in Menu via `getAppVersion()`.
 It is not substituted at container start and is not an `entrypoint.sh`
 placeholder. Local and Playwright builds without the arg show `dev`.
 
 `NEXT_PUBLIC_BUILD_ID` is a Docker **build-arg** (default `dev`), passed by
-every deploy as the commit SHA (see CI / CD). `next.config.ts` inlines it at
+the production build as the commit SHA (see CI / CD). `next.config.ts` inlines it at
 `next build` (unset or empty → `dev`), and `getBuildId()` reads it. Passkey
 begin and finish send it as `X-App-Build`; the same-origin proxy passes the
 browser's value through and never sets it. When the api has
@@ -1263,11 +1285,11 @@ login card shows **A new version is ready** with **Reload**. It is not an
 `entrypoint.sh` placeholder.
 
 `NEXT_PUBLIC_BREEZ_API_KEY` is a second Docker **build-arg** (no default),
-passed by every deploy from that environment's secret (see
+passed by the production build (see
 [Breez SDK Spark](#breez-sdk-spark)). It is inlined at `next build` and is not
-an `entrypoint.sh` placeholder. An unset or empty value still builds a local or
-DEV/staging image with the wallet off; `deploy-prd.yaml` fails before the build
-when `BREEZ_API_KEY_PRD` is empty.
+an `entrypoint.sh` placeholder. An unset or empty value still builds an image,
+with the wallet off; the production build stops before `docker build` when the
+key is missing.
 
 `NEXT_PUBLIC_PLATFORM_USERNAME` is an optional `entrypoint.sh` placeholder,
 set per deployment and read through `getPlatformUsername()`. It is the
@@ -1488,40 +1510,20 @@ performance traces, both through its scrubber.
 
 ## CI / CD
 
-| Workflow                | Trigger                                                                           | Action                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ----------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yaml`               | PR (including drafts); `workflow_dispatch`                                        | Lint (`npm run lint` on Node 22) + Check (typecheck, handbook, e2e-check, test (100% coverage), build on Node 22) + Screenshot baselines (`npm run screenshot:check`, 10 minutes) + three behavior shard jobs (`E2E (behavior, shard 1/3)` to `3/3`) + E2E (behavior), green only when all three shards are green, + sixteen visual shard jobs (`Visual (<combo>, shard 1/4)` to `4/4`) + four Visual (<combo>) jobs, green only when all sixteen visual shards are green; Check **15 minutes**, every other job **10 minutes**; Playwright `v1.61.1-noble` |
-| `deploy-dev.yaml`       | push to `develop`                                                                 | Docker build (`NEXT_PUBLIC_BREEZ_API_KEY` from `BREEZ_API_KEY_DEV`) → push `21gifts/app:beta` and `21gifts/app:beta-<sha>` → notify → wait for deploy                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `deploy-staging.yaml`   | push to `staging`                                                                 | Docker build (`NEXT_PUBLIC_BREEZ_API_KEY` from `BREEZ_API_KEY_STAGING`) → push `21gifts/app:staging` and `21gifts/app:staging-<sha>` → notify → wait for deploy                                                                                                                                                                                                                                                                                                                                                                                             |
-| `deploy-prd.yaml`       | push to `main`                                                                    | Fail when `BREEZ_API_KEY_PRD` is empty → Docker build (`NEXT_PUBLIC_BREEZ_API_KEY` from `BREEZ_API_KEY_PRD`) → push `21gifts/app:latest` and `21gifts/app:latest-<sha>` → notify → wait for deploy                                                                                                                                                                                                                                                                                                                                                          |
-| `auto-release-pr.yaml`  | push to `develop` or `staging`                                                    | Open a missing release only (`staging → develop`, and `develop → main`). Leave an open release unchanged. Skip `staging → develop` when that diff has no file changes.                                                                                                                                                                                                                                                                                                                                                                                      |
-| `a38-guard.yml`         | `pull_request_target`; PR comments; `workflow_run`; schedule; `workflow_dispatch` | `dfx pr guard` verifies the A38 report, releases held fork runs of `ci.yaml`, and sets ready; never checks out the PR code                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `visual-baselines.yaml` | `workflow_dispatch`, and a push that changes this file                            | Regenerate Linux Chromium baselines, upload the artifact, and do not gate a pull request                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Workflow                | Trigger                                                                           | Action                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yaml`               | PR (including drafts); `workflow_dispatch`                                        | Lint (`npm run lint` + script tests on Node 22) + Check (typecheck, handbook, e2e-check, test (100% coverage), build on Node 22) + Screenshot baselines (`npm run screenshot:check`, 10 minutes) + E2E (behavior): results of the touched heavy runs and response times (to `main`: all) + four Visual (<combo>) jobs, green only when E2E (behavior) is; Check **15 minutes**, every other job **10 minutes** |
+| `auto-release-pr.yaml`  | push to `develop` or `staging`                                                    | Open a missing release only (`staging → develop`, and `develop → main`). Leave an open release unchanged. Skip `staging → develop` when that diff has no file changes.                                                                                                                                                                                                                                         |
+| `a38-guard.yml`         | `pull_request_target`; PR comments; `workflow_run`; schedule; `workflow_dispatch` | `dfx pr guard` verifies the A38 report, releases held fork runs of `ci.yaml`, and sets ready; never checks out the PR code                                                                                                                                                                                                                                                                                     |
+| `visual-baselines.yaml` | `workflow_dispatch`, and a push that changes this file                            | Regenerate Linux Chromium baselines, upload the artifact, and do not gate a pull request                                                                                                                                                                                                                                                                                                                       |
 
-Images target `linux/arm64`. Every deploy passes the build-arg
-`NEXT_PUBLIC_BUILD_ID` as the full commit SHA (`github.sha`), read by the
-Dockerfile's `ARG NEXT_PUBLIC_BUILD_ID`. Every deploy also pushes the image as
-`21gifts/app:<tag>-<sha>`, where `<tag>` is that workflow's moving tag
-(`beta`, `staging`, or `latest`) and `<sha>` is the full 40-character
-`github.sha`, for example `21gifts/app:latest-<sha>`. The image bakes
-environment-specific build-args, so the tag names the environment as well as
-the commit; no later commit writes it. A re-run for the same commit pushes the
-same tag again. The moving tags and the deploy dispatch are unchanged.
-
-Deploy workflows require these GitHub Actions secrets:
-
-| Secret              | Purpose                                                                    |
-| ------------------- | -------------------------------------------------------------------------- |
-| `DOCKER_USERNAME`   | Docker Hub username for image push                                         |
-| `DOCKER_PASSWORD`   | Docker Hub token for image push                                            |
-| `DISPATCH_TOKEN`    | PAT to dispatch `image-published` and read that run                        |
-| `DISPATCH_REPO`     | Target `owner/repo` that receives `image-published`                        |
-| `BREEZ_API_KEY_PRD` | Breez API key baked into the PRD image; `deploy-prd.yaml` fails without it |
-
-If `DISPATCH_TOKEN` or `DISPATCH_REPO` is missing, deploy fails loud (the image
-may already be on Hub). After `image-published`, the job waits for the
-infrastructure run whose title is `image-published 21gifts/app:<tag> <sha>`
-and fails if that run does not succeed. The wait is what makes a failed DEV deploy visible on the develop→main PR. A failed staging deploy fails that staging workflow, not the release pull request.
+No workflow of this repository builds or deploys an image, and none is pushed to
+a registry. The operator's separate infrastructure repository pins one full
+commit SHA of `main`; a rollout there builds the image for `linux/arm64` from
+this repository's `Dockerfile` at that commit and starts it. A merge into `main`
+therefore reaches production only with a new pin. That build passes the
+build-args `APP_VERSION` and `NEXT_PUBLIC_BUILD_ID` (both the pinned commit) and
+`NEXT_PUBLIC_BREEZ_API_KEY`. DEV and staging have no deployment at present.
 
 ## Breez SDK Spark
 
@@ -1530,32 +1532,13 @@ It is inlined at `next build`. Unset or empty disables the in-app wallet. It
 is the only wallet, so members then cannot pay from the app: the pay sheets say
 that the wallet is not available here. Local use:
 `NEXT_PUBLIC_BREEZ_API_KEY=<key> npm run dev`. Playwright and CI builds leave
-it unset. Every deploy passes its own environment's key (see below).
+it unset.
 
-This repository stores three GitHub Actions secrets for the Breez SDK (Spark).
-Each deploy passes its own secret as the Docker build-arg
-`NEXT_PUBLIC_BREEZ_API_KEY`, which `next build` bakes into the app:
-`deploy-dev.yaml` reads `BREEZ_API_KEY_DEV`, `deploy-staging.yaml` reads
-`BREEZ_API_KEY_STAGING`, and `deploy-prd.yaml` reads `BREEZ_API_KEY_PRD`. On
-DEV and staging an unset or empty secret still builds with the wallet off.
-`deploy-prd.yaml` fails before the build, with an error that names
-`BREEZ_API_KEY_PRD`, when that secret is unset, empty, or only whitespace.
-GitHub does not show the values again, and the values are not in git.
-
-| Secret                  | Use                                                            |
-| ----------------------- | -------------------------------------------------------------- |
-| `BREEZ_API_KEY_PRD`     | Breez SDK API key for production (`https://api.21.gifts`)      |
-| `BREEZ_API_KEY_DEV`     | Breez SDK API key for development (`https://dev-api.21.gifts`) |
-| `BREEZ_API_KEY_STAGING` | Breez SDK API key for staging (`https://staging-api.21.gifts`) |
-
-```yaml
-env:
-  BREEZ_API_KEY: ${{ secrets.BREEZ_API_KEY_DEV }}
-```
-
-Pass `BREEZ_API_KEY` to the SDK as `apiKey`. Use `BREEZ_API_KEY_PRD` only for
-production and `BREEZ_API_KEY_STAGING` only for staging. The same three secret
-names are set on [`21gifts/api`](https://github.com/21gifts/api).
+The production build passes the key as the Docker build-arg
+`NEXT_PUBLIC_BREEZ_API_KEY`, which `next build` bakes into the app. The key
+comes from the operator's deployment configuration, not from this repository,
+and that build stops when it is missing. Use the production key only for
+production. No workflow of this repository reads a Breez key.
 
 ## Related repos
 

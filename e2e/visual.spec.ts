@@ -13,6 +13,7 @@ import {
 } from './no-prf';
 import { pageFrameProblems } from '../src/lib/page-frame';
 import { fulfillSpot, spotRatesFromStats, type SpotRates } from './fx-spot';
+import { MAP_LIBRARY, fulfillMapLibrary } from './map-library';
 import { motionSettled } from './motion';
 import { fulfillStablecoinUnavailable, stubPlainPayLink, stubShopPayment } from './shop-payment';
 import {
@@ -302,6 +303,33 @@ async function centreAtRest(node: Locator): Promise<void> {
   // Scrolling can fold the footer on its own timer. Let that second layout settle as well.
   await restUnfocused(node.page());
   await expect(node).toBeInViewport();
+}
+
+/**
+ * Waits until a pressed heart is back at rest. A refusal arrives while the heart is still filled and
+ * its +1 rises (700 ms), so a capture right after it shows whatever the machine has reached by then.
+ *
+ * @param page - Page under test.
+ */
+async function heartAtRest(page: Page): Promise<void> {
+  await expect(page.locator('.forum-heart-plus-one')).toHaveCount(0);
+  // Leave the clicked heart and drop its focus: the row is captured neutral.
+  await page.mouse.move(0, 0);
+  await restUnfocused(page);
+}
+
+/**
+ * Keeps the check mark of `NpubCopyButton` once the key is copied. The button takes it back after
+ * 1,200 ms, so a slow machine would capture the copy icon again. Call it before the page opens.
+ *
+ * @param page - Page under test.
+ */
+async function holdCopied(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const start = window.setTimeout.bind(window);
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...rest: unknown[]) =>
+      delay === 1_200 ? 0 : start(handler, delay, ...rest)) as typeof window.setTimeout;
+  });
 }
 
 /**
@@ -1348,6 +1376,9 @@ async function waitForShopPopupInsideMap(page: Page): Promise<void> {
   });
 }
 
+/** The map library is large: in an emulated browser under load the map needs longer than 20 s. */
+const HOME_MAP_TIMEOUT = 60_000;
+
 async function settleShopMarkers(page: Page): Promise<void> {
   await page.evaluate(() => {
     const holder = document.documentElement;
@@ -1387,7 +1418,7 @@ async function settleShopMarkers(page: Page): Promise<void> {
       return Number(holder.dataset['shopMarkerStable']) >= 12;
     },
     undefined,
-    { timeout: 10_000, polling: 50 },
+    { timeout: HOME_MAP_TIMEOUT, polling: 50 },
   );
 }
 
@@ -2532,7 +2563,7 @@ function isHomeMapRequest(url: URL): boolean {
   if (url.hostname.includes('openfreemap.org')) {
     return true;
   }
-  return url.pathname === '/forum/messages/shops/public';
+  return MAP_LIBRARY.test(url.href) || url.pathname === '/forum/messages/shops/public';
 }
 
 function homeShop(name: string, extra: Record<string, unknown>): Record<string, unknown> {
@@ -2553,8 +2584,12 @@ function homeShop(name: string, extra: Record<string, unknown>): Record<string, 
   };
 }
 
-/** Four 21.gifts shops in two countries; three share a corner of Manila. */
-function variedHomeShops(): Record<string, unknown> {
+/**
+ * Four 21.gifts shops in two countries; three share a corner of Manila.
+ *
+ * @param midLng - Longitude of the middle shop of the three.
+ */
+function variedHomeShops(midLng: number): Record<string, unknown> {
   return {
     shops: [
       homeShop('Sample', {
@@ -2573,7 +2608,7 @@ function variedHomeShops(): Record<string, unknown> {
         id: '0b1d7a58-63c4-4f5e-9a51-3a4c5d6e7f03',
         street: 'Manila mid',
         lat: 14.62035,
-        lng: 120.95805,
+        lng: midLng,
         shopNpub: `npub1${'z'.repeat(58)}`,
       }),
       homeShop('South', {
@@ -2605,16 +2640,26 @@ function sameCountryHomeShops(): Record<string, unknown> {
   };
 }
 
-async function fulfillHomeMapKind(route: Route, kind: 'varied' | 'same-country'): Promise<void> {
+async function fulfillHomeMapKind(
+  route: Route,
+  kind: 'varied' | 'same-country',
+  midLng = 120.95805,
+): Promise<void> {
   const url = new URL(route.request().url());
   if (url.hostname.includes('openfreemap.org')) {
     await route.fulfill({ status: 200, body: '' });
     return;
   }
+  if (MAP_LIBRARY.test(url.href)) {
+    await fulfillMapLibrary(route);
+    return;
+  }
   await route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify(kind === 'same-country' ? sameCountryHomeShops() : variedHomeShops()),
+    body: JSON.stringify(
+      kind === 'same-country' ? sameCountryHomeShops() : variedHomeShops(midLng),
+    ),
   });
 }
 
@@ -2626,8 +2671,19 @@ async function fulfillSameCountryHomeMap(route: Route): Promise<void> {
   await fulfillHomeMapKind(route, 'same-country');
 }
 
-async function stubHomeMap(page: Page): Promise<void> {
-  await page.route((url) => isHomeMapRequest(url), fulfillHomeMap);
+/**
+ * Serves the map and four shops.
+ *
+ * @param page - Page under test.
+ * @param midLng - Longitude of the middle shop in Manila. By default it is exactly halfway: when
+ *   the map is framed on the three, a phone has its pin between two pixels, and it rounds either
+ *   way. A test that shows the three pins moves it to the side its baseline has.
+ */
+async function stubHomeMap(page: Page, midLng?: number): Promise<void> {
+  await page.route(
+    (url) => isHomeMapRequest(url),
+    (route) => fulfillHomeMapKind(route, 'varied', midLng),
+  );
 }
 
 async function stubSameCountryHomeMap(page: Page): Promise<void> {
@@ -2637,8 +2693,15 @@ async function stubSameCountryHomeMap(page: Page): Promise<void> {
 /** One pin stays outside the Manila cluster when the map is framed on every shop. */
 async function expectOneShopPin(page: Page): Promise<void> {
   const pin = page.locator('#shop-places-map .shop-place-marker:not(.is-clustered)');
-  await expect(pin).toHaveCount(1, { timeout: 20_000 });
+  await expect(pin).toHaveCount(1, { timeout: HOME_MAP_TIMEOUT });
   await expect(pin).toBeVisible();
+}
+
+/** Opens the homepage and waits for its shops: they arrive on their own and make the page taller. */
+async function openHome(page: Page): Promise<void> {
+  await stubHomeMap(page);
+  await page.goto('/');
+  await expectOneShopPin(page);
 }
 
 test.describe('screen baselines', () => {
@@ -2651,8 +2714,7 @@ test.describe('screen baselines', () => {
   });
 
   test('state / mobile-nav', async ({ page }, testInfo) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     if (isMobileProject(testInfo)) {
       await page.getByRole('button', { name: 'Menu' }).click();
       await expect(
@@ -2665,16 +2727,14 @@ test.describe('screen baselines', () => {
   });
 
   test('state / language-open', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await page.getByLabel('Language').click();
     await expect(page.getByRole('option', { name: 'Español' })).toBeVisible();
     await shotScreen(page, 'state-root-language', true, page.locator('#shop-places-map'));
   });
 
   test('state / shops-table', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await page.getByRole('button', { name: 'Table' }).click();
     const table = page.locator('#shops table');
     await expect(table.getByRole('link', { name: 'Sample', exact: true })).toBeVisible();
@@ -2709,8 +2769,7 @@ test.describe('screen baselines', () => {
   }
 
   test('state / shops-country-open', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await page.getByRole('combobox', { name: 'Country', exact: true }).click();
     await expect(page.getByRole('option', { name: 'Philippines' })).toBeVisible();
     await expect(page.getByRole('option', { name: 'Kenya' })).toBeVisible();
@@ -2720,8 +2779,7 @@ test.describe('screen baselines', () => {
   });
 
   test('state / shops-country-selected', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await page.getByRole('button', { name: 'Table' }).click();
     await page.getByRole('combobox', { name: 'Country', exact: true }).click();
     await page.getByRole('option', { name: 'Philippines' }).click();
@@ -2732,8 +2790,7 @@ test.describe('screen baselines', () => {
   });
 
   test('state / shops-sorted-desc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await page.getByRole('button', { name: 'Table' }).click();
     await page.getByRole('button', { name: 'Location', exact: true }).click();
     await page.getByRole('button', { name: 'Location', exact: true }).click();
@@ -2743,29 +2800,25 @@ test.describe('screen baselines', () => {
   });
 
   test('state / shops-sorted-name-desc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await sortHomeShops(page, 'Name', 'descending');
     await shotScreen(page, 'state-root-shops-sorted-name-desc');
   });
 
   test('state / shops-sorted-location-asc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await sortHomeShops(page, 'Location', 'ascending');
     await shotScreen(page, 'state-root-shops-sorted-location-asc');
   });
 
   test('state / shops-sorted-country-asc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await sortHomeShopsDesktopColumn(page, 'Country', 'ascending');
     await shotScreen(page, 'state-root-shops-sorted-country-asc');
   });
 
   test('state / shops-sorted-country-desc', async ({ page }) => {
-    await stubHomeMap(page);
-    await page.goto('/');
+    await openHome(page);
     await sortHomeShopsDesktopColumn(page, 'Country', 'descending');
     await shotScreen(page, 'state-root-shops-sorted-country-desc');
   });
@@ -2775,7 +2828,7 @@ test.describe('screen baselines', () => {
     await stubShopPhoto(page);
     await page.goto('/');
     const marker = page.locator('#shop-places-map .shop-place-marker:not(.is-clustered)');
-    await expect(marker).toHaveCount(1, { timeout: 20_000 });
+    await expect(marker).toHaveCount(1, { timeout: HOME_MAP_TIMEOUT });
     await settleShopMarkers(page);
     await marker.click();
     await expect(page.getByRole('link', { name: 'Sample' })).toBeVisible();
@@ -2791,9 +2844,9 @@ test.describe('screen baselines', () => {
   });
 
   test('state / shops-marker-no-photo', async ({ page }) => {
-    await stubHomeMap(page);
+    await stubHomeMap(page, 120.958049);
     await page.goto('/');
-    await page.getByRole('button', { name: '3 shops' }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: '3 shops' }).click({ timeout: HOME_MAP_TIMEOUT });
     await page.getByRole('button', { name: 'North', exact: true }).click();
     await expect(page.locator('.shop-popup-name')).toHaveText('North');
     await expect(page.locator('.maplibregl-popup a.shop-popup-name')).toHaveCount(1);
@@ -2809,7 +2862,9 @@ test.describe('screen baselines', () => {
   test('state / shops-cluster', async ({ page }) => {
     await stubHomeMap(page);
     await page.goto('/');
-    await expect(page.getByRole('button', { name: '3 shops' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('button', { name: '3 shops' })).toBeVisible({
+      timeout: HOME_MAP_TIMEOUT,
+    });
     await expect(
       page.locator('#shop-places-map .shop-place-marker:not(.is-clustered)'),
     ).toHaveCount(1);
@@ -2820,7 +2875,7 @@ test.describe('screen baselines', () => {
   });
 
   test('state / shops-pins', async ({ page }) => {
-    await stubHomeMap(page);
+    await stubHomeMap(page, 120.958051);
     await page.goto('/');
     await page.getByRole('button', { name: '3 shops' }).click();
     await expect(
@@ -2837,7 +2892,7 @@ test.describe('screen baselines', () => {
     await stubHomeMap(page);
     await page.goto('/');
     const attribution = page.locator('#shop-places-map .maplibregl-ctrl-attrib');
-    await expect(attribution).toBeVisible({ timeout: 20_000 });
+    await expect(attribution).toBeVisible({ timeout: HOME_MAP_TIMEOUT });
     // MapLibre renders the toggle as an empty summary. Playwright does not
     // resolve that summary as a button, so the test clicks the summary itself.
     const toggleAttribution = attribution.locator('summary');
@@ -11751,6 +11806,16 @@ test.describe('onboarding screens', () => {
     return sheet;
   }
 
+  /** Puts the disabled form behind the pay sheet in the middle of the window. */
+  async function centreReactionForm(page: Page): Promise<void> {
+    await page
+      .getByLabel('Your reaction')
+      .locator('xpath=ancestor::form')
+      .evaluate((node) => {
+        node.scrollIntoView({ block: 'center', inline: 'nearest' });
+      });
+  }
+
   test('state /welcome reaction-pay', async ({ page }) => {
     await installReactionThread(page, [REACTION_REPLY]);
     await stubReactionInvoice(page);
@@ -11773,13 +11838,7 @@ test.describe('onboarding screens', () => {
     await stubReactionInvoice(page);
     await fillReaction(page);
     const sheet = await postReaction(page);
-    // The thread behind the dimmed page, with the disabled form in the middle of the window.
-    await page
-      .getByLabel('Your reaction')
-      .locator('xpath=ancestor::form')
-      .evaluate((node) => {
-        node.scrollIntoView({ block: 'center', inline: 'nearest' });
-      });
+    await centreReactionForm(page);
     await expect(sheet.getByRole('status')).toHaveText(PAY_UNAVAILABLE);
     await expect(page.getByRole('img', { name: ANY_QR })).toHaveCount(0);
     await expect(sheet.getByText(REACTION_ANSWER)).toHaveCount(0);
@@ -11836,6 +11895,7 @@ test.describe('onboarding screens', () => {
     await expect(sheet.getByText(/^Still missing: ₿/)).toHaveText('Still missing: ₿21 · $0.02');
     await expect(sheet.getByRole('button', { name: 'Add Bitcoin' })).toBeVisible();
     await expect(sheet.getByRole('img')).toHaveCount(0);
+    await centreReactionForm(page);
     await shotScreen(page, 'state-welcome-reaction-wallet-pay-insufficient');
   });
 
@@ -12506,6 +12566,7 @@ test.describe('onboarding screens', () => {
     const line = page.getByText("The author's wallet cannot receive this Bitcoin payment");
     await expect(line).toBeVisible();
     await line.scrollIntoViewIfNeeded();
+    await heartAtRest(page);
     await shotScreen(page, 'state-welcome-heart-cannot-receive');
   });
 
@@ -16057,14 +16118,14 @@ test.describe('onboarding screens', () => {
     await page.getByRole('button', { name: 'Show reactions' }).click();
     const replyCard = page.locator(`[data-reply-id="${replyId}"]`);
     await replyCard.getByRole('button', { name: 'Send Bitcoin' }).click();
-    await replyCard.getByLabel('Amount').fill('1.00');
+    await fillPayAmount(replyCard.getByLabel('Amount'), '1.00');
     const cont = replyCard.getByRole('button', { name: 'Continue' });
     await expect(cont).toBeEnabled();
     await cont.click();
     const sentence = replyCard.getByText('The USD exchange rate is still loading.');
     await expect(sentence).toBeVisible();
     await expect(cont).toBeDisabled();
-    await sentence.scrollIntoViewIfNeeded();
+    await centreAtRest(sentence);
     await shotScreen(page, 'state-members-pay-rate-loading');
   });
 
@@ -16146,7 +16207,7 @@ test.describe('onboarding screens', () => {
     const sentence = form.getByText('The USD exchange rate is still loading.');
     await expect(sentence).toBeVisible();
     await expect(post).toBeDisabled();
-    await sentence.scrollIntoViewIfNeeded();
+    await centreAtRest(sentence);
     await shotScreen(page, 'state-members-reply-rate-loading');
   });
 
@@ -17463,6 +17524,7 @@ test.describe('onboarding screens', () => {
     const line = page.getByText('This loan is no longer collecting and cannot receive more money.');
     await expect(line).toBeVisible();
     await centreAtRest(line);
+    await heartAtRest(page);
     await shotScreen(page, 'state-members-posts-open-loan-heart-closed');
   });
 
@@ -20154,14 +20216,14 @@ test.describe('onboarding screens', () => {
     await page.getByRole('button', { name: '1 post' }).click();
     await expect(page.getByText('Hello from my profile note.')).toBeVisible();
     await page.getByRole('button', { name: 'Show reactions' }).click();
-    await expect(page.getByLabel('Your reaction')).toBeVisible();
+    // The reply block eases open first: type where the fields come to rest.
+    await expect(page.getByLabel('Your reaction')).toBeEnabled();
+    await motionSettled(page);
     await page.getByLabel('Your reaction').fill('Hello');
     await page.getByLabel('Amount').fill('1');
     // ForumBoard re-reveals the form when the fiat line grows it; wait before the dialog locks.
     await expect(page.getByText('$0.00')).toBeVisible();
-    await page.evaluate(
-      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-    );
+    await motionSettled(page);
     await page.getByRole('button', { name: 'Post', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Add your 21.gifts name' });
     await expect(dialog).toBeVisible();
@@ -21753,6 +21815,7 @@ test.describe('onboarding screens', () => {
       .evaluate((node) => {
         node.scrollIntoView({ block: 'center', inline: 'nearest' });
       });
+    await heartAtRest(page);
     await shotScreen(page, 'state-members-heart-cannot-receive');
   });
 
@@ -23546,11 +23609,7 @@ test.describe('onboarding screens', () => {
     const line = page.getByText('This loan is no longer collecting and cannot receive more money.');
     await expect(line).toBeVisible();
     await centreAtRest(line);
-    // The refusal arrives before the finite 700 ms heart/+1 press animation resets.
-    await expect(page.locator('.forum-heart-plus-one')).toHaveCount(0);
-    // Leave the clicked heart and drop its focus before capturing the neutral action row.
-    await page.mouse.move(0, 0);
-    await restUnfocused(page);
+    await heartAtRest(page);
     await shotScreen(page, 'state-messages-id-loan-heart-closed');
   });
 
@@ -25810,6 +25869,7 @@ test.describe('onboarding screens', () => {
         }),
       });
     });
+    await holdCopied(page);
     await page.goto(`/messages/${id}/author?name=Robin`);
     await page.getByRole('button', { name: 'Copy' }).click();
     await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
@@ -31005,6 +31065,7 @@ test.describe('welcome forum variants', () => {
     const line = page.getByText('This loan is no longer collecting and cannot receive more money.');
     await expect(line).toBeVisible();
     await centreAtRest(line);
+    await heartAtRest(page);
     await shotScreen(page, 'state-welcome-loan-heart-closed');
   });
 
@@ -34224,7 +34285,7 @@ test.describe('welcome forum variants', () => {
   async function resizeWelcomeMenu(
     page: Page,
     want: 'lifted' | 'sheet',
-    heights: readonly number[],
+    height: number,
   ): Promise<void> {
     await page.setViewportSize({ width: 1280, height: 1200 });
     await seedAda(page);
@@ -34232,47 +34293,13 @@ test.describe('welcome forum variants', () => {
     await page.goto('/welcome');
     await page.getByRole('button', { name: 'Menu' }).click();
     await expect(page.getByRole('link', { name: 'Habit-Tracker' })).toBeVisible();
-    const seen: string[] = [];
-    for (const height of heights) {
-      await page.setViewportSize({ width: 1280, height });
-      const matched = await page
-        .waitForFunction(
-          (expected) => {
-            const panel = document.getElementById('signed-in-menu');
-            const sheet = document.documentElement.dataset['menuSheet'] === '1';
-            const fixed = panel?.classList.contains('fixed') === true;
-            let layout = 'dropdown';
-            if (sheet) {
-              layout = 'sheet';
-            } else if (fixed) {
-              layout = 'lifted';
-            }
-            return layout === expected;
-          },
-          want,
-          { timeout: 800 },
-        )
-        .then(() => true)
-        .catch(() => false);
-      const layout = await menuLayout(page);
-      seen.push(`${height}:${layout}`);
-      if (matched && layout === want) {
-        return;
-      }
-    }
-    throw new Error(`welcome menu never became ${want} (${seen.join(', ')})`);
+    await page.setViewportSize({ width: 1280, height });
+    await expect.poll(() => menuLayout(page)).toBe(want);
   }
 
-  test('welcome menu-lifted', async ({ page }) => {
-    // The Menu account header makes the compact menu taller, so the lift starts in taller windows.
-    await resizeWelcomeMenu(
-      page,
-      'lifted',
-      [
-        1080, 1060, 1040, 1020, 1000, 980, 960, 940, 920, 900, 880, 860, 840, 820, 800, 780, 740,
-        700, 680, 660, 640, 620, 600, 580, 560,
-      ],
-    );
+  test('welcome menu-lifted', async ({ page, isMobile }) => {
+    // The first height of each device kind, in steps of 20 from above, that lifts the menu.
+    await resizeWelcomeMenu(page, 'lifted', isMobile ? 900 : 860);
     await expect(page.locator('#signed-in-menu')).toHaveClass(/\bfixed\b/);
     await expect(page.locator('html')).not.toHaveAttribute('data-menu-sheet');
     await expect(page.getByRole('link', { name: 'Habit-Tracker' })).toBeInViewport();
@@ -34281,7 +34308,7 @@ test.describe('welcome forum variants', () => {
   });
 
   test('welcome menu-tall-sheet', async ({ page }) => {
-    await resizeWelcomeMenu(page, 'sheet', [520, 480, 440, 400, 360]);
+    await resizeWelcomeMenu(page, 'sheet', 520);
     await expect(page.locator('html')).toHaveAttribute('data-menu-sheet', '1');
     await expect(page.locator('#signed-in-menu')).not.toHaveClass(/\bfixed\b/);
     await expect(page.getByRole('link', { name: 'Home' })).toBeInViewport();
@@ -34678,14 +34705,14 @@ test.describe('welcome forum variants', () => {
     await page.getByRole('button', { name: 'Show reactions' }).click();
     const replyCard = page.locator('[data-reply-id="r-pay"]');
     await replyCard.getByRole('button', { name: 'Send Bitcoin' }).click();
-    await replyCard.getByLabel('Amount').fill('1.00');
+    await fillPayAmount(replyCard.getByLabel('Amount'), '1.00');
     const cont = replyCard.getByRole('button', { name: 'Continue' });
     await expect(cont).toBeEnabled();
     await cont.click();
     const sentence = replyCard.getByText('The USD exchange rate is still loading.');
     await expect(sentence).toBeVisible();
     await expect(cont).toBeDisabled();
-    await sentence.scrollIntoViewIfNeeded();
+    await centreAtRest(sentence);
     await shotScreen(page, 'state-welcome-pay-rate-loading');
   });
 
@@ -35428,10 +35455,12 @@ test.describe('public shop screen', () => {
 
   test('public shop copied', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await holdCopied(page);
     await page.goto(`/${listedNpub}`);
+    // The click scrolls to the button; a photo that comes later would move it away again.
+    await photoLoaded(page);
     await page.getByRole('button', { name: 'Copy' }).click();
     await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
-    await photoLoaded(page);
     await shotScreen(page, 'state-npub-copied');
   });
 
@@ -35930,6 +35959,7 @@ test.describe('shops screens', () => {
     await page
       .getByText("The author's wallet cannot receive this Bitcoin payment")
       .scrollIntoViewIfNeeded();
+    await heartAtRest(page);
     await shotScreen(page, 'state-shops-heart-cannot-receive');
   });
 

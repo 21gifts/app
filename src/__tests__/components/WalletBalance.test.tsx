@@ -76,6 +76,26 @@ describe('WalletBalance', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  it('is a positioned box only while the balance is marked as updating', () => {
+    const isPositioned = (): boolean =>
+      screen.getByRole('region', { name: 'Balance' }).classList.contains('relative');
+    const view = renderWithLocale(
+      <WalletBalance
+        status="connecting"
+        balanceSats={null}
+        keptBalanceSats={21_000}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(isPositioned()).toBe(true);
+    view.rerender(<WalletBalance status="ready" balanceSats={42_000} onRetry={vi.fn()} />);
+    expect(isPositioned()).toBe(false);
+    view.rerender(<WalletBalance status="connecting" balanceSats={null} onRetry={vi.fn()} />);
+    expect(isPositioned()).toBe(false);
+    view.rerender(<WalletBalance status="error" balanceSats={null} onRetry={vi.fn()} />);
+    expect(isPositioned()).toBe(false);
+  });
+
   it('shows a kept balance of 0 as a figure', () => {
     renderWithLocale(
       <WalletBalance

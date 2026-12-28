@@ -5,8 +5,8 @@
  *
  * Both sides are compared as code, so a comment, the layout or a moved function
  * touches nothing. A `central` file of scripts/heavy-runs/runs.json and a
- * component more than MAX_PAGES pages render are the frame of the app and touch
- * nothing; the report names a changed central file. The functions of PROXIES
+ * component or function more than MAX_PAGES pages use are the frame of the app
+ * and touch nothing; the report names a changed central file. The functions of PROXIES
  * are the handlers themselves, so they count.
  */
 import { execFileSync } from 'node:child_process';
@@ -149,8 +149,8 @@ const timeIn = (text, endpoint) =>
 
 /**
  * What the working tree of `root` changed since it left `base`: the touched
- * endpoints, those of them that changed again after their row was entered, the
- * changed shared files and the list as the base has it.
+ * endpoints, those of them whose row is no result of the change, the changed
+ * shared files and the list as the base has it.
  * @param {string} root
  * @param {string} base
  * @returns {{ touched: string[], stale: string[], shared: string[], before: string }}
@@ -195,7 +195,15 @@ export function changeSince(root, base) {
     const other = lists.findIndex(({ text }) => timeIn(text, endpoint) !== time);
     return lists.slice(0, other < 0 ? undefined : other).at(-1)?.commit;
   };
+  /** Every list of the base: a row copied from one was measured without the change. */
+  const listsOfBase = git('log', '--full-history', '--format=%H', base, '--', FILE)
+    .split('\n')
+    .filter(Boolean)
+    .map(listAt);
+  /** Whether the row is a copy from the base or the endpoint changed again after it was entered. */
   const isStale = (endpoint) => {
+    const time = timeIn(listNow, endpoint);
+    if (listsOfBase.some((text) => timeIn(text, endpoint) === time)) return true;
     const commit = enteredIn(endpoint);
     return commit !== undefined && codeAt(commit).get(endpoint) !== now.get(endpoint);
   };

@@ -15,8 +15,10 @@ import { enter, ignore, reportsOf, sync } from '../heavy-runs/enter.mjs';
 import { HEADER, NEVER, parseList } from '../heavy-runs/list.mjs';
 import { commandOf } from '../heavy-runs/run.mjs';
 import * as timeCheck from '../response-times/check.mjs';
+import { askedOf, resultOf } from '../response-times/measure.mjs';
 import { codeByEndpoint } from '../response-times/touched.mjs';
 import * as times from '../response-times/update.mjs';
+import { requestOf, unknownOf, visitOf } from '../response-times/visits.mjs';
 import { ignoreOf, ignoresOf } from './ignored-until.mjs';
 
 const NOW = Date.parse('2027-01-31T12:00:00Z');
@@ -139,6 +141,40 @@ test('only an answered request of an endpoint renews its row', () => {
   assert.throws(() => times.parseCsv(`${times.HEADER}\nGET /a,1,0,\n`), /not a row/);
 });
 
+test('a measurement enters the asked endpoints and names each one without a value', () => {
+  const all = ['GET /a', 'GET /b', 'GET /c'];
+  const touched = (base) => (base === 'develop' ? ['GET /b'] : []);
+  assert.deepEqual(askedOf([], all, touched), all);
+  assert.deepEqual(askedOf(['--base', 'develop'], all, touched), ['GET /b']);
+  assert.deepEqual(askedOf(['GET /a'], all, touched), ['GET /a']);
+  assert.throws(() => askedOf(['GET /d'], all, touched), /no endpoint: GET \/d/);
+  assert.throws(() => askedOf(['--base'], all, touched), /usage/);
+
+  const good = `response-time ${agoMs(1)} 3.000ms 200 GET /a`;
+  const other = `response-time ${agoMs(1)} 3.000ms 200 GET /other`;
+  const refused = `response-time ${agoMs(1)} 3.000ms 403 GET /b`;
+  const output = ['api listening', good, other, refused, 'refused GET /b: {"error":"no"}'];
+  const { records, missing } = resultOf(output.join('\n'), all);
+  assert.deepEqual(records, [good, refused]);
+  assert.equal(missing[0], 'refused GET /b: {"error":"no"}');
+  assert.match(missing[1], /^not asked GET \/c/);
+  assert.equal(missing.length, 2);
+});
+
+test('every page has a visit and every handler a request without an open segment', () => {
+  const endpoints = times.endpointsOf(ROOT);
+  assert.deepEqual(unknownOf(endpoints), []);
+  for (const name of endpoints) {
+    const { path: opened } = name.startsWith('/') ? visitOf(name) : requestOf(name);
+    assert.match(opened, /^\/[^[\]]*$/, name);
+    assert.doesNotMatch(opened, /undefined/, name);
+  }
+  assert.equal(requestOf('GET /healthz').body, undefined);
+  assert.equal(requestOf('DELETE /me/held-shares/[id]').body, '{}');
+  assert.equal(times.isAnswer({ status: 404, endpoint: '/404' }), true);
+  assert.equal(times.isAnswer({ status: 404, endpoint: '/shops' }), false);
+});
+
 test('a run starts exactly its tests', () => {
   const read = () => "test('a', f);\nfor (const x of y) {\n  test('b', f);\n}\ntest('a', g);\n";
   const tests = new Map([
@@ -206,7 +242,8 @@ function repository(t) {
   const env = { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' };
   const user = ['-c', 'user.name=test', '-c', 'user.email=test@example.com'];
   const git = (...args) => execFileSync('git', [...user, ...args], { cwd: root, env });
-  const commit = (files) => {
+  const commit = (files, date = ago(100 * HOUR)) => {
+    env.GIT_COMMITTER_DATE = date;
     for (const [file, text] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
       fs.writeFileSync(path.join(root, file), text);
@@ -287,6 +324,43 @@ test('a change must renew exactly the runs it touches, after its last change', (
   assert.match(ignored.text, /1 ignored[^]*- a: red at .*, until/);
 });
 
+test('a removed test file touches the run it belonged to', (t) => {
+  const { commit, git, runs: check } = repository(t);
+  const [a, b] = runs.runs;
+  git('rm', '-q', 'e2e/a.spec.ts');
+  commit({
+    'scripts/heavy-runs/runs.json': JSON.stringify({ ...runs, runs: [{ ...a, files: [] }, b] }),
+  });
+  assert.equal(check('--base', 'develop', '--due').text, 'a');
+  commit({ 'docs/test-results.csv': list(`a,${ago(1000)},9.0,1,pass,`, `b,${NEVER},`) });
+  assert.equal(check('--base', 'develop').code, 0);
+});
+
+test('a time copied from the base is no result of the change', (t) => {
+  const { commit, git, times: check } = repository(t);
+  const rows = (ms) => ({
+    'docs/response-times.csv': `${times.HEADER}\n/404,1.0,${agoMs(9 * HOUR)},\nGET /a,1.0,${agoMs(ms)},\n/b,0,0,\n`,
+  });
+  git('checkout', '-q', 'develop');
+  commit(rows(2000));
+  git('checkout', '-q', 'feature');
+  commit({ ...rows(2000), 'src/lib/a.ts': functionOf('a', 'x + 1') });
+  assert.equal(check('--base', 'develop', '--due').text, 'GET /a');
+  commit(rows(1000));
+  assert.equal(check('--base', 'develop').code, 0);
+
+  // Nor is one the base had before and does not have any more.
+  git('checkout', '-q', 'develop');
+  commit(rows(500));
+  commit({ 'docs/response-times.csv': `${times.HEADER}\n/404,1.0,${agoMs(9 * HOUR)},\n/b,0,0,\n` });
+  git('checkout', '-q', 'feature');
+  git('merge', '-q', '--no-edit', '-s', 'ours', 'develop');
+  commit(rows(500));
+  assert.equal(check('--base', 'develop', '--due').text, 'GET /a');
+  commit(rows(400));
+  assert.equal(check('--base', 'develop').code, 0);
+});
+
 test('what a merge brings from the base is no change and no result of the branch', (t) => {
   const { commit, git, runs: check } = repository(t);
   commit({ 'src/lib/a.ts': functionOf('a', 'x + 1') });
@@ -300,6 +374,19 @@ test('what a merge brings from the base is no change and no result of the branch
   git('checkout', '-q', 'feature');
   git('merge', '-q', '--no-edit', 'develop');
   assert.equal(check('--base', 'develop', '--due').text, 'a');
+
+  // The same when the base has taken its result back.
+  git('checkout', '-q', 'develop');
+  const taken = { 'docs/test-results.csv': list(`a,${NEVER},`, `b,${NEVER},`) };
+  commit(taken);
+  git('checkout', '-q', 'feature');
+  git('merge', '-q', '--no-edit', '-s', 'ours', 'develop');
+  assert.equal(check('--base', 'develop', '--due').text, 'a');
+
+  // Nor is it one when a commit of the branch enters it again.
+  commit(taken);
+  commit(row);
+  assert.equal(check('--base', 'develop', '--due').text, 'a');
 });
 
 test('the release judges every run and every endpoint', (t) => {
@@ -309,6 +396,44 @@ test('the release judges every run and every endpoint', (t) => {
   commit({ 'src/app/c/route.ts': handler() });
   assert.match(checkTimes().text, /- GET \/c: without a row/);
   assert.equal(check().code, 2);
+});
+
+test('a release finds the runs due that ran before a shared file changed', (t) => {
+  const { commit, git, runs: check } = repository(t);
+  const rows = (a, b) => ({
+    'docs/test-results.csv': list(`a,${ago(a)},9.0,1,pass,`, `b,${ago(b)},9.0,1,pass,`),
+  });
+  commit(rows(9 * HOUR, 9 * HOUR), ago(8 * HOUR));
+  assert.equal(check().code, 0);
+  // Neither a file of a topic nor a test nor a check is shared.
+  commit(
+    {
+      'src/lib/a.ts': functionOf('a', 'x + 1'),
+      'e2e/x.spec.ts': specOf(2, 2),
+      'scripts/heavy-runs/check.mjs': '//',
+    },
+    ago(7 * HOUR),
+  );
+  assert.equal(check().code, 0);
+  // Also in the commit that enters a row: the change may be newer than the run.
+  commit({ ...rows(7 * HOUR, 9 * HOUR), 'src/lib/shared.ts': '//' }, ago(6 * HOUR));
+  assert.match(check().text, /^2 of 2 [^]*- a: ran before src\/lib\/shared\.ts changed \(/);
+  commit(rows(5 * HOUR, 5 * HOUR), ago(4 * HOUR));
+  assert.equal(check().code, 0);
+
+  // What a merge brings counts from the merge.
+  git('checkout', '-q', '-b', 'other');
+  commit({ 'package.json': '{}' }, ago(6 * HOUR));
+  git('checkout', '-q', 'feature');
+  commit({ 'README.md': 'x' }, ago(3 * HOUR));
+  git('merge', '-q', '--no-edit', 'other');
+  assert.equal(check('--due').text, 'a\nb');
+
+  // The configuration of the emulated browser is shared as well.
+  commit(rows(2 * HOUR, 2 * HOUR), ago(2 * HOUR));
+  assert.equal(check().code, 0);
+  commit({ 'playwright.emulated.config.ts': '//' }, ago(HOUR));
+  assert.equal(check('--due').text, 'a\nb');
 });
 
 test('a change touches a page or handler through what it calls and renders itself', (t) => {
