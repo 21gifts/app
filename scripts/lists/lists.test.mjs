@@ -10,8 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import * as runCheck from '../heavy-runs/check.mjs';
-import { ROOT, codeOf, readRuns, unitsOf } from '../heavy-runs/definition.mjs';
-import { enter, ignore, reportsOf, sync } from '../heavy-runs/enter.mjs';
+import { ROOT, codeOf, contentOf, readRuns, unitsOf } from '../heavy-runs/definition.mjs';
+import { enter, main as enterMain, ignore, reportsOf, sync } from '../heavy-runs/enter.mjs';
 import { HEADER, NEVER, parseList } from '../heavy-runs/list.mjs';
 import { commandOf } from '../heavy-runs/run.mjs';
 import * as timeCheck from '../response-times/check.mjs';
@@ -299,7 +299,7 @@ function repository(t) {
     'src/app/not-found.tsx': 'export default function NotFound() {\n  return null;\n}\n',
   });
   git('checkout', '-q', '-b', 'feature');
-  return { commit, git, runs: judgeWith(runCheck), times: judgeWith(timeCheck) };
+  return { commit, git, root, runs: judgeWith(runCheck), times: judgeWith(timeCheck) };
 }
 
 test('a change must renew exactly the runs it touches, after its last change', (t) => {
@@ -413,6 +413,23 @@ test('what a merge brings from the base is no change and no result of the branch
   commit(taken);
   commit(row);
   assert.equal(check('--base', 'develop', '--due').text, 'a');
+});
+
+test('on the branch of a release a result of other code is refused by itself', (t) => {
+  const { commit, git, root } = repository(t);
+  const log = path.join(root, 'run.log');
+  const content = contentOf('a', readRuns(root), root);
+  const enterWith = (code) => {
+    fs.writeFileSync(log, `heavy-run-report ${JSON.stringify(report({ content, code }))}\n`);
+    enterMain([log], { root, log: () => {}, now: NOW });
+  };
+  const before = codeOf(root);
+  commit({ 'src/lib/shared.ts': '//' });
+  git('checkout', '-q', '-b', 'release/x');
+  assert.throws(() => enterWith(before), /other code than this release/);
+  enterWith(codeOf(root));
+  git('checkout', '-q', '-f', 'feature');
+  enterWith(before);
 });
 
 test('the release judges every run and every endpoint', (t) => {

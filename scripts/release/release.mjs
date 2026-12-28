@@ -114,7 +114,12 @@ function open({ git, gh, log }) {
   const branch = `release/${source.slice(0, 12)}`;
   const title = `Release: ${branch} -> main`;
   // A closed release of the same commit goes on where it stopped, with its results.
-  if (!git('ls-remote', '--heads', 'origin', `refs/heads/${branch}`)) {
+  const [stopped] = git('ls-remote', '--heads', 'origin', `refs/heads/${branch}`).split(/\s/);
+  if (stopped) {
+    if (commonOf(git, stopped, MAIN) !== git('rev-parse', MAIN)) {
+      throw new Error(`${branch} is from before the last release: delete it and start again`);
+    }
+  } else {
     // Made by GitHub, which signs it.
     const commit = gh(
       ...['api', 'repos/{owner}/{repo}/git/commits', '--jq', '.sha', '-f', `message=${title}`],

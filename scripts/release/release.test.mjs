@@ -187,6 +187,24 @@ test('a closed release of the same commit goes on with its results', (t) => {
   assert.equal(git('rev-parse', `origin/${checkout()}`), head);
 });
 
+test('a closed release from before the last one is not opened again', (t) => {
+  const { calls, commit, git, pulls, release, run } = repository(t);
+  run('open');
+  const [first] = pulls;
+  pulls.length = 0;
+  commit('develop', { 'src/a.ts': '3' });
+  run('open');
+  const { headRefName } = pulls[0];
+  // The older one is taken up again and merged.
+  pulls[0] = first;
+  release();
+  calls.length = 0;
+  assert.match(run('open').text, new RegExp(`^refused: ${headRefName} is from before`));
+  assert.deepEqual(calls, ['pr list']);
+  git('push', '-q', 'origin', '--delete', headRefName);
+  assert.equal(run('open').code, 0);
+});
+
 test('a wrong command is refused', (t) => {
   const { run } = repository(t);
   assert.match(run('close').text, /^refused: usage/);

@@ -153,10 +153,10 @@ jobs:
         run: node scripts/response-times/check.mjs --base origin/base
 
       # The files that go to production are those of one commit of develop, the ones the results are
-      # of. A release opened from develop itself, before there were branches of releases, is judged
-      # by its rows alone.
+      # of. Release 780 was opened from develop itself, before there were branches of releases, and
+      # is judged by its rows alone.
       - name: The fixed state of a release
-        if: env.IS_RELEASE == 'true' && github.head_ref != 'develop'
+        if: env.IS_RELEASE == 'true' && github.event.pull_request.number != 780
         run: node scripts/release/release.mjs check
 
       # A release needs every row of both lists: green, within the bound, at most 72 hours old and,
