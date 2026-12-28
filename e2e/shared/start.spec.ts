@@ -20,9 +20,14 @@ test(
   'the landing page lists the public shops',
   topic('Start', 'Home page', 'Home page lists the shops'),
   async ({ page }) => {
+    const list = page.waitForResponse('**/forum/messages/shops/public');
     await page.goto('/');
+    const answer = await list;
+    expect(answer.status()).toBe(200);
+    const { shops } = (await answer.json()) as { shops: unknown[] };
     await page.getByRole('button', { name: 'Table' }).click();
-    await expect(page.locator('#shops tbody tr')).not.toHaveCount(0);
+    // the list holds complete shops only and may be empty, which is no failure of the page
+    await expect(page.locator('#shops tbody tr')).toHaveCount(shops.length);
     await page.waitForLoadState('networkidle');
   },
 );
