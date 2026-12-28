@@ -9,6 +9,17 @@ const CURRENCIES = [
   { code: 'USD', total: 'totalUsd', amount: 'amountUsd', prefix: '$' },
 ] as const;
 
+/** A figure of the api as a page shows it to a visitor who chose no number format: 1425.00 is 1'425.00. */
+const shown = (figure: unknown): string => String(figure).replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+
+/** An amount of the api with its currency; an amount without an exchange rate is a dash. */
+const shownAmount = (amount: unknown, prefix: string): string =>
+  amount === null ? '—' : `${prefix}${shown(amount)}`;
+
+/** The addresses the page of the fund accepts, as in src/lib/bitcoin-address.ts: a shared test imports no app code. */
+const BITCOIN_ADDRESS =
+  /^(?:bc1q[02-9ac-hj-np-z]{38}|bc1[qp][02-9ac-hj-np-z]{58}|[13][1-9A-HJ-NP-Za-km-z]{25,33})$/;
+
 test(
   'a visitor without an account sees the statistics',
   topic('Figures', 'Statistics', 'Statistics show people and shops'),
@@ -133,16 +144,27 @@ test(
         .getByRole('button', { name: code });
       await choice.click();
       await expect(choice).toHaveAttribute('aria-pressed', 'true');
-      await expect(total).toContainText(payload[totalKey] === null ? '—' : prefix);
+      await expect(total).toHaveText(
+        `${shown(payload['giftCount'])} ${payload['giftCount'] === 1 ? 'donation' : 'donations'} · ` +
+          `₿${shown(payload['totalSats'])} · ${shownAmount(payload[totalKey], prefix)}`,
+      );
       if (gifts.length > 0) {
         await expect(table.getByRole('columnheader').nth(3)).toHaveText(code);
-        const amounts = await rows.locator('td:nth-child(4)').allTextContents();
-        expect(
-          amounts.every((text, index) =>
-            text.startsWith(gifts[index]?.[amount] === null ? '—' : prefix),
-          ),
-          `amounts in ${code}`,
-        ).toBe(true);
+        // one cell for each donation, in the order of the api: a missing cell makes the lists unequal
+        for (const { column, cell, figures } of [
+          { column: '₿', cell: 3, figures: gifts.map((gift) => `₿${shown(gift['amountSats'])}`) },
+          {
+            column: code,
+            cell: 4,
+            figures: gifts.map((gift) => shownAmount(gift[amount], prefix)),
+          },
+        ]) {
+          const cells = await rows.locator(`td:nth-child(${cell})`).allTextContents();
+          expect(
+            JSON.stringify(cells) === JSON.stringify(figures),
+            `amounts in ${column} are those of the api`,
+          ).toBe(true);
+        }
       }
     }
     await page.waitForLoadState('networkidle');
@@ -186,9 +208,10 @@ test(
     };
     await expect(page.getByRole('heading', { name: 'Top up this Fond' })).toBeVisible();
     const method = page.getByRole('group', { name: 'Deposit method' });
-    // without an address of its own the fund takes instant payments only
-    await expect(method).toHaveCount(onchainAddress === null ? 0 : 1);
-    if (onchainAddress !== null) {
+    // without a Bitcoin address of its own the fund takes instant payments only
+    const onchain = onchainAddress !== null && BITCOIN_ADDRESS.test(onchainAddress);
+    await expect(method).toHaveCount(onchain ? 1 : 0);
+    if (onchain) {
       const code = page.getByLabel('Bitcoin address QR code');
       await expect(code).toBeHidden();
       await method.getByRole('button', { name: 'On-chain deposit' }).click();
