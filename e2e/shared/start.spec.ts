@@ -60,28 +60,44 @@ test(
   async ({ page }) => {
     const list = page.waitForResponse('**/forum/messages/shops/public');
     await page.goto('/');
-    const { shops } = (await (await list).json()) as { shops: unknown[] };
+    const { shops } = (await (await list).json()) as { shops: { countryCode?: string }[] };
     await page.getByRole('button', { name: 'Table' }).click();
     const rows = page.locator('#shops tbody tr');
     await expect(rows).toHaveCount(shops.length);
     const { compare } = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
-    const inOrder = async (direction: 1 | -1): Promise<boolean> => {
-      const names = await rows.locator('td:first-child a').allTextContents();
-      return names.every(
-        (name, index) => index === 0 || compare(names[index - 1]!, name) * direction <= 0,
+    const inOrder = async (cell: string, direction: 1 | -1): Promise<boolean> => {
+      const texts = await rows.locator(cell).allTextContents();
+      return (
+        texts.length === shops.length &&
+        texts.every(
+          (text, index) => index === 0 || compare(texts[index - 1]!, text) * direction <= 0,
+        )
       );
     };
-    const name = page.getByRole('columnheader', { name: 'Name' });
-    const location = page.getByRole('columnheader', { name: 'Location' });
-    await expect(name).toHaveAttribute('aria-sort', 'ascending');
-    expect(await inOrder(1), 'names in order').toBe(true);
-    await name.getByRole('button').click();
-    await expect(name).toHaveAttribute('aria-sort', 'descending');
-    expect(await inOrder(-1), 'names in reverse order').toBe(true);
-    await location.getByRole('button').click();
-    await expect(location).toHaveAttribute('aria-sort', 'ascending');
-    await expect(name).toHaveAttribute('aria-sort', 'none');
-    await expect(rows).toHaveCount(shops.length);
+    // the table has a column for the country only when the shops differ in it
+    const hasCountries = new Set(shops.map(({ countryCode }) => countryCode ?? '')).size > 1;
+    await expect(page.getByRole('columnheader', { name: 'Country' })).toHaveCount(
+      hasCountries ? 1 : 0,
+    );
+    const columns = [
+      { name: 'Name', cell: 'td:nth-child(1) a' },
+      { name: 'Location', cell: 'td:nth-child(2)' },
+      ...(hasCountries ? [{ name: 'Country', cell: 'td:nth-child(3)' }] : []),
+    ];
+    for (const { name, cell } of columns) {
+      const header = page.getByRole('columnheader', { name });
+      // the table is in the order of the names from the start
+      if (name !== 'Name') await header.getByRole('button').click();
+      await expect(header).toHaveAttribute('aria-sort', 'ascending');
+      expect(await inOrder(cell, 1), `${name} in order`).toBe(true);
+      await header.getByRole('button').click();
+      await expect(header).toHaveAttribute('aria-sort', 'descending');
+      expect(await inOrder(cell, -1), `${name} in reverse order`).toBe(true);
+    }
+    await expect(page.getByRole('columnheader', { name: 'Name' })).toHaveAttribute(
+      'aria-sort',
+      'none',
+    );
     await page.waitForLoadState('networkidle');
   },
 );
@@ -92,7 +108,9 @@ test(
   async ({ page }) => {
     const list = page.waitForResponse('**/forum/messages/shops/public');
     await page.goto('/');
-    const { shops } = (await (await list).json()) as { shops: { countryCode?: string }[] };
+    const { shops } = (await (await list).json()) as {
+      shops: { countryCode?: string; shopNpub: string }[];
+    };
     await page.getByRole('button', { name: 'Table' }).click();
     const rows = page.locator('#shops tbody tr');
     await expect(rows).toHaveCount(shops.length);
@@ -104,9 +122,15 @@ test(
       await page.locator('#shops').getByRole('option').nth(1).click();
       await expect(filter).not.toHaveAttribute('data-value', '');
       const chosen = await filter.getAttribute('data-value');
-      await expect(rows).toHaveCount(
-        shops.filter(({ countryCode }) => countryCode === chosen).length,
-      );
+      const expected = shops
+        .filter(({ countryCode }) => countryCode === chosen)
+        .map(({ shopNpub }) => `/${shopNpub}`)
+        .sort();
+      await expect(rows).toHaveCount(expected.length);
+      const shown = await rows
+        .locator('td:first-child a')
+        .evaluateAll((links) => links.map((link) => link.getAttribute('href')).sort());
+      expect(shown.join() === expected.join(), 'only the shops of the chosen country').toBe(true);
     }
     await page.waitForLoadState('networkidle');
   },
