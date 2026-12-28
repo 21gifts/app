@@ -11,9 +11,9 @@ export const MOTION_SWAP_FADE_MS = 180;
 const SETTLE_SLACK_MS = 40;
 
 /**
- * Longest time from the start of an opening, a fold, or a height glide until the box has settled,
- * in ms: it stops clipping, or a folded `Collapse` unmounts. A move settles when its CSS
- * transition ends; this timer is the fallback for a transition that never runs.
+ * Wait from the start of an opening, a fold, or a height glide until the box settles without the end
+ * of a transition, in ms: it stops clipping, or a folded `Collapse` unmounts. A move settles when
+ * its CSS transition ends; this timer is the fallback for a transition that never runs.
  */
 export const MOTION_FOLD_MS = MOTION_EASE_MS + SETTLE_SLACK_MS;
 
@@ -34,9 +34,28 @@ export function announceSettle(el: HTMLElement): void {
 }
 
 /**
- * Calls `done` once, when `el`'s own transition of `property` ends or after `fallbackMs`, whichever
- * comes first. The end of the transition counts first because the browser runs transitions on its
- * own clock, also while a page's timers are held (a paused test clock, a throttled tab).
+ * Whether `el`'s own transition of `property` still runs. A browser without `getAnimations` counts
+ * as one where it does not.
+ */
+function isTransitioning(el: HTMLElement, property: string): boolean {
+  return (
+    typeof el.getAnimations === 'function' &&
+    el
+      .getAnimations()
+      .some(
+        (animation) =>
+          (animation as CSSTransition).transitionProperty === property &&
+          animation.playState === 'running',
+      )
+  );
+}
+
+/**
+ * Calls `done` once, when `el`'s own transition of `property` ends, or after `fallbackMs` when it
+ * does not run then. The end of the transition counts first because the browser runs transitions on
+ * its own clock, also while a page's timers are held (a paused test clock, a throttled tab). A busy
+ * browser can start one late: while it still runs after `fallbackMs`, the wait goes on, so a box
+ * never counts as settled halfway.
  *
  * @param el - Element whose transition settles the move.
  * @param property - CSS property of that transition, as `transitionend` names it.
@@ -57,10 +76,15 @@ export function afterTransition(
       done();
     }
   };
-  const timer = window.setTimeout(() => {
+  const onTimer = (): void => {
+    if (isTransitioning(el, property)) {
+      timer = window.setTimeout(onTimer, SETTLE_SLACK_MS);
+      return;
+    }
     stop();
     done();
-  }, fallbackMs);
+  };
+  let timer = window.setTimeout(onTimer, fallbackMs);
   el.addEventListener('transitionend', onEnd);
   function stop(): void {
     window.clearTimeout(timer);
