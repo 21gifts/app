@@ -1,11 +1,11 @@
 {
   "shared/community.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": true },
-  "shared/figures.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
-  "shared/languages.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "shared/figures.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": true },
+  "shared/languages.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": true },
   "shared/members.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": true },
   "shared/pages.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": true },
-  "shared/security.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
-  "shared/service.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
-  "shared/shops.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
-  "shared/start.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false }
+  "shared/security.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": true },
+  "shared/service.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": true },
+  "shared/shops.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": true },
+  "shared/start.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": true }
 }
