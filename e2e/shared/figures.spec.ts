@@ -24,3 +24,43 @@ test(
     await page.waitForLoadState('networkidle');
   },
 );
+
+test(
+  'the donations of one day are shown',
+  topic('Figures', 'Donations', 'Donations of one day are shown'),
+  async ({ page }) => {
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    await page.goto(`/stats/${yesterday}`);
+    await expect(
+      page.getByRole('heading', { level: 1, name: `Donations on ${yesterday}` }),
+    ).toBeVisible();
+    // the total of the day, also on a day without a donation
+    await expect(page.getByText(/^\S+ donations? · ₿/)).toBeVisible();
+    await page.waitForLoadState('networkidle');
+  },
+);
+
+// Read without a browser: the figures of the page take the api about ten seconds each time, too much work for a check
+// that repeats every few minutes. The suite checks the charts.
+test(
+  'the page on the use of the wallet answers',
+  topic('Figures', 'Wallets', 'Page on the wallet use answers'),
+  async ({ request }) => {
+    const response = await request.get('/stats/wallet');
+    expect(response.status()).toBe(200);
+    expect(/<h1\b[^>]*>Wallet usage</.test(await response.text()), 'heading').toBe(true);
+  },
+);
+
+// the fund is an account of 21.gifts itself, no member
+test(
+  'the public page of the fund shows its totals',
+  topic('Figures', 'Fund', 'Fund shows its totals'),
+  async ({ page }) => {
+    await page.goto('/fonds/tondo-fond');
+    await expect(page.getByRole('heading', { name: 'Top up this Fond' })).toBeVisible();
+    for (const total of ['Received', 'Paid out', 'Balance'])
+      await expect(page.getByText(total, { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+  },
+);

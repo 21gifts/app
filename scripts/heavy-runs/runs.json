@@ -705,8 +705,11 @@
       "topic": "live check",
       "files": [
         "e2e/environment-run.spec.ts",
+        "e2e/shared/community.spec.ts",
         "e2e/shared/figures.spec.ts",
         "e2e/shared/languages.spec.ts",
+        "e2e/shared/members.spec.ts",
+        "e2e/shared/pages.spec.ts",
         "e2e/shared/security.spec.ts",
         "e2e/shared/service.spec.ts",
         "e2e/shared/shops.spec.ts",

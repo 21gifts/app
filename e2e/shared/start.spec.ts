@@ -26,6 +26,7 @@ test(
     expect(answer.status()).toBe(200);
     const { shops } = (await answer.json()) as { shops: unknown[] };
     await page.getByRole('button', { name: 'Table' }).click();
+    await expect(page.locator('#shops table')).toBeVisible();
     // the list holds complete shops only and may be empty, which is no failure of the page
     await expect(page.locator('#shops tbody tr')).toHaveCount(shops.length);
     await page.waitForLoadState('networkidle');
@@ -45,8 +46,36 @@ test(
   },
 );
 
+test(
+  'the recovery page renders without a console error',
+  topic('Start', 'Login', 'Recovery page opens without an error'),
+  async ({ page }) => {
+    const errors = consoleErrors(page);
+    await page.goto('/recover');
+    await expect(page.getByRole('heading', { name: 'Recover your account' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(errors).toEqual([]);
+  },
+);
+
 test('the handbook opens', topic('Start', 'Handbook', 'Handbook opens'), async ({ page }) => {
   await page.goto('/handbook');
   await expect(page.getByRole('heading', { name: 'Handbook' }).first()).toBeVisible();
   await page.waitForLoadState('networkidle');
 });
+
+// read without a browser: the page of the screens shows hundreds of pictures
+test(
+  'every part of the handbook answers, and a picture of it',
+  topic('Start', 'Handbook', 'All parts of the handbook answer'),
+  async ({ request }) => {
+    for (const part of ['endpoints', 'functions', 'screens']) {
+      const response = await request.get(`/handbook/${part}`);
+      expect(response.status(), part).toBe(200);
+      expect(/<h1\b/.test(await response.text()), `heading of ${part}`).toBe(true);
+    }
+    const picture = await request.get('/handbook-images/screen-root-desktop-light.png');
+    expect(picture.status()).toBe(200);
+    expect(picture.headers()['content-type']).toBe('image/png');
+  },
+);

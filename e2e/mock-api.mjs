@@ -163,6 +163,23 @@ const ROLE_ORDER = [
   'founder',
 ];
 
+/** The note of the shop of `GET /shops`: a visitor without a session sees it alone and in the active list. */
+const SHOP_NOTE = {
+  id: '11111111-1111-4111-8111-111111111111',
+  accountId: 'acc-luna',
+  name: 'Cafe Luna',
+  text: 'Coffee, gifts, and moonlight.',
+  createdAt: '2026-08-28T12:00:00.000Z',
+  sats: 21,
+  payable: true,
+  hasPhoto: false,
+  hasVideo: false,
+  videoContentType: null,
+  role: 'basis',
+  replyCount: 0,
+  shopNpub: null,
+};
+
 /** The one open payout each Fond fixture account sees today. */
 const FOND_PAYOUT_ROW = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -1330,6 +1347,11 @@ const server = http.createServer(async (req, res) => {
   if (method === 'GET' && pathName === '/messages') {
     const token = bearer(req);
     const account = token === null ? undefined : byToken.get(token);
+    // a visitor without a session reads the active notes, as the api answers it
+    if (token === null && url.searchParams.get('mode') === 'active') {
+      json(res, 200, { messages: [SHOP_NOTE] });
+      return;
+    }
     if (!account) {
       json(res, 401, { error: 'Unauthorized' });
       return;
@@ -1641,6 +1663,32 @@ const server = http.createServer(async (req, res) => {
       amountSats: sats,
       ...(parsed?.heart === true ? { sparkInvoice: `sparkrt1heart${invoiceMatch[1]}` } : {}),
     });
+    return;
+  }
+
+  // The fund of 21.gifts: its pay link, and the payment address other wallets read.
+  if (method === 'GET' && pathName === '/pay/tondo-fond') {
+    json(res, 200, {
+      name: 'Tondo Fond',
+      username: 'tondo-fond',
+      minSats: 1,
+      maxSats: 4_000_000,
+      charge: null,
+    });
+    return;
+  }
+  if (method === 'GET' && pathName === '/.well-known/lnurlp/tondo-fond') {
+    json(res, 200, {
+      tag: 'payRequest',
+      callback: 'https://21.gifts/lnurlp/tondo-fond/invoice',
+      minSendable: 1_000,
+      maxSendable: 4_000_000_000,
+      metadata: '[["text/plain","Tondo Fond"]]',
+    });
+    return;
+  }
+  if (method === 'GET' && pathName === '/.well-known/nostr.json') {
+    json(res, 200, { names: { 'mock-shop': 'a'.repeat(64) } });
     return;
   }
 
@@ -2327,6 +2375,10 @@ const server = http.createServer(async (req, res) => {
     const id = decodeURIComponent(publicMessageMatch[1]);
     if (id === COMPOSE_TARGET.id) {
       json(res, 200, { ...COMPOSE_TARGET, shopNpub: null });
+      return;
+    }
+    if (id === SHOP_NOTE.id) {
+      json(res, 200, SHOP_NOTE);
       return;
     }
     const row = forumMessages.find((message) => message.id === id);
