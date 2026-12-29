@@ -1490,11 +1490,13 @@ only for a signed-in member and both through same-origin proxies:
   `connectMs`, and `syncMs` of the attempt that worked, and `keptMs` until its
   kept balance showed (`null` when it did not); `sinceLastSyncMs` from the last
   finished sync of this wallet in this browser to the start of that attempt;
-  `receivedCount`, the received payments since that sync among the newest 100
-  payments, with `receivedCapped` when that list was full; `hidden` when the
-  page was hidden at any time during the open; and `online`. A value that is not
-  known is `null`. It waits for the payment list the app reads after an open
-  anyway, at most 30 seconds, and is not sent when the wallet closes before.
+  `receivedCount`, the received, completed payments created after that sync
+  among the newest 100 payments, with `receivedCapped` when that list was full
+  (`false` also when the list is not known); `hidden` when the
+  page was hidden at any time during the open; and `online`. A duration or
+  count that is not known is `null`. It waits until the wallet is ready and the
+  payment list the app reads for each open anyway is in or failed, at most 30
+  seconds after ready, and is not sent when the wallet closes before.
 
 A payment that did not go out, and a wallet that did not open, are also sent
 to error reporting (`Payment failed`, one issue per stage and reason, and
@@ -1520,9 +1522,8 @@ addresses, or keys. A wallet that did not open also sends where it stopped
 `src/lib/wallet/error-cause.ts`, such as `fetch_failed` or
 `wasm_out_of_memory`, chosen on the device by matching the error's name, code,
 and message against it, `unknown` when no row matches; the matched text itself
-is never sent), the time since the attempt started, how long connecting took
-(`connectMs`, `null` when it had not finished, so a `deadline` says whether the
-wallet was still connecting or already syncing), whether the browser was
+is never sent), the time since the attempt started, how long the SDK's connect
+call took (`connectMs`, `null` when it had not returned), whether the browser was
 online and the page visible, and whether the page was hidden at any time during
 the open (`hidden`).
 

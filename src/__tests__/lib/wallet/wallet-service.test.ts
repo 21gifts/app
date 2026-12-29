@@ -3024,6 +3024,35 @@ describe('wallet opened event', () => {
     expect(opened()).toHaveLength(1);
   });
 
+  it('counts no list that comes after the wait, also when the timer runs late', async () => {
+    keep(60_000);
+    const sdk = timedSdk();
+    const answer = holdList(sdk);
+    void connectWallet(sdk.loadSdk);
+    await vi.advanceTimersByTimeAsync(600);
+    const list = Array.from({ length: 100 }, (_, i) => payment(`p-${i}`, 1_000 + i));
+    // Moves the clock without running the timer, like a throttled background tab.
+    vi.setSystemTime(Date.now() + WALLET_OPENED_REPORT_WAIT_MS + 1);
+    answer(list);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(opened()).toEqual([
+      expect.objectContaining({ receivedCount: null, receivedCapped: false }),
+    ]);
+  });
+
+  it('is recorded under the session the wallet became ready with', async () => {
+    useAuthStore.setState({ session: 'sess-ready' });
+    const sdk = timedSdk();
+    const answer = holdList(sdk);
+    void connectWallet(sdk.loadSdk);
+    await vi.advanceTimersByTimeAsync(600);
+    useAuthStore.setState({ session: 'sess-other' });
+    answer([]);
+    await vi.advanceTimersByTimeAsync(0);
+    // The log drops an event whose session is no longer the current one.
+    expect(logInteraction).toHaveBeenCalledWith('wallet_opened', expect.anything(), 'sess-ready');
+  });
+
   it('is not sent when the member signs out before the payment list is in', async () => {
     const sdk = timedSdk();
     const answer = holdList(sdk);

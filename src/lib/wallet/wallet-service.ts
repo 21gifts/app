@@ -198,6 +198,10 @@ let openedReport: {
   props: InteractionProps;
   /** The last finished sync before this open (epoch ms), or `null` when not known. */
   lastSyncAtMs: number | null;
+  /** The session the wallet became ready under. */
+  session: string | null;
+  /** Until when (epoch ms) a list counts, also when a throttled timer runs late. */
+  deadlineAt: number;
   /** Ends the wait after {@link WALLET_OPENED_REPORT_WAIT_MS}. */
   timer: ReturnType<typeof setTimeout>;
 } | null = null;
@@ -786,24 +790,31 @@ function onRetryTrigger(): void {
  * Sends the waiting `wallet_opened` event once the payment list is in too;
  * otherwise a no-op. `receivedCount` is the number of listed payments created
  * after the last finished sync before this open, `null` when that time or the
- * list is not known.
+ * list is not known; a list that came after the deadline counts as not known.
+ * The event carries the time and path of this send, not of ready, and is
+ * dropped when the session it became ready under is no longer the current one.
  */
 function sendWalletOpened(): void {
   if (openedReport === null || openedList === null) {
     return;
   }
-  const { props, lastSyncAtMs, timer } = openedReport;
+  const { props, lastSyncAtMs, session, deadlineAt, timer } = openedReport;
   const { receivedAtMs, full } = openedList;
+  const isLate = Date.now() > deadlineAt;
   clearTimeout(timer);
   openedReport = null;
-  logInteraction('wallet_opened', {
-    ...props,
-    receivedCount:
-      lastSyncAtMs === null || receivedAtMs === null
-        ? null
-        : receivedAtMs.filter((createdAt) => createdAt > lastSyncAtMs).length,
-    receivedCapped: full,
-  });
+  logInteraction(
+    'wallet_opened',
+    {
+      ...props,
+      receivedCount:
+        lastSyncAtMs === null || receivedAtMs === null || isLate
+          ? null
+          : receivedAtMs.filter((createdAt) => createdAt > lastSyncAtMs).length,
+      receivedCapped: full && !isLate,
+    },
+    session,
+  );
 }
 
 /**
@@ -839,6 +850,8 @@ function reportWalletOpened(
       online: navigator.onLine,
     },
     lastSyncAtMs,
+    session: useAuthStore.getState().session,
+    deadlineAt: readyAt + WALLET_OPENED_REPORT_WAIT_MS,
     timer: setTimeout(() => {
       openedList = { receivedAtMs: null, full: false };
       sendWalletOpened();
@@ -1007,8 +1020,8 @@ type WalletOpenStage = 'sdk_load' | 'connect' | 'first_sync' | 'deadline';
  * (a no-op while it is off; one issue per reason) and the member event
  * `wallet_open_failed` (dropped without a session). Both carry the reason,
  * the stage, the error's name and code, its cause kind from `errorCause`, the
- * time since the attempt started, how long connecting took (`null` when it had
- * not finished, so a `deadline` tells connecting from syncing), whether the
+ * time since the attempt started, how long the SDK's connect call took (`null`
+ * when it had not returned), whether the
  * browser was online and the page visible, and whether the page was hidden at
  * any time during the open. Never the error itself, and no part of its message. Only the
  * first failure is reported: nothing more goes out until the wallet has been
