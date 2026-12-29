@@ -451,6 +451,31 @@ describe('runWalletSetup', () => {
     expect(mocks.putWallet).not.toHaveBeenCalled();
   });
 
+  // The steps cover every moment between the wallet turning ready and the claim.
+  it.each([0, 1, 2, 3, 4, 5, 6, 7])(
+    'claims nothing after a session change %i steps after the wallet turned ready',
+    async (steps) => {
+      rememberSessionPhrase(MNEMONIC);
+      let claimsAtChange = -1;
+      const unsubscribe = useWalletStore.subscribe((state) => {
+        if (state.status !== 'ready') {
+          return;
+        }
+        unsubscribe();
+        void (async () => {
+          for (let step = 0; step < steps; step += 1) {
+            await Promise.resolve();
+          }
+          claimsAtChange = mocks.putWallet.mock.calls.length;
+          changeSession();
+        })();
+      });
+      await expect(runWalletSetup(fakeSdk().loadSdk)).resolves.toBe('superseded');
+      expect(claimsAtChange).not.toBe(-1);
+      expect(mocks.putWallet).toHaveBeenCalledTimes(claimsAtChange);
+    },
+  );
+
   it('is superseded after claiming', async () => {
     rememberSessionPhrase(MNEMONIC);
     mocks.putWallet.mockImplementationOnce(async () => {

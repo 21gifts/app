@@ -245,6 +245,10 @@ async function setupOnce(session: string, loadSdk: WalletSdkLoader): Promise<Wal
     }
     let username = account.username;
     const identity = (await openedIdentity(current, loadSdk)).toLowerCase();
+    // The wait has ended by now: a session that changed since then must not claim this wallet.
+    if (!current()) {
+      return 'superseded';
+    }
     let alreadyVerified = false;
     try {
       const claimed = await putWallet(session, identity);

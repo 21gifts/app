@@ -1274,8 +1274,9 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
  * connection has finished disconnecting, at the latest
  * {@link WALLET_RETRY_DISCONNECT_WAIT_MS} after the failure. Between and during those retries
  * the store stays at `error` with `retrying` set, so screens keep the
- * could-not-be-opened state with **Try again**, and a retry that succeeds
- * makes the store `ready`. While the tab is hidden or the browser is offline
+ * could-not-be-opened state with **Try again**, until a retry that connected
+ * shows the kept balance or, still syncing at the deadline, `syncing` (both
+ * `connecting`), and a retry that succeeds makes the store `ready`. While the tab is hidden or the browser is offline
  * no retry starts; `visibilitychange` and `online` start one at once and
  * begin the backoff again. Calling this function (also from **Try again**)
  * ends the retries in progress and starts over; {@link disconnectWallet} and
