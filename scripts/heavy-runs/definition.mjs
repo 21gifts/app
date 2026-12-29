@@ -320,31 +320,6 @@ export function readRuns(root = ROOT) {
   return { definition, runOfTest, runsOfFile, isSplit, isHeavy, testsOf, problems };
 }
 
-/** The two lists of results: entering one changes no code. */
-const LIST = /^docs\/(test-results|response-times)\.csv$/;
-
-/**
- * One value for everything a run is built from and tests, whatever its topic:
- * a result of a release belongs to exactly this code.
- * @param {string} [root]
- * @returns {string}
- */
-export function codeOf(root = ROOT) {
-  const settings = fs
-    .readdirSync(root, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && /(?<!\.d)\.(json|[cm]?[jt]s)$/.test(entry.name))
-    .map((entry) => entry.name)
-    .sort();
-  const folders = ['docs', 'e2e', 'public', 'scripts', 'src'];
-  const files = [...settings, ...folders.flatMap((folder) => filesBelow(folder, root))];
-  const code = crypto.createHash('sha256');
-  // public/handbook-images is made by the build, from the baselines in e2e/.
-  for (const file of files.filter((f) => !LIST.test(f) && !holds('public/handbook-images', f))) {
-    code.update(`${file}\0${hash(fs.readFileSync(path.join(root, file)))}\0`);
-  }
-  return code.digest('hex');
-}
-
 /**
  * One value for the tests of a run, their baselines and the code of its topic: a report belongs
  * to exactly that content.

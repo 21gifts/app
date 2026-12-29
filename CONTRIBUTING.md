@@ -500,7 +500,6 @@ app/
 │   ├── heavy-runs/              # The heavy test runs: definition (runs.json), run, enter, check
 │   ├── response-times/          # The list of the response times: measure, update, check
 │   ├── lists/                   # ignored_until of both lists, and the tests of the scripts
-│   ├── release/                 # Opens and judges a release: one fixed commit of develop
 │   ├── check-handbook.mjs       # CI gate: missing heading (screen, function, or endpoint) → exit 1
 │   ├── check-scrollports.mjs    # CI gate: a second layout scrollport → exit 1; detector self-test first
 │   ├── check-one-back.mjs       # CI gate: a second back control → exit 1
@@ -573,8 +572,8 @@ app/
 | `main`    | Production releases                                              | PRD           |
 
 - Open feature work through a **feature branch and a pull request**. Feature pull requests target `develop`; they must not target `main` or `staging`.
-- `main` is protected. The only pull request that may target `main` is the automatic release (`Release: release/<commit> -> main`): one fixed commit of `develop`, on a branch of its own ([A release](#a-release)). A push to `main` deploys nothing by itself; production runs a pinned commit of `main` ([CI / CD](#ci--cd)).
-- **Hard requirement:** `staging` is the environment for experimental testing. No pull request targets `staging` at present. The product owner decides whether pull requests may target `staging` again and how experimental changes reach it; this section is updated before that changes. When the `staging` branch exists, its changes reach `develop` only through a release pull request (`Release: staging -> develop`); that release is the explicit request to target `develop`. `main` receives changes only through the release of a commit of `develop` (`Release: release/<commit> -> main`). `staging` is never released directly to `main`. An open release pull request is left unchanged. The staging release is not opened when the three-dot diff against `develop` has no file changes.
+- `main` is protected. The only pull request that may target `main` is the automatic release (`Release: develop -> main`). A push to `main` deploys nothing by itself; production runs a pinned commit of `main` ([CI / CD](#ci--cd)).
+- **Hard requirement:** `staging` is the environment for experimental testing. No pull request targets `staging` at present. The product owner decides whether pull requests may target `staging` again and how experimental changes reach it; this section is updated before that changes. When the `staging` branch exists, its changes reach `develop` only through a release pull request (`Release: staging -> develop`); that release is the explicit request to target `develop`. `main` receives changes only through `Release: develop -> main`. `staging` is never released directly to `main`. An open release pull request is left unchanged. The staging release is not opened when the three-dot diff against `develop` has no file changes.
 - Never force-push, never amend published commits, except publishing a rebase of `staging` onto `develop` with `git push --force-with-lease` to `staging` only.
 
 ### Commit messages
@@ -929,16 +928,29 @@ provider, a real wallet or a real payment.
   baseline the test compares, or a file of its topic. It touches a page or a handler when it changes
   that code, a function that code calls itself or a component it renders itself.
 - A shared file (`central` in `runs.json`, dependencies, test helpers) and a component or function more
-  than three pages use touch no row by themselves. A release needs the runs again that ran before the
-  last change of a shared file reached the branch.
+  than three pages use touch no row by themselves. The report of a release names the runs that ran
+  before the last change of a shared file; that is a note and makes none due.
 - A touched run has to be green. A time over the bound is entered as it is and named in the pull
   request.
 - Never run a whole suite for a pull request. One run at a time.
 - CI starts no heavy test. It is red until every touched row is renewed, after the last change of
   what it covers.
 
-**A release** into `main` needs every row of both lists green, within the bound and at most 72
-hours old, on its own branch: see [A release](#a-release).
+**A release** into `main` is `Release: develop -> main`, always with `develop` itself as its head.
+No other branch is released, and none is made for a release. It needs every row of both lists green,
+within the bound and at most 72 hours old.
+
+- The results are in `develop` before the release: each pull request brings those of the runs it
+  touches. So a merge into `develop` makes no run due, and nobody holds one back for a release.
+- Nothing renews a row by itself. One that no pull request renewed within 72 hours is run or measured
+  again (`--due` names them), one at a time, and brought into `develop` with a pull request that
+  changes nothing but the lists. It stays valid while `develop` moves on.
+- When such a pull request has a conflict in `docs/test-results.csv`, take the list of `develop` and
+  enter the logs again: `enter.mjs` refuses a run whose tests or topic changed meanwhile.
+- `auto-release-pr.yaml` opens the release when none is open and starts its checks. CI judges it again
+  whenever `develop` moves. When the last run of the job is older than an hour, whoever releases
+  re-runs it right before the merge: that judges the age of the rows again. A manual start of
+  `ci.yaml` is always judged as a release.
 
 **`ignored_until`**, the last column of both lists, takes a row out of this until a time at most 30
 days ahead. The row keeps its value and every report names it. Ignore a row only for a red result, a
@@ -949,7 +961,6 @@ cause in the pull request. A green result, or a time within the bound, empties t
 node scripts/heavy-runs/run.mjs                          # names the runs and their tests
 node scripts/heavy-runs/run.mjs '<name>' | tee run.log   # one run; needs Docker
 node scripts/heavy-runs/enter.mjs run.log                # enters its result
-node scripts/heavy-runs/enter.mjs --release run.log      # the same on the branch of a release
 node scripts/heavy-runs/check.mjs --base origin/develop  # the runs a change touches
 node scripts/heavy-runs/check.mjs                        # what a release finds due
 
@@ -987,36 +998,6 @@ file of `src/` needs an entry in `runs.json`: in a topic, or in `central` when s
 it. A new test file goes into `files` of its run. A test in `functions.spec.ts` or `visual.spec.ts`
 belongs to the topic of the function, endpoint, page or state its title names; any other title needs
 its first words in `words`.
-
-### A release
-
-A release is one fixed commit of `develop`. Merges into `develop` go on while it is measured or waits
-for its merge: they change neither its code nor its results, and nobody holds them back for it.
-
-- `auto-release-pr.yaml` opens it when none is open, from `develop` as it is then. The branch
-  `release/<commit>` has exactly the files of that commit and `main` as its second parent, so the
-  merge into `main` has no conflict and gives exactly the files that were judged. The workflow starts
-  the checks of the branch as well.
-- To release a newer state, close the open release and start the workflow, or wait for the next merge
-  into `develop`. The results of the closed one stay behind; delete its branch.
-- Whoever releases checks out the branch with its history, runs the due rows (`--due` names them),
-  one at a time, enters them there (`enter.mjs --release`, `measure.mjs`) and pushes both lists to
-  the branch, in one commit. A run of any other code than that of the branch is refused; a copy
-  without git, or without the branch checked out, needs `--release` for that. The cause of an
-  ignored row goes into the pull request of the release.
-- The branch keeps its commit of `develop` and changes the two lists, nothing else. The results stay
-  on it and do not go back to `develop`, which may hold other code by then: CI refuses a pull
-  request that brings one (`release.mjs results`).
-- A red run is repaired in `develop`, and the release opened anew from there.
-- CI judges the release when its head moves: `scripts/release/release.mjs check` its files, the two
-  other checks every row. When the last run of the job is older than an hour, whoever releases re-runs
-  it right before the merge: that judges the age of the rows again. A manual start of `ci.yaml` is
-  always judged as a release, so on any other branch it is red.
-- Merge it with a merge commit, never a squash: only so a rollback on `main` stays visible.
-- When `main` has changes that `develop` lacks, a rollback included, no release opens until `main` is
-  merged into `develop` with a pull request, also with a merge commit and never a squash. That merge
-  keeps the two lists of `develop`:
-  `git checkout origin/develop -- docs/test-results.csv docs/response-times.csv`.
 
 ### E2E (hard requirement)
 
@@ -1213,7 +1194,6 @@ npm run handbook:check
 npm run e2e:check
 npm run screenshot:check
 node --test scripts/lists/lists.test.mjs
-node --test scripts/release/release.test.mjs
 npm run test:coverage
 npm run build
 node scripts/heavy-runs/check.mjs --base origin/develop
@@ -1236,8 +1216,8 @@ This is a **public** repository. GitHub-hosted runners execute the light checks
 Vitest with the coverage gate, the production build, and the check of the
 entered results of the touched heavy test runs and response times). A38 does not
 replace those GitHub checks. The author report only covers the light local job
-in `.github/a38.json` (`npm run lint` and the script tests
-`scripts/lists/lists.test.mjs` and `scripts/release/release.test.mjs`, on Node 22). Do not run Vitest, the production
+in `.github/a38.json` (`npm run lint` and the script test
+`scripts/lists/lists.test.mjs`, on Node 22). Do not run Vitest, the production
 build, or Playwright locally for A38.
 
 Draft pull requests run the GitHub CI jobs. GitHub holds fork runs from
@@ -1541,12 +1521,12 @@ performance traces, both through its scrubber.
 
 ## CI / CD
 
-| Workflow                | Trigger                                                                           | Action                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ----------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yaml`               | PR (including drafts); `workflow_dispatch`                                        | Lint (`npm run lint` + script tests on Node 22) + Check (typecheck, handbook, e2e-check, test (100% coverage), build on Node 22) + Screenshot baselines (`npm run screenshot:check`, 10 minutes) + E2E (behavior): results of the touched heavy runs and response times (a release: all, and its files) + four Visual (<combo>) jobs, green only when E2E (behavior) is; Check **15 minutes**, every other job **10 minutes** |
-| `auto-release-pr.yaml`  | push to `develop` or `staging`; `workflow_dispatch`                               | Open a missing release only (`staging → develop`, and a fixed commit of `develop` on `release/<commit>` → `main`, with its checks). Leave an open release unchanged. Skip `staging → develop` when that diff has no file changes.                                                                                                                                                                                             |
-| `a38-guard.yml`         | `pull_request_target`; PR comments; `workflow_run`; schedule; `workflow_dispatch` | `dfx pr guard` verifies the A38 report, releases held fork runs of `ci.yaml`, and sets ready; never checks out the PR code                                                                                                                                                                                                                                                                                                    |
-| `visual-baselines.yaml` | `workflow_dispatch`, and a push that changes this file                            | Regenerate Linux Chromium baselines, upload the artifact, and do not gate a pull request                                                                                                                                                                                                                                                                                                                                      |
+| Workflow                | Trigger                                                                           | Action                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yaml`               | PR (including drafts); `workflow_dispatch`                                        | Lint (`npm run lint` + script tests on Node 22) + Check (typecheck, handbook, e2e-check, test (100% coverage), build on Node 22) + Screenshot baselines (`npm run screenshot:check`, 10 minutes) + E2E (behavior): results of the touched heavy runs and response times (to `main`: all) + four Visual (<combo>) jobs, green only when E2E (behavior) is; Check **15 minutes**, every other job **10 minutes** |
+| `auto-release-pr.yaml`  | push to `develop` or `staging`                                                    | Open a missing release only (`staging → develop`, and `develop → main` with its checks). Leave an open release unchanged. Skip `staging → develop` when that diff has no file changes.                                                                                                                                                                                                                         |
+| `a38-guard.yml`         | `pull_request_target`; PR comments; `workflow_run`; schedule; `workflow_dispatch` | `dfx pr guard` verifies the A38 report, releases held fork runs of `ci.yaml`, and sets ready; never checks out the PR code                                                                                                                                                                                                                                                                                     |
+| `visual-baselines.yaml` | `workflow_dispatch`, and a push that changes this file                            | Regenerate Linux Chromium baselines, upload the artifact, and do not gate a pull request                                                                                                                                                                                                                                                                                                                       |
 
 No workflow of this repository builds or deploys an image, and none is pushed to
 a registry. The operator's separate infrastructure repository pins one full
