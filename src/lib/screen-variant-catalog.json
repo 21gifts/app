@@ -3564,6 +3564,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/welcome:loan-pay-syncing",
+    "label": "/welcome loan-pay-syncing",
+    "visual": "state-welcome-loan-pay-syncing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/welcome:loan-heart-closed",
     "label": "/welcome loan-heart-closed",
     "visual": "state-welcome-loan-heart-closed",
@@ -4878,6 +4884,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/habit-tracker:donate-invoice-syncing",
+    "label": "/habit-tracker donate-invoice-syncing",
+    "visual": "state-habit-tracker-donate-invoice-syncing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/habit-tracker:donate-habit-amount",
     "label": "/habit-tracker donate-habit-amount",
     "visual": "state-habit-tracker-donate-habit-amount",
@@ -5457,6 +5469,12 @@
     "id": "/members/[accountId]:posts-open-loan-pay",
     "label": "/members/[accountId] posts-open-loan-pay",
     "visual": "state-members-posts-open-loan-pay",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/members/[accountId]:posts-open-loan-pay-syncing",
+    "label": "/members/[accountId] posts-open-loan-pay-syncing",
+    "visual": "state-members-posts-open-loan-pay-syncing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -8469,6 +8487,12 @@
     "id": "/messages/[id]:loan-pay",
     "label": "/messages/[id] loan-pay",
     "visual": "state-messages-id-loan-pay",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/messages/[id]:loan-pay-syncing",
+    "label": "/messages/[id] loan-pay-syncing",
+    "visual": "state-messages-id-loan-pay-syncing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {

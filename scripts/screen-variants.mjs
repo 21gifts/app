@@ -4235,6 +4235,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/welcome',
+    id: 'loan-pay-syncing',
+    image: 'welcome-loan-pay-syncing.png',
+    visual: 'state-welcome-loan-pay-syncing',
+    needle: "shotScreen(page, 'state-welcome-loan-pay-syncing')",
+  },
+  {
+    route: '/welcome',
     id: 'loan-heart-closed',
     image: 'welcome-loan-heart-closed.png',
     visual: 'state-welcome-loan-heart-closed',
@@ -5768,6 +5775,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/habit-tracker',
+    id: 'donate-invoice-syncing',
+    image: 'habit-tracker-donate-invoice-syncing.png',
+    visual: 'state-habit-tracker-donate-invoice-syncing',
+    needle: "shotScreen(page, 'state-habit-tracker-donate-invoice-syncing')",
+  },
+  {
+    route: '/habit-tracker',
     id: 'donate-habit-amount',
     image: 'habit-tracker-donate-habit-amount.png',
     visual: 'state-habit-tracker-donate-habit-amount',
@@ -6444,6 +6458,13 @@ export const SCREEN_VARIANTS = [
     image: 'members-posts-open-loan-pay.png',
     visual: 'state-members-posts-open-loan-pay',
     needle: 'state /members posts-open-loan-pay',
+  },
+  {
+    route: '/members/[accountId]',
+    id: 'posts-open-loan-pay-syncing',
+    image: 'members-posts-open-loan-pay-syncing.png',
+    visual: 'state-members-posts-open-loan-pay-syncing',
+    needle: "shotScreen(page, 'state-members-posts-open-loan-pay-syncing')",
   },
   {
     route: '/members/[accountId]',
@@ -9959,6 +9980,13 @@ export const SCREEN_VARIANTS = [
     image: 'messages-id-loan-pay.png',
     visual: 'state-messages-id-loan-pay',
     needle: 'state /messages/[id] loan-pay',
+  },
+  {
+    route: '/messages/[id]',
+    id: 'loan-pay-syncing',
+    image: 'messages-id-loan-pay-syncing.png',
+    visual: 'state-messages-id-loan-pay-syncing',
+    needle: "shotScreen(page, 'state-messages-id-loan-pay-syncing')",
   },
   {
     route: '/messages/[id]',

@@ -4121,6 +4121,12 @@ The same loan after **₿210** and `Count me in!` were posted. The pay sheet sli
 
 ![21.gifts welcome loan pay](images/welcome-loan-pay.png)
 
+### Variant: loan-pay-syncing
+
+Pinned fixture (`?visual=wallet-pay-syncing`, Playwright builds only). The same pay sheet over the dimmed forum (**Lend to Maria**, **₿210** large with **$0.21** under it) when the connected wallet is still syncing after 30 seconds: a spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.**.
+
+![21.gifts welcome loan pay while the wallet still syncs](images/welcome-loan-pay-syncing.png)
+
 ### Variant: loan-heart-closed
 
 Maria's collecting loan is still shown from the open list response, but the heart invoice answers `credit_closed`. The heart rolls back and a red line under it says **This loan is no longer collecting and cannot receive more money.** This is the heart-specific refusal state, separate from an author wallet that cannot receive.
@@ -7457,6 +7463,12 @@ Ada's session after **Continue** on someone else's comment. The pay sheet slides
 
 ![21.gifts habit tracker donate invoice](images/habit-tracker-donate-invoice.png)
 
+### Variant: donate-invoice-syncing
+
+Pinned fixture (`?visual=wallet-pay-syncing`, Playwright builds only). The same pay sheet over the dimmed page (**Send to Bea**, **₿21** large with **$0.02** under it) when the connected wallet is still syncing after 30 seconds: a spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.**.
+
+![21.gifts habit tracker donate invoice while the wallet still syncs](images/habit-tracker-donate-invoice-syncing.png)
+
 ### Variant: donate-habit-amount
 
 Ada's session. **Send Bitcoin** is open and the amount is 0. **Expected a JSON body with an integer "amountSats"** sits under the amount, and **Continue** is already off. No payment starts.
@@ -7751,6 +7763,12 @@ Signed-in Ada on Carol's profile; posts pressed; Carol's collecting loan has `au
 The same loan after **₿210** and `Count me in!` were posted. The pay sheet slides up over the dimmed profile: **Lend to Carol**, **₿210** large with **$0.21** under it, and the full-width wallet button **Lend ₿210 · $0.21** (the in-app wallet confirm view). The muted note **You are lending to Carol. Once the loan is fully funded, you get it back in 30 daily payments.** stays at the top of the disabled reaction form behind the sheet, scrolled to the top of the window.
 
 ![21.gifts member posts loan pay](images/members-posts-open-loan-pay.png)
+
+### Variant: posts-open-loan-pay-syncing
+
+Pinned fixture (`?visual=wallet-pay-syncing`, Playwright builds only). The same pay sheet over the dimmed profile (**Lend to Carol**, **₿210** large with **$0.21** under it) when the connected wallet is still syncing after 30 seconds: a spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.**.
+
+![21.gifts member posts loan pay while the wallet still syncs](images/members-posts-open-loan-pay-syncing.png)
 
 ### Variant: posts-open-loan-heart-closed
 
@@ -10886,6 +10904,12 @@ Signed-in permalink of Maria's collecting loan with `authorCanReceive: false`. *
 Signed-in permalink of Maria's loan that still collects (`sats: 10500` of `goalSats: 21000`, 30 days), after **Lend**, **₿210** and `Count me in!` were posted. The pay sheet slides up over the dimmed permalink: **Lend to Maria**, **₿210** large with **$0.21** under it, and the full-width wallet button **Lend ₿210 · $0.21**. The muted note **You are lending to Maria. Once the loan is fully funded, you get it back in 30 daily payments.** stays at the top of the disabled reaction form behind the sheet.
 
 ![21.gifts public message loan pay](images/messages-id-loan-pay.png)
+
+### Variant: loan-pay-syncing
+
+Pinned fixture (`?visual=wallet-pay-syncing`, Playwright builds only). The same pay sheet over the dimmed permalink (**Lend to Maria**, **₿210** large with **$0.21** under it) when the connected wallet is still syncing after 30 seconds: a spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.**.
+
+![21.gifts public message loan pay while the wallet still syncs](images/messages-id-loan-pay-syncing.png)
 
 ### Variant: loan-heart-closed
 

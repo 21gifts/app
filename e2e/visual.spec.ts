@@ -17694,6 +17694,30 @@ test.describe('onboarding screens', () => {
     await shotScreen(page, 'state-members-posts-open-loan-pay');
   });
 
+  test('state /members posts-open-loan-pay-syncing', async ({ page }) => {
+    const memberId = await seedCarolLoan(page);
+    await page.goto(`/members/${memberId}?visual=wallet-pay-syncing`);
+    await page.getByRole('button', { name: '1 post' }).click();
+    await page.getByRole('button', { name: 'Lend' }).click();
+    // The reply block eases open first: type where the fields come to rest.
+    await expect(page.getByLabel('Your reaction')).toBeEnabled();
+    await motionSettled(page);
+    await page.getByLabel('Amount to lend').fill('210');
+    await page.getByLabel('Your reaction').fill('Count me in!');
+    const form = page.getByLabel('Your reaction').locator('xpath=ancestor::form');
+    // The line under the amount eases in: click once it has come to rest.
+    await motionSettled(page);
+    await form.getByRole('button', { name: 'Post' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Lend to Carol' });
+    await expect(sheet).toBeVisible();
+    await paySheetAtRest(page);
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await form.evaluate((node) => {
+      node.scrollIntoView({ block: 'start', inline: 'nearest' });
+    });
+    await shotScreen(page, 'state-members-posts-open-loan-pay-syncing');
+  });
+
   test('state /members posts-open-loan-heart-closed', async ({ page }) => {
     const memberId = await seedCarolLoan(page);
     await rejectClosedCreditInvoices(page);
@@ -23778,6 +23802,29 @@ test.describe('onboarding screens', () => {
       node.scrollIntoView({ block: 'start', inline: 'nearest' });
     });
     await shotScreen(page, 'state-messages-id-loan-pay');
+  });
+
+  test('state /messages/[id] loan-pay-syncing', async ({ page }) => {
+    const id = await seedMariaLoanNote(page);
+    await page.goto(`/messages/${id}?visual=wallet-pay-syncing`);
+    await page.getByRole('button', { name: 'Lend' }).click();
+    await expect(page.getByLabel('Amount to lend')).toBeFocused();
+    // The reply block eases open first: type once the form has come to rest.
+    await motionSettled(page);
+    await page.getByLabel('Amount to lend').fill('210');
+    await page.getByLabel('Your reaction').fill('Count me in!');
+    const form = page.getByLabel('Your reaction').locator('xpath=ancestor::form');
+    // The line under the amount eases in: click once it has come to rest.
+    await motionSettled(page);
+    await form.getByRole('button', { name: 'Post' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Lend to Maria' });
+    await expect(sheet).toBeVisible();
+    await paySheetAtRest(page);
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await form.evaluate((node) => {
+      node.scrollIntoView({ block: 'start', inline: 'nearest' });
+    });
+    await shotScreen(page, 'state-messages-id-loan-pay-syncing');
   });
 
   test('state /messages/[id] loan-heart-closed', async ({ page }) => {
@@ -31233,6 +31280,30 @@ test.describe('welcome forum variants', () => {
       node.scrollIntoView({ block: 'start', inline: 'nearest' });
     });
     await shotScreen(page, 'state-welcome-loan-pay');
+  });
+
+  test('state /welcome loan-pay-syncing', async ({ page }) => {
+    await seedLoanCard(page);
+    await page.goto('/welcome?visual=wallet-pay-syncing');
+    await chooseForumView(page, 'All');
+    await page.getByRole('button', { name: 'Lend' }).click();
+    // The reply block eases open first: type where the fields come to rest.
+    await expect(page.getByLabel('Your reaction')).toBeEnabled();
+    await motionSettled(page);
+    await page.getByLabel('Amount to lend').fill('210');
+    await page.getByLabel('Your reaction').fill('Count me in!');
+    const form = page.getByLabel('Your reaction').locator('xpath=ancestor::form');
+    // The line under the amount eases in: click once it has come to rest.
+    await motionSettled(page);
+    await form.getByRole('button', { name: 'Post' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Lend to Maria' });
+    await expect(sheet).toBeVisible();
+    await paySheetAtRest(page);
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await form.evaluate((node) => {
+      node.scrollIntoView({ block: 'start', inline: 'nearest' });
+    });
+    await shotScreen(page, 'state-welcome-loan-pay-syncing');
   });
 
   test('state /welcome loan-heart-closed', async ({ page }) => {
@@ -46152,6 +46223,32 @@ test.describe('habit tracker baselines', () => {
     await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled();
     expect(await insideFrameBody(sheet)).toBe(true);
     await shotScreen(page, 'state-habit-tracker-donate-invoice');
+  });
+
+  test('screen /habit-tracker donate-invoice-syncing', async ({ page }) => {
+    await seedHabitAda(page);
+    await page.route('**/habits', async (route) => {
+      const body =
+        route.request().method() === 'POST' ? { pr: 'lnbc1', amountSats: 21 } : HABIT_PUBLIC;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(body),
+      });
+    });
+    await fulfillRateDay(page);
+    await page.goto('/habit-tracker?visual=wallet-pay-syncing');
+    await page.getByRole('button', { name: 'Send Bitcoin' }).click();
+    // The amount box mounts a moment after the click; then wait until it has eased open.
+    await expect(page.locator('[data-pay-amount]')).toBeVisible();
+    await motionSettled(page);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Send to Bea' });
+    await expect(sheet).toBeVisible();
+    await paySheetAtRest(page);
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    expect(await insideFrameBody(sheet)).toBe(true);
+    await shotScreen(page, 'state-habit-tracker-donate-invoice-syncing');
   });
 
   test('screen /habit-tracker donate-habit-amount', async ({ page }) => {
