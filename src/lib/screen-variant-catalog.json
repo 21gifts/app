@@ -4494,6 +4494,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/welcome:composer-wallet-pay-syncing",
+    "label": "/welcome composer-wallet-pay-syncing",
+    "visual": "state-welcome-composer-wallet-pay-syncing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/welcome:composer-wallet-pay-confirm",
     "label": "/welcome composer-wallet-pay-confirm",
     "visual": "state-welcome-composer-wallet-pay-confirm",
@@ -7632,6 +7638,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/messages:thread-wallet-pay-syncing",
+    "label": "/messages thread-wallet-pay-syncing",
+    "visual": "state-messages-thread-wallet-pay-syncing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/messages:thread-wallet-pay-confirm",
     "label": "/messages thread-wallet-pay-confirm",
     "visual": "state-messages-thread-wallet-pay-confirm",
@@ -8865,6 +8877,12 @@
     "id": "/welcome:reaction-wallet-pay-preparing",
     "label": "/welcome reaction-wallet-pay-preparing",
     "visual": "state-welcome-reaction-wallet-pay-preparing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:reaction-wallet-pay-syncing",
+    "label": "/welcome reaction-wallet-pay-syncing",
+    "visual": "state-welcome-reaction-wallet-pay-syncing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {

@@ -12044,6 +12044,12 @@ test.describe('onboarding screens', () => {
     await shotScreen(page, 'state-welcome-reaction-wallet-pay-preparing');
   });
 
+  test('state /welcome reaction-wallet-pay-syncing', async ({ page }) => {
+    const sheet = await openReactionWalletPay(page, 'wallet-pay-syncing');
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await shotScreen(page, 'state-welcome-reaction-wallet-pay-syncing');
+  });
+
   test('state /welcome reaction-wallet-pay-confirm', async ({ page }) => {
     const sheet = await openReactionWalletPay(page, 'wallet-pay-confirm');
     await expect(
@@ -34128,6 +34134,12 @@ test.describe('welcome forum variants', () => {
     await shotScreen(page, 'state-welcome-composer-wallet-pay-preparing');
   });
 
+  test('welcome composer-wallet-pay-syncing', async ({ page }) => {
+    const sheet = await openComposerWalletPay(page, 'wallet-pay-syncing');
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await shotScreen(page, 'state-welcome-composer-wallet-pay-syncing');
+  });
+
   test('welcome composer-wallet-pay-confirm', async ({ page }) => {
     const sheet = await openComposerWalletPay(page, 'wallet-pay-confirm');
     await expect(sheet.getByRole('button', { name: /^Pay ₿1 and post/ })).toHaveText(
@@ -41739,6 +41751,12 @@ test.describe('inbox screens', () => {
     const sheet = await openInboxWalletPay(page, 'wallet-pay-preparing');
     await expect(sheet.getByRole('status')).toHaveText('Checking your wallet…');
     await shotScreen(page, 'state-messages-thread-wallet-pay-preparing');
+  });
+
+  test('messages thread-wallet-pay-syncing', async ({ page }) => {
+    const sheet = await openInboxWalletPay(page, 'wallet-pay-syncing');
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await shotScreen(page, 'state-messages-thread-wallet-pay-syncing');
   });
 
   test('messages thread-wallet-pay-confirm', async ({ page }) => {

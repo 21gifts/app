@@ -5320,6 +5320,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/welcome',
+    id: 'composer-wallet-pay-syncing',
+    image: 'welcome-composer-wallet-pay-syncing.png',
+    visual: 'state-welcome-composer-wallet-pay-syncing',
+    needle: "shotScreen(page, 'state-welcome-composer-wallet-pay-syncing')",
+  },
+  {
+    route: '/welcome',
     id: 'composer-wallet-pay-confirm',
     image: 'welcome-composer-wallet-pay-confirm.png',
     visual: 'state-welcome-composer-wallet-pay-confirm',
@@ -8981,6 +8988,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/messages',
+    id: 'thread-wallet-pay-syncing',
+    image: 'messages-thread-wallet-pay-syncing.png',
+    visual: 'state-messages-thread-wallet-pay-syncing',
+    needle: "shotScreen(page, 'state-messages-thread-wallet-pay-syncing')",
+  },
+  {
+    route: '/messages',
     id: 'thread-wallet-pay-confirm',
     image: 'messages-thread-wallet-pay-confirm.png',
     visual: 'state-messages-thread-wallet-pay-confirm',
@@ -10421,6 +10435,13 @@ export const SCREEN_VARIANTS = [
     image: 'welcome-reaction-wallet-pay-preparing.png',
     visual: 'state-welcome-reaction-wallet-pay-preparing',
     needle: "shotScreen(page, 'state-welcome-reaction-wallet-pay-preparing')",
+  },
+  {
+    route: '/welcome',
+    id: 'reaction-wallet-pay-syncing',
+    image: 'welcome-reaction-wallet-pay-syncing.png',
+    visual: 'state-welcome-reaction-wallet-pay-syncing',
+    needle: "shotScreen(page, 'state-welcome-reaction-wallet-pay-syncing')",
   },
   {
     route: '/welcome',

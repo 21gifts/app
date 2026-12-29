@@ -4697,6 +4697,12 @@ Pinned fixture (`?visual=wallet-pay-preparing`, Playwright builds only, invoice 
 
 ![21.gifts welcome reaction wallet pay preparing](images/welcome-reaction-wallet-pay-preparing.png)
 
+### Variant: reaction-wallet-pay-syncing
+
+Pinned fixture (`?visual=wallet-pay-syncing`, Playwright builds only, invoice with a `sparkInvoice`). The same pay sheet over the dimmed thread (**Send to Bob**, **₿21** large with **$0.02** under it) when the connected wallet is still syncing after 30 seconds: a spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.**.
+
+![21.gifts welcome reaction wallet pay while the wallet still syncs](images/welcome-reaction-wallet-pay-syncing.png)
+
 ### Variant: reaction-wallet-pay-confirm
 
 Pinned fixture (`?visual=wallet-pay-confirm`, Playwright builds only, invoice with a `sparkInvoice`). The pay sheet over the dimmed thread (**Send to Bob**, **₿21** large with **$0.02** under it, Close (`X`) at the right of the title) shows the in-app wallet slot, with no invoice QR: the full-width **Send ₿21 · $0.02**, and no fee row for the quoted fee of ₿0.
@@ -5245,6 +5251,12 @@ Empty forum, basis account posts **Hello gifts**. The 1-sat compose invoice stay
 Pinned fixture (`?visual=wallet-pay-preparing`, Playwright builds only, posting-fee invoice with a `sparkInvoice`). After **Post** on a new note, the pay sheet over the writer (**Pay to post**, **₿1** large with its fiat under it) shows the in-app wallet slot, with no invoice QR: a spinner and **Checking your wallet…**.
 
 ![21.gifts welcome composer wallet pay preparing](images/welcome-composer-wallet-pay-preparing.png)
+
+### Variant: composer-wallet-pay-syncing
+
+Pinned fixture (`?visual=wallet-pay-syncing`, Playwright builds only, posting-fee invoice with a `sparkInvoice`). The same pay sheet over the writer (**Pay to post**, **₿1** large with its fiat under it) when the connected wallet is still syncing after 30 seconds: a spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.**.
+
+![21.gifts welcome composer wallet pay while the wallet still syncs](images/welcome-composer-wallet-pay-syncing.png)
 
 ### Variant: composer-wallet-pay-confirm
 
@@ -9932,6 +9944,12 @@ Open thread, Amount **21** submitted. The pay sheet slides up over the dimmed th
 Pinned fixture (`?visual=wallet-pay-preparing`, Playwright builds only, invoice with a `sparkInvoice`). The inbox pay sheet (**Send to 21.gifts**, **₿21**, **$0.02**) shows the in-app wallet slot, with no invoice QR: a spinner and **Checking your wallet…**.
 
 ![21.gifts inbox thread wallet pay preparing](images/messages-thread-wallet-pay-preparing.png)
+
+### Variant: thread-wallet-pay-syncing
+
+Pinned fixture (`?visual=wallet-pay-syncing`, Playwright builds only, invoice with a `sparkInvoice`). The same inbox pay sheet (**Send to 21.gifts**, **₿21**, **$0.02**) when the connected wallet is still syncing after 30 seconds: a spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.**.
+
+![21.gifts inbox thread wallet pay while the wallet still syncs](images/messages-thread-wallet-pay-syncing.png)
 
 ### Variant: thread-wallet-pay-confirm
 
