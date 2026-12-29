@@ -1,6 +1,6 @@
 import { captureMessage } from '@sentry/nextjs';
 import { getBreezApiKey, getE2eNow } from '@/lib/config';
-import { logInteraction } from '@/lib/interaction-log';
+import { logInteraction, type InteractionProps } from '@/lib/interaction-log';
 import { traceWallet, type WalletSpanAttributes } from '@/lib/sentry';
 import { peekSessionPhrase, SESSION_PHRASE_EVENT } from '@/lib/tab-phrase';
 import { errorCause, type ErrorCause } from '@/lib/wallet/error-cause';
@@ -125,20 +125,91 @@ let retryLoadSdk: WalletSdkLoader | null = null;
 let openFailureReported = false;
 
 /**
- * The latest open that has not reached ready: its run and its start time. A
- * synced refresh of the same run that fails while the wallet has not been
- * ready reports the failure for it, at `first_sync`, also when the open's own
- * first read was already overtaken or the listener is still being added. A
- * failure, a newer open, or a disconnect moves the run on, so a stale entry
- * never matches; ready clears it.
+ * One open of the wallet over all its attempts: from the first attempt, through
+ * the automatic retries, until the wallet is ready, a new {@link connectWallet}
+ * call starts over, or the retries end.
  */
-let openInProgress: { run: number; startedAt: number } | null = null;
+interface WalletOpen {
+  /** `Date.now()` when its first attempt started. */
+  startedAt: number;
+  /** Attempts started so far. */
+  attempts: number;
+  /** Whether the page was hidden at any time since the first attempt started. */
+  hidden: boolean;
+  /** Stops watching whether the page is hidden. */
+  stop: () => void;
+}
+
+/** The open in progress, or `null`. */
+let walletOpen: WalletOpen | null = null;
+
+/** One attempt of a {@link WalletOpen} and when its steps finished (`Date.now()`). */
+interface OpenAttempt {
+  /** Run number of this attempt. */
+  run: number;
+  /** The open this attempt belongs to. */
+  open: WalletOpen;
+  /** The {@link KeptWallet} record when it started, before its own sync replaces it. */
+  kept: KeptWallet | null;
+  /** When it started. */
+  startedAt: number;
+  /** When the wallet code was loaded; its start until then. */
+  loadedAt: number;
+  /** When it was connected, or `null` before that. */
+  connectedAt: number | null;
+  /** When the kept balance showed, or `null` when it did not. */
+  keptAt: number | null;
+}
+
+/**
+ * The latest attempt that has not reached ready. A synced refresh of the same
+ * run that fails while the wallet has not been ready reports the failure for
+ * it, at `first_sync`, also when the open's own first read was already
+ * overtaken or the listener is still being added. A failure, a newer open, or
+ * a disconnect moves the run on, so a stale entry never matches; ready clears
+ * it.
+ */
+let openInProgress: OpenAttempt | null = null;
+
+/**
+ * How long a ready wallet's `wallet_opened` event waits for the payment list
+ * before it goes out without a count, so an open whose list is never read is
+ * still reported.
+ */
+export const WALLET_OPENED_REPORT_WAIT_MS = 30_000;
+
+/** What the payment list read after an open says for `wallet_opened`. */
+interface OpenedList {
+  /** Creation times (epoch ms) of the listed received, completed payments; `null` when it was not read. */
+  receivedAtMs: number[] | null;
+  /** Whether the list was full, so older payments may be missing. */
+  full: boolean;
+}
+
+/** The payment list of the current connection, or `null` until it was read or given up. */
+let openedList: OpenedList | null = null;
+
+/**
+ * The `wallet_opened` event of the current connection while it waits for
+ * {@link openedList}, or `null`. Dropping the connection drops it.
+ */
+let openedReport: {
+  /** The props known when the wallet became ready. */
+  props: InteractionProps;
+  /** The last finished sync before this open (epoch ms), or `null` when not known. */
+  lastSyncAtMs: number | null;
+  /** Ends the wait after {@link WALLET_OPENED_REPORT_WAIT_MS}. */
+  timer: ReturnType<typeof setTimeout>;
+} | null = null;
 
 /**
  * Run whose connection reported `synced`. A balance read after that is the
  * result of a finished sync, so it may be recorded as kept.
  */
 let syncedRun: number | null = null;
+
+/** When {@link syncedRun} last reported `synced` (epoch ms). */
+let syncedAtMs = 0;
 
 /**
  * True while the kept balance is shown and the connection of `run` has not
@@ -168,6 +239,8 @@ interface KeptWallet {
   identityPubkey: string;
   /** Whether its balance was 0. */
   zero: boolean;
+  /** When that sync finished (epoch ms). Absent in a record written before this field existed. */
+  syncedAtMs?: number;
 }
 
 /**
@@ -180,7 +253,11 @@ function loadKeptWallet(): KeptWallet | null {
     const raw = window.localStorage.getItem(KEPT_WALLET_KEY);
     const value = JSON.parse(raw ?? 'null') as Partial<KeptWallet> | null;
     return typeof value?.identityPubkey === 'string' && typeof value.zero === 'boolean'
-      ? { identityPubkey: value.identityPubkey, zero: value.zero }
+      ? {
+          identityPubkey: value.identityPubkey,
+          zero: value.zero,
+          ...(typeof value.syncedAtMs === 'number' ? { syncedAtMs: value.syncedAtMs } : {}),
+        }
       : null;
   } catch {
     return null;
@@ -535,10 +612,49 @@ function syncRetrying(): void {
 }
 
 /**
- * Ends the retry cycle: clears its timer and removes its listeners. A retry
- * attempt that is still running is not stopped here; the run counter does that.
+ * Milliseconds between two `Date.now()` values, never negative: the clock may
+ * have been set back in between.
+ *
+ * @param from - The earlier time.
+ * @param to - The later time.
+ * @returns The duration.
+ */
+function msBetween(from: number, to: number): number {
+  return Math.max(0, to - from);
+}
+
+/**
+ * Starts a new {@link WalletOpen} that notes when the page is hidden.
+ *
+ * @returns The open, without an attempt yet.
+ */
+function startOpen(): WalletOpen {
+  const noteHidden = (): void => {
+    if (document.visibilityState === 'hidden') {
+      open.hidden = true;
+    }
+  };
+  const open: WalletOpen = {
+    startedAt: Date.now(),
+    attempts: 0,
+    hidden: false,
+    stop: () => {
+      document.removeEventListener('visibilitychange', noteHidden);
+    },
+  };
+  noteHidden();
+  document.addEventListener('visibilitychange', noteHidden);
+  return open;
+}
+
+/**
+ * Ends the {@link WalletOpen} in progress and its retry cycle: clears the
+ * timer and removes the listeners. A retry attempt that is still running is
+ * not stopped here; the run counter does that.
  */
 function endRetryCycle(): void {
+  walletOpen?.stop();
+  walletOpen = null;
   const cycle = retryCycle;
   if (cycle === null) {
     return;
@@ -667,15 +783,85 @@ function onRetryTrigger(): void {
 }
 
 /**
+ * Sends the waiting `wallet_opened` event once the payment list is in too;
+ * otherwise a no-op. `receivedCount` is the number of listed payments created
+ * after the last finished sync before this open, `null` when that time or the
+ * list is not known.
+ */
+function sendWalletOpened(): void {
+  if (openedReport === null || openedList === null) {
+    return;
+  }
+  const { props, lastSyncAtMs, timer } = openedReport;
+  const { receivedAtMs, full } = openedList;
+  clearTimeout(timer);
+  openedReport = null;
+  logInteraction('wallet_opened', {
+    ...props,
+    receivedCount:
+      lastSyncAtMs === null || receivedAtMs === null
+        ? null
+        : receivedAtMs.filter((createdAt) => createdAt > lastSyncAtMs).length,
+    receivedCapped: full,
+  });
+}
+
+/**
+ * Prepares the member event `wallet_opened` of an attempt that just became
+ * ready: how long the open and each step of this attempt took, how many
+ * attempts it needed, the time from the last finished sync of this wallet in
+ * this browser to the start of this attempt, whether the page was hidden
+ * meanwhile, and whether the browser is online. Durations, counts, and flags
+ * only. It goes out with the payment list (see {@link sendWalletOpened}).
+ *
+ * @param attempt - The attempt that became ready.
+ * @param connectedAt - When it was connected.
+ * @param identityPubkey - Identity public key of the wallet that opened.
+ */
+function reportWalletOpened(
+  attempt: OpenAttempt,
+  connectedAt: number,
+  identityPubkey: string,
+): void {
+  const { open, kept, startedAt, loadedAt, keptAt } = attempt;
+  const readyAt = Date.now();
+  const lastSyncAtMs = kept?.identityPubkey === identityPubkey ? (kept.syncedAtMs ?? null) : null;
+  openedReport = {
+    props: {
+      elapsedMs: msBetween(open.startedAt, readyAt),
+      attempts: open.attempts,
+      loadMs: msBetween(startedAt, loadedAt),
+      connectMs: msBetween(loadedAt, connectedAt),
+      syncMs: msBetween(connectedAt, readyAt),
+      keptMs: keptAt === null ? null : msBetween(startedAt, keptAt),
+      sinceLastSyncMs: lastSyncAtMs === null ? null : msBetween(lastSyncAtMs, startedAt),
+      hidden: open.hidden,
+      online: navigator.onLine,
+    },
+    lastSyncAtMs,
+    timer: setTimeout(() => {
+      openedList = { receivedAtMs: null, full: false };
+      sendWalletOpened();
+    }, WALLET_OPENED_REPORT_WAIT_MS),
+  };
+  sendWalletOpened();
+}
+
+/**
  * Writes a read balance to the store as ready. A ready wallet ends the retry
- * cycle, and its next failed open is reported again.
+ * cycle, and its next failed open is reported again. The first one of an open
+ * prepares its `wallet_opened` event.
  *
  * @param balanceSats - Confirmed balance in satoshis.
  * @param identityPubkey - Wallet identity public key.
  */
 function markReady(balanceSats: number, identityPubkey: string): void {
   openFailureReported = false;
+  const attempt = openInProgress;
   openInProgress = null;
+  if (attempt !== null && attempt.connectedAt !== null) {
+    reportWalletOpened(attempt, attempt.connectedAt, identityPubkey);
+  }
   useWalletStore.getState().setReady(balanceSats, identityPubkey);
   endRetryCycle();
 }
@@ -683,6 +869,7 @@ function markReady(balanceSats: number, identityPubkey: string): void {
 /**
  * Drops the current connection handle and disconnects it. Errors are swallowed.
  * The handle is cleared and the disconnect is started before the first await.
+ * A `wallet_opened` event still waiting for the payment list is dropped too.
  *
  * @returns Resolves after disconnect completes or fails.
  */
@@ -691,6 +878,9 @@ async function dropConnection(): Promise<void> {
   connection = null;
   knownPaymentIds = null;
   heldPayments = [];
+  clearTimeout(openedReport?.timer);
+  openedReport = null;
+  openedList = null;
   // A read of the dropped connection may never answer; announcements of the next one do not wait for it.
   readsInFlight.clear();
   if (current === null) {
@@ -736,7 +926,11 @@ async function readBalance(
     markReady(info.balanceSats, info.identityPubkey);
     // `synced` starts a newer read, so a read that still writes after it began after that sync.
     if (syncedRun === run) {
-      saveKeptWallet({ identityPubkey: info.identityPubkey, zero: info.balanceSats === 0 });
+      saveKeptWallet({
+        identityPubkey: info.identityPubkey,
+        zero: info.balanceSats === 0,
+        syncedAtMs,
+      });
     }
   } catch (err: unknown) {
     if (run !== runCounter || read !== balanceReadCounter) {
@@ -765,11 +959,13 @@ async function showKeptBalance(run: number, conn: WalletConnection): Promise<voi
   }
   try {
     const info = await conn.getInfo();
+    const attempt = openInProgress;
     // Superseded, failed, or already ready with the synced balance.
-    if (run !== runCounter || openInProgress?.run !== run) {
+    if (run !== runCounter || attempt?.run !== run) {
       return;
     }
     if (info.identityPubkey === kept.identityPubkey && (info.balanceSats !== 0 || kept.zero)) {
+      attempt.keptAt = Date.now();
       useWalletStore.getState().setKept(info.balanceSats);
     }
   } catch {
@@ -811,8 +1007,10 @@ type WalletOpenStage = 'sdk_load' | 'connect' | 'first_sync' | 'deadline';
  * (a no-op while it is off; one issue per reason) and the member event
  * `wallet_open_failed` (dropped without a session). Both carry the reason,
  * the stage, the error's name and code, its cause kind from `errorCause`, the
- * time since the attempt started, and whether the browser was online and the
- * page visible. Never the error itself, and no part of its message. Only the
+ * time since the attempt started, how long connecting took (`null` when it had
+ * not finished, so a `deadline` tells connecting from syncing), whether the
+ * browser was online and the page visible, and whether the page was hidden at
+ * any time during the open. Never the error itself, and no part of its message. Only the
  * first failure is reported: nothing more goes out until the wallet has been
  * ready again or was disconnected, so the automatic retries and **Try again**
  * stay silent.
@@ -821,14 +1019,14 @@ type WalletOpenStage = 'sdk_load' | 'connect' | 'first_sync' | 'deadline';
  *   while the kept balance showed; `error` when loading,
  *   connecting, or the first read failed.
  * @param stage - Where the open stopped.
- * @param startedAt - `Date.now()` when the attempt started.
+ * @param attempt - The attempt that failed.
  * @param failed - `errorCause` of what the failed step rejected with, or
  *   `null` for a `timeout`, where nothing was thrown.
  */
 function reportWalletOpenFailure(
   reason: 'timeout' | 'error',
   stage: WalletOpenStage,
-  startedAt: number,
+  attempt: OpenAttempt,
   failed: ErrorCause | null,
 ): void {
   if (openFailureReported) {
@@ -845,9 +1043,12 @@ function reportWalletOpenFailure(
     errorName,
     errorCode,
     causeKind,
-    elapsedMs: Math.max(0, Date.now() - startedAt),
+    elapsedMs: msBetween(attempt.startedAt, Date.now()),
+    connectMs:
+      attempt.connectedAt === null ? null : msBetween(attempt.loadedAt, attempt.connectedAt),
     online: navigator.onLine,
     visibility: document.visibilityState,
+    hidden: attempt.open.hidden,
   };
   captureMessage('Wallet did not open', {
     level: 'error',
@@ -877,6 +1078,7 @@ function reportWalletOpenFailure(
  * is told to the {@link onPaymentReceived} listeners too, oldest first and
  * once per phrase: one that completed while no connection was open (before
  * the first, or while the wallet reconnected) reaches a till only this way.
+ * The same list, or its failure, completes the `wallet_opened` event.
  *
  * @param run - Run number that owns the connection.
  * @param conn - The fresh connection.
@@ -890,6 +1092,7 @@ async function rememberKnownPayments(
 ): Promise<void> {
   let listed: WalletPayment[] = [];
   let read = false;
+  let full = false;
   let sinceMs = 0;
   // Every payment the list holds existed by the time its read started.
   const readStartedAtMs = Date.now();
@@ -899,6 +1102,7 @@ async function rememberKnownPayments(
       (payment) => payment.direction === 'received' && payment.status === 'completed',
     );
     if (payments.length >= KNOWN_PAYMENTS_LIMIT) {
+      full = true;
       sinceMs = Math.min(...payments.map((payment) => payment.timestamp));
     }
     read = true;
@@ -911,6 +1115,11 @@ async function rememberKnownPayments(
   const known = new Set(listed.map((payment) => payment.id));
   knownPaymentIds = known;
   knownSinceMs = sinceMs;
+  openedList = {
+    receivedAtMs: read ? listed.map((payment) => payment.timestamp) : null,
+    full,
+  };
+  sendWalletOpened();
   const held = heldPayments;
   heldPayments = [];
   // No event reports a payment that completed while no connection was open: a till waiting for it
@@ -980,6 +1189,7 @@ async function announcePayment(
 function onWalletEvent(event: WalletSdkEvent, mnemonic: string): void {
   if (event.type === 'synced') {
     syncedRun = runCounter;
+    syncedAtMs = Date.now();
     void refreshWallet();
     return;
   }
@@ -1090,8 +1300,19 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
     return;
   }
   const run = bumpRun();
+  walletOpen ??= startOpen();
+  walletOpen.attempts += 1;
   const startedAt = Date.now();
-  openInProgress = { run, startedAt };
+  const opening: OpenAttempt = {
+    run,
+    open: walletOpen,
+    kept: loadKeptWallet(),
+    startedAt,
+    loadedAt: startedAt,
+    connectedAt: null,
+    keptAt: null,
+  };
+  openInProgress = opening;
   const waiting = quiet ? 'error' : 'connecting';
   if (!quiet) {
     useWalletStore.getState().setConnecting();
@@ -1107,7 +1328,7 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
     sdk = await traceWallet('wallet.sdk.load', loadSdk);
   } catch (error) {
     if (run === runCounter) {
-      reportWalletOpenFailure('error', 'sdk_load', startedAt, errorCause(error));
+      reportWalletOpenFailure('error', 'sdk_load', opening, errorCause(error));
     }
     await failRun(run);
     return;
@@ -1116,6 +1337,7 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
   if (run !== runCounter) {
     return;
   }
+  opening.loadedAt = Date.now();
   store.setDownloading(false);
   const timeoutSentinel = Symbol('connect timeout');
   let timeout!: ReturnType<typeof setTimeout>;
@@ -1132,7 +1354,7 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
     const failUnsynced = (ms: number): ReturnType<typeof setTimeout> =>
       setTimeout(() => {
         if (run === runCounter && awaitsSync(run)) {
-          reportWalletOpenFailure('timeout', 'first_sync', startedAt, null);
+          reportWalletOpenFailure('timeout', 'first_sync', opening, null);
           void failRun(run);
         }
       }, ms);
@@ -1150,6 +1372,7 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
         return;
       }
       connection = next;
+      opening.connectedAt = Date.now();
       void showKeptBalance(run, next);
       stalled = failUnsynced(WALLET_SYNC_STALL_MS);
       configureWalletSettingsOnce(next, true);
@@ -1178,7 +1401,7 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
       }
     } catch (error) {
       if (run === runCounter) {
-        reportWalletOpenFailure('error', stage, startedAt, errorCause(error));
+        reportWalletOpenFailure('error', stage, opening, errorCause(error));
       }
       await failRun(run);
     } finally {
@@ -1196,7 +1419,7 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
   const { status, keptBalanceSats } = useWalletStore.getState();
   // With the kept balance on screen the open goes on: a sync that claims many transfers takes longer.
   if (run === runCounter && status === waiting && keptBalanceSats === null) {
-    reportWalletOpenFailure('timeout', 'deadline', startedAt, null);
+    reportWalletOpenFailure('timeout', 'deadline', opening, null);
     void failRun(run);
   }
 }
@@ -1238,9 +1461,11 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
  * `timeout` at the deadline or at one of the two limits above) and `Wallet did not open`, with the stage it
  * stopped at (`sdk_load`, `connect`, `first_sync`, or `deadline`), the
  * error's name and code, its cause kind (never its message), the time since the attempt
- * started, and whether the browser was online and the page visible; later
+ * started, how long connecting took, whether the browser was online and the
+ * page visible, and whether the page was hidden meanwhile; later
  * failures are not reported until the wallet has been ready again or was
- * disconnected.
+ * disconnected. A wallet that becomes ready is reported once per open as
+ * `wallet_opened`, with the duration of each step.
  *
  * @param loadSdk - SDK loader; defaults to {@link loadWalletSdk}.
  * @returns Resolves when the attempt leaves `connecting`, is superseded, or reaches its deadline.
@@ -1286,7 +1511,7 @@ export async function refreshWallet(options?: {
       // open's failure is reported here; the refresh is a read, so first_sync.
       const opening = openInProgress;
       if (opening !== null && opening.run === run && run === runCounter) {
-        reportWalletOpenFailure('error', 'first_sync', opening.startedAt, errorCause(error));
+        reportWalletOpenFailure('error', 'first_sync', opening, errorCause(error));
       }
       await failRun(run);
     }
