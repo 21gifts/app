@@ -169,6 +169,8 @@ beforeEach(() => {
 afterEach(async () => {
   await disconnectWallet();
   clearSessionPhrase();
+  // A `synced` event records the wallet here, and the next test would open it with a kept balance.
+  window.localStorage.clear();
   vi.useRealTimers();
   vi.restoreAllMocks();
   if (ORIGINAL_BREEZ === undefined) delete process.env.NEXT_PUBLIC_BREEZ_API_KEY;
