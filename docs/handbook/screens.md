@@ -4157,6 +4157,12 @@ Maria's loan once it is full (`sats` equals `goalSats`): there is no **Lend**, s
 
 ![21.gifts welcome loan pay full](images/welcome-loan-pay-full.png)
 
+### Variant: loan-pay-full-syncing
+
+Pinned fixture (`?visual=wallet-pay-syncing`, Playwright builds only). The same pay sheet of the full loan over the dimmed forum (**Send to Maria**, **₿210** large with **$0.21** under it) when the connected wallet is still syncing after 30 seconds: a spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.**.
+
+![21.gifts welcome loan pay full while the wallet still syncs](images/welcome-loan-pay-full-syncing.png)
+
 ### Variant: ask-credit-amount
 
 Credit, step **1 of 9**. **Ask for money** is selected. **Credit** is pressed under **One-time** / **Daily** (**One-time** pressed). The heading is **How much?** **21000** is typed in bitcoin, with the preferred-fiat counterpart under the field. **Continue** is enabled. There is no checkbox and no **Post** on this step. Choosing **Donation** leaves this path and returns to the four-step ask.
@@ -7800,6 +7806,12 @@ Carol's loan once it is full (`sats` equals `goalSats`): the loan block reads **
 
 ![21.gifts member posts loan pay full](images/members-posts-open-loan-pay-full.png)
 
+### Variant: posts-open-loan-pay-full-syncing
+
+Pinned fixture (`?visual=wallet-pay-syncing`, Playwright builds only). The same pay sheet of the full loan over the dimmed profile (**Send to Carol**, **₿210** large with **$0.21** under it) when the connected wallet is still syncing after 30 seconds: a spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.**.
+
+![21.gifts member posts loan pay full while the wallet still syncs](images/members-posts-open-loan-pay-full-syncing.png)
+
 ### Variant: posts-open-loan-lent
 
 Pinned fixture (`?visual=wallet-pay-paying`, Playwright builds only), with the page clock held. Carol's loan (`sats: 10500` of `goalSats: 21000`) after **Lend**, **₿210** and `Count me in!` were posted; the payment poll then sees the loan's sats rise, so the payment flow closed the sheet, not the member. In place of the pay step the sheet over the dimmed profile shows its success step, a green check, **Lent to Carol** and **₿210** large with **$0.21** under it, with no button. Behind it the loan block counts **₿10'710 · $10.71 of ₿21'000 · $21.00 lent**, and the reaction form, now empty, stays disabled while the success step shows. After 1.4 s the sheet slides away; a tap on the dimmed page or Escape lets it go at once.
@@ -10940,6 +10952,12 @@ The signed-in permalink loads Maria's below-goal loan with authoritative `goalCl
 Signed-in permalink of Maria's loan once it is full (`sats` equals `goalSats`): the loan block reads **Fully funded** and offers no **Lend**, and the open card's amount field keeps the label **Amount**. After **₿210** is posted, the pay sheet reads **Send to Maria**, **₿210** large with **$0.21** under it, and the full-width wallet button **Send ₿210 · $0.21**. Behind it, at the top of the disabled reaction form, the note says **This loan is already fully funded. What you send now is a gift to Maria.**
 
 ![21.gifts public message loan pay full](images/messages-id-loan-pay-full.png)
+
+### Variant: loan-pay-full-syncing
+
+Pinned fixture (`?visual=wallet-pay-syncing`, Playwright builds only). The same pay sheet of the full loan over the dimmed permalink (**Send to Maria**, **₿210** large with **$0.21** under it) when the connected wallet is still syncing after 30 seconds: a spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.**.
+
+![21.gifts public message loan pay full while the wallet still syncs](images/messages-id-loan-pay-full-syncing.png)
 
 ### Variant: loan-lent
 

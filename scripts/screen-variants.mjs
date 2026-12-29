@@ -4277,6 +4277,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/welcome',
+    id: 'loan-pay-full-syncing',
+    image: 'welcome-loan-pay-full-syncing.png',
+    visual: 'state-welcome-loan-pay-full-syncing',
+    needle: "shotScreen(page, 'state-welcome-loan-pay-full-syncing')",
+  },
+  {
+    route: '/welcome',
     id: 'loans-collecting',
     image: 'welcome-loans-collecting.png',
     visual: 'state-welcome-loans-collecting',
@@ -6500,6 +6507,13 @@ export const SCREEN_VARIANTS = [
     image: 'members-posts-open-loan-pay-full.png',
     visual: 'state-members-posts-open-loan-pay-full',
     needle: 'state /members posts-open-loan-pay-full',
+  },
+  {
+    route: '/members/[accountId]',
+    id: 'posts-open-loan-pay-full-syncing',
+    image: 'members-posts-open-loan-pay-full-syncing.png',
+    visual: 'state-members-posts-open-loan-pay-full-syncing',
+    needle: "shotScreen(page, 'state-members-posts-open-loan-pay-full-syncing')",
   },
   {
     route: '/members/[accountId]',
@@ -10022,6 +10036,13 @@ export const SCREEN_VARIANTS = [
     image: 'messages-id-loan-pay-full.png',
     visual: 'state-messages-id-loan-pay-full',
     needle: 'state /messages/[id] loan-pay-full',
+  },
+  {
+    route: '/messages/[id]',
+    id: 'loan-pay-full-syncing',
+    image: 'messages-id-loan-pay-full-syncing.png',
+    visual: 'state-messages-id-loan-pay-full-syncing',
+    needle: "shotScreen(page, 'state-messages-id-loan-pay-full-syncing')",
   },
   {
     route: '/messages/[id]',

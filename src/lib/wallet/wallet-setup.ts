@@ -187,7 +187,7 @@ async function setupWithRetries(
  * Identity key of the open wallet, waiting out a first sync that takes longer
  * than one wait of {@link ensureWalletConnected}: a wallet that is connected
  * and still syncs is no failed try. The wallet service ends a sync that hangs,
- * so this wait ends too.
+ * so this wait ends too. A session change ends it at once.
  *
  * @param current - Whether the session is still current.
  * @param loadSdk - SDK loader.
@@ -196,14 +196,26 @@ async function setupWithRetries(
  *   opened, or when the session changed meanwhile.
  */
 async function openedIdentity(current: () => boolean, loadSdk: WalletSdkLoader): Promise<string> {
-  for (;;) {
-    try {
-      return await ensureWalletConnected(loadSdk);
-    } catch (err: unknown) {
-      if (!current() || !(err instanceof Error) || err.message !== 'wallet-syncing') {
-        throw err;
+  let unsubscribe!: () => void;
+  const changed = new Promise<never>((_, reject) => {
+    unsubscribe = useAuthStore.subscribe(() => {
+      if (!current()) {
+        reject(new Error('session-changed'));
+      }
+    });
+  });
+  try {
+    for (;;) {
+      try {
+        return await Promise.race([ensureWalletConnected(loadSdk), changed]);
+      } catch (err: unknown) {
+        if (!current() || !(err instanceof Error) || err.message !== 'wallet-syncing') {
+          throw err;
+        }
       }
     }
+  } finally {
+    unsubscribe();
   }
 }
 
@@ -233,9 +245,6 @@ async function setupOnce(session: string, loadSdk: WalletSdkLoader): Promise<Wal
     }
     let username = account.username;
     const identity = (await openedIdentity(current, loadSdk)).toLowerCase();
-    if (!current()) {
-      return 'superseded';
-    }
     let alreadyVerified = false;
     try {
       const claimed = await putWallet(session, identity);

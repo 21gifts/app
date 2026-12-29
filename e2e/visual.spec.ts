@@ -17812,6 +17812,30 @@ test.describe('onboarding screens', () => {
     await shotScreen(page, 'state-members-posts-open-loan-pay-full');
   });
 
+  test('state /members posts-open-loan-pay-full-syncing', async ({ page }) => {
+    const memberId = await seedCarolLoan(page, 21000);
+    await page.goto(`/members/${memberId}?visual=wallet-pay-syncing`);
+    await page.getByRole('button', { name: '1 post' }).click();
+    await page.getByRole('button', { name: 'React', exact: true }).click();
+    // The reply block eases open first: type once the form has come to rest.
+    await expect(page.getByLabel('Your reaction')).toBeEnabled();
+    await motionSettled(page);
+    await page.getByLabel('Amount', { exact: true }).fill('210');
+    await page.getByLabel('Your reaction').fill('Thank you, Carol!');
+    const form = page.getByLabel('Your reaction').locator('xpath=ancestor::form');
+    // The line under the amount eases in: click once it has come to rest.
+    await motionSettled(page);
+    await form.getByRole('button', { name: 'Post' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Send to Carol' });
+    await expect(sheet).toBeVisible();
+    await paySheetAtRest(page);
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await form.evaluate((node) => {
+      node.scrollIntoView({ block: 'start', inline: 'nearest' });
+    });
+    await shotScreen(page, 'state-members-posts-open-loan-pay-full-syncing');
+  });
+
   test('state /members posts-open-loan-lent', async ({ page }) => {
     const memberId = await seedCarolLoan(page);
     const loanId = '44444444-4444-4444-8444-444444444444';
@@ -23910,6 +23934,26 @@ test.describe('onboarding screens', () => {
       node.scrollIntoView({ block: 'start', inline: 'nearest' });
     });
     await shotScreen(page, 'state-messages-id-loan-pay-full');
+  });
+
+  test('state /messages/[id] loan-pay-full-syncing', async ({ page }) => {
+    const id = await seedMariaLoanNote(page, 21000);
+    await page.goto(`/messages/${id}?visual=wallet-pay-syncing`);
+    await expect(page.getByText('Fully funded', { exact: true })).toBeVisible();
+    await page.getByLabel('Amount', { exact: true }).fill('210');
+    await page.getByLabel('Your reaction').fill('Thank you, Maria!');
+    const form = page.getByLabel('Your reaction').locator('xpath=ancestor::form');
+    // The line under the amount eases in: click once it has come to rest.
+    await motionSettled(page);
+    await form.getByRole('button', { name: 'Post' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Send to Maria' });
+    await expect(sheet).toBeVisible();
+    await paySheetAtRest(page);
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await form.evaluate((node) => {
+      node.scrollIntoView({ block: 'start', inline: 'nearest' });
+    });
+    await shotScreen(page, 'state-messages-id-loan-pay-full-syncing');
   });
 
   test('state /messages/[id] loan-lent', async ({ page }) => {
@@ -31394,6 +31438,30 @@ test.describe('welcome forum variants', () => {
       node.scrollIntoView({ block: 'start', inline: 'nearest' });
     });
     await shotScreen(page, 'state-welcome-loan-pay-full');
+  });
+
+  test('state /welcome loan-pay-full-syncing', async ({ page }) => {
+    await seedLoanCard(page, 21000);
+    await page.goto('/welcome?visual=wallet-pay-syncing');
+    await chooseForumView(page, 'All');
+    await page.getByRole('button', { name: 'React', exact: true }).click();
+    // The reply block eases open first: type once the form has come to rest.
+    await expect(page.getByLabel('Your reaction')).toBeEnabled();
+    await motionSettled(page);
+    await page.getByLabel('Amount', { exact: true }).fill('210');
+    await page.getByLabel('Your reaction').fill('Thank you, Maria!');
+    const form = page.getByLabel('Your reaction').locator('xpath=ancestor::form');
+    // The line under the amount eases in: click once it has come to rest.
+    await motionSettled(page);
+    await form.getByRole('button', { name: 'Post' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Send to Maria' });
+    await expect(sheet).toBeVisible();
+    await paySheetAtRest(page);
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await form.evaluate((node) => {
+      node.scrollIntoView({ block: 'start', inline: 'nearest' });
+    });
+    await shotScreen(page, 'state-welcome-loan-pay-full-syncing');
   });
 
   async function openWelcomeLoans(page: Page, body: ReturnType<typeof myLoans>): Promise<void> {

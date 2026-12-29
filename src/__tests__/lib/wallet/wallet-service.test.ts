@@ -2503,6 +2503,8 @@ describe('kept balance while the wallet still syncs', () => {
       const { loadSdk, endSyncUnsynced } = syncingSdk(21_000);
       void connectWallet(loadSdk);
       await vi.advanceTimersByTimeAsync(WALLET_SYNC_STALL_MS - 1_000);
+      // A device clock that is set back does not move the limit.
+      vi.setSystemTime(Date.now() - 60_000);
       endSyncUnsynced();
       await vi.advanceTimersByTimeAsync(999);
       expect(useWalletStore.getState()).toMatchObject(SYNCING);
@@ -5000,6 +5002,38 @@ describe('onIncomingPayment', () => {
     answer();
     await settle();
     expect(seen).toEqual([['new', 21_500]]);
+    unsubscribe();
+  });
+
+  it('tells the listeners only once a payment that read the balance meanwhile wrote it', async () => {
+    const { emit, connection } = await connected();
+    Object.assign(connection, {
+      prepare: vi.fn(async () => ({ amountSats: 1_000, feeSats: 0, send: vi.fn() })),
+    });
+    const seen: Array<number | null> = [];
+    const unsubscribe = onIncomingPayment(() => {
+      seen.push(useWalletStore.getState().balanceSats);
+    });
+    const answers: ((balanceSats: number) => void)[] = [];
+    const read = (): Promise<{ balanceSats: number; identityPubkey: string }> =>
+      new Promise((resolve) => {
+        answers.push((balanceSats) => {
+          resolve({ balanceSats, identityPubkey: IDENTITY });
+        });
+      });
+    connection.getInfo.mockImplementationOnce(read).mockImplementationOnce(read);
+    emit({ type: 'paymentSucceeded', payment: payment('new') });
+    const paying = payFromWallet({ type: 'input', input: 'spark1x' });
+    await settle();
+    expect(answers).toHaveLength(2);
+    // The announcement's own read is overtaken by the payment's, which writes the balance.
+    answers[0]?.(22_000);
+    await settle();
+    expect(seen).toEqual([]);
+    answers[1]?.(22_000);
+    await expect(paying).resolves.toMatchObject({ kind: 'confirm' });
+    await settle();
+    expect(seen).toEqual([22_000]);
     unsubscribe();
   });
 

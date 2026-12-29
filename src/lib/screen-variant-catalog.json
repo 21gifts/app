@@ -3600,6 +3600,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/welcome:loan-pay-full-syncing",
+    "label": "/welcome loan-pay-full-syncing",
+    "visual": "state-welcome-loan-pay-full-syncing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/welcome:loans-collecting",
     "label": "/welcome loans-collecting",
     "visual": "state-welcome-loans-collecting",
@@ -5505,6 +5511,12 @@
     "id": "/members/[accountId]:posts-open-loan-pay-full",
     "label": "/members/[accountId] posts-open-loan-pay-full",
     "visual": "state-members-posts-open-loan-pay-full",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/members/[accountId]:posts-open-loan-pay-full-syncing",
+    "label": "/members/[accountId] posts-open-loan-pay-full-syncing",
+    "visual": "state-members-posts-open-loan-pay-full-syncing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -8523,6 +8535,12 @@
     "id": "/messages/[id]:loan-pay-full",
     "label": "/messages/[id] loan-pay-full",
     "visual": "state-messages-id-loan-pay-full",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/messages/[id]:loan-pay-full-syncing",
+    "label": "/messages/[id] loan-pay-full-syncing",
+    "visual": "state-messages-id-loan-pay-full-syncing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {

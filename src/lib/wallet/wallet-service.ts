@@ -414,15 +414,16 @@ useAuthStore.subscribe((state, previous) => {
 });
 
 /**
- * Balance reads (`getInfo`) of the current connection still running, so an
- * announcement can wait for the newest balance. Cleared when the connection drops.
+ * Balance reads (`getInfo`) of the current connection still running, a payment's until it wrote
+ * its balance, so an announcement can wait for the newest balance. Cleared when the connection
+ * drops.
  */
 const readsInFlight = new Set<Promise<unknown>>();
 
 /**
  * Keeps a running balance read in {@link readsInFlight} until it settles.
  *
- * @param read - The `getInfo` promise.
+ * @param read - The `getInfo` promise, or one that also covers writing its balance.
  * @returns The same promise.
  */
 function trackRead<T>(read: Promise<T>): Promise<T> {
@@ -1153,22 +1154,17 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
     // True once the first read answered without counting as synced, until `synced`.
     let resyncing = false;
     let remembered = false;
-    let limit: ReturnType<typeof setTimeout> | undefined;
-    let syncEndsAt = 0;
-    // Ends a connected open that is still not ready after `ms`, at the latest at `syncEndsAt`.
-    // Replaces the limit set before.
-    const limitSync = (ms: number): void => {
-      clearTimeout(limit);
-      limit = setTimeout(
-        () => {
-          if (isOpening(run)) {
-            reportWalletOpenFailure('timeout', 'first_sync', startedAt, null);
-            void failRun(run);
-          }
-        },
-        Math.min(ms, syncEndsAt - Date.now()),
-      );
-    };
+    // Two timers side by side: the resync limit can only end the open sooner than the stall limit.
+    let stallLimit: ReturnType<typeof setTimeout> | undefined;
+    let resyncLimit: ReturnType<typeof setTimeout> | undefined;
+    // Ends a connected open that is still not ready after `ms`.
+    const limitSync = (ms: number): ReturnType<typeof setTimeout> =>
+      setTimeout(() => {
+        if (isOpening(run)) {
+          reportWalletOpenFailure('timeout', 'first_sync', startedAt, null);
+          void failRun(run);
+        }
+      }, ms);
     // Reads the known payments once, after the first sync: at `synced`, also while the first read
     // is still unanswered, or when that read counts as synced.
     const rememberKnown = (conn: WalletConnection): void => {
@@ -1191,8 +1187,7 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
       }
       connection = next;
       void showKeptBalance(run, next);
-      syncEndsAt = Date.now() + WALLET_SYNC_STALL_MS;
-      limitSync(WALLET_SYNC_STALL_MS);
+      stallLimit = limitSync(WALLET_SYNC_STALL_MS);
       configureWalletSettingsOnce(next, true);
       await next.addEventListener((event) => {
         if (run === runCounter && connection === next) {
@@ -1201,7 +1196,8 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
             if (resyncing) {
               // Synced: only the balance read it starts is still awaited.
               resyncing = false;
-              limitSync(WALLET_RESYNC_WAIT_MS);
+              clearTimeout(resyncLimit);
+              resyncLimit = limitSync(WALLET_RESYNC_WAIT_MS);
             }
             rememberKnown(next);
           }
@@ -1214,7 +1210,7 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
       await traceWallet('wallet.sync.first', () => readBalance(run, next, { ensureSynced: true }));
       if (awaitsSync(run)) {
         resyncing = true;
-        limitSync(WALLET_RESYNC_WAIT_MS);
+        resyncLimit = limitSync(WALLET_RESYNC_WAIT_MS);
       } else {
         rememberKnown(next);
       }
@@ -1227,7 +1223,7 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
       // A first read overtaken by a newer one that has not answered leaves the wallet opening: the
       // limit then stays, since the deadline no longer ends a connected open.
       if (!isOpening(run)) {
-        clearTimeout(limit);
+        clearTimeout(stallLimit);
       }
     }
   })();
@@ -2030,13 +2026,20 @@ export async function payFromWallet(request: WalletPayRequest): Promise<WalletPa
     const beganUnsynced = status !== 'ready' && syncedRun !== runCounter;
     const syncedMeanwhile = (): boolean =>
       beganUnsynced && connection === conn && syncedRun === runCounter;
-    const reading = trackRead(conn.getInfo({ ensureSynced: true })).then(async (answer) => {
-      // The answer may be from before that `synced`: the read the event started decides.
-      if (syncedMeanwhile()) {
-        await withTimeout(syncedRefresh, WALLET_CONNECT_TIMEOUT_MS);
-      }
-      return answer;
-    });
+    // Tracked until the balance is written, so an announcement that waits for it sees that balance.
+    const reading = trackRead(
+      conn.getInfo({ ensureSynced: true }).then(async (answer) => {
+        // The answer may be from before that `synced`: the read the event started decides.
+        if (syncedMeanwhile()) {
+          await withTimeout(syncedRefresh, WALLET_CONNECT_TIMEOUT_MS);
+        }
+        if (connection === conn && read === balanceReadCounter && !awaitsSync(runCounter)) {
+          writtenReadCounter = read;
+          markReady(answer.balanceSats, answer.identityPubkey);
+        }
+        return answer;
+      }),
+    );
     // The first sync may go on for minutes; a payment does not wait that long to go out unasked.
     const info =
       status === 'ready' || keptBalanceSats !== null
@@ -2054,10 +2057,7 @@ export async function payFromWallet(request: WalletPayRequest): Promise<WalletPa
       return { kind: 'failed', failure: failureOf('prepare', 'balance_read', feeSats) };
     }
     let balanceSats = info.balanceSats;
-    if (read === balanceReadCounter) {
-      writtenReadCounter = read;
-      markReady(info.balanceSats, info.identityPubkey);
-    } else if (writtenReadCounter > read) {
+    if (writtenReadCounter > read) {
       /* v8 ignore next -- a newer read of this connection wrote a balance */
       balanceSats = useWalletStore.getState().balanceSats ?? info.balanceSats;
     }

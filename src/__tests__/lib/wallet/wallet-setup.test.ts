@@ -371,11 +371,17 @@ describe('runWalletSetup', () => {
     rememberSessionPhrase(MNEMONIC);
     const { loadSdk, connection } = fakeSdk();
     connection.getInfo.mockImplementation(() => new Promise<never>(() => undefined));
-    const run = runWalletSetup(loadSdk);
-    await flush();
-    useAuthStore.setState({ session: 'other' });
+    let outcome: string | null = null;
+    void runWalletSetup(loadSdk).then((ended) => {
+      outcome = ended;
+    });
     await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS);
-    await expect(run).resolves.toBe('superseded');
+    expect(useWalletStore.getState().syncing).toBe(true);
+    expect(outcome).toBeNull();
+    useAuthStore.setState({ session: 'other' });
+    // At once: no timer runs.
+    await flush();
+    expect(outcome).toBe('superseded');
     expect(mocks.putWallet).not.toHaveBeenCalled();
     expect(useWalletStore.getState().setupFailedSession).toBeNull();
   });
