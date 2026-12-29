@@ -928,19 +928,36 @@ provider, a real wallet or a real payment.
   baseline the test compares, or a file of its topic. It touches a page or a handler when it changes
   that code, a function that code calls itself or a component it renders itself.
 - A shared file (`central` in `runs.json`, dependencies, test helpers) and a component or function more
-  than three pages use touch no row by themselves. A release needs the runs again that ran before the
-  last change of a shared file reached the branch.
+  than three pages use touch no row by themselves. The report of a release names the runs that ran
+  before the last change of a shared file; that is a note and makes none due.
 - A touched run has to be green. A time over the bound is entered as it is and named in the pull
   request.
 - Never run a whole suite for a pull request. One run at a time.
 - CI starts no heavy test. It is red until every touched row is renewed, after the last change of
   what it covers.
 
-**A release** into `main` needs every row of both lists green, within the bound and at most 72
-hours old. CI judges this when the head of the pull request into `main` moves; nothing renews a row by
-itself. Whoever releases runs the due rows (`--due` names them), one at a time, and brings them into
-`develop` with a pull request. When the last run of the job is older than an hour, whoever releases
-re-runs it right before the merge: that judges the age of the rows again.
+**A release** into `main` is `Release: develop -> main`, always with `develop` itself as its head.
+No other branch is released, and none is made for a release. It needs every row of both lists green,
+within the bound and at most 72 hours old.
+
+- The results are in `develop` before the release: each pull request brings those of the runs it
+  touches. So a merge into `develop` makes no run due, and nobody holds one back for a release.
+- Nothing renews a row by itself. One that no pull request renewed within 72 hours is run or measured
+  again (`--due` names them), one at a time, and brought into `develop` with a pull request that
+  changes nothing but the lists. It stays valid while `develop` moves on.
+- When such a pull request has a conflict in `docs/test-results.csv`, take the list of `develop` and
+  enter the logs again: `enter.mjs` refuses a run whose tests or topic changed meanwhile.
+- `auto-release-pr.yaml` opens the release when none is open and starts `ci.yaml` for it. CI
+  judges it again whenever `develop` moves. When the last run of the job is older than an hour,
+  or `main` moved since, whoever releases re-runs it right before the merge: that judges the age of
+  the rows and the merge into `main` again. A manual start of `ci.yaml` is always judged as a release.
+  On any other branch than `develop` it is red, and so is a pull request of any other branch into
+  `main`.
+- Merge a release with a merge commit, never a squash: only so a later rollback on `main` stays
+  visible to CI.
+- When `main` has a change that `develop` lacks, a rollback included, CI refuses the release: the
+  merge would not give the files that were judged. Merge `main` into `develop` first, with a pull
+  request and a merge commit, and keep the two lists of `develop`.
 
 **`ignored_until`**, the last column of both lists, takes a row out of this until a time at most 30
 days ahead. The row keeps its value and every report names it. Ignore a row only for a red result, a
@@ -1026,7 +1043,8 @@ credential.
 
 - **`test-environments.json`** has one line per shared spec, sorted by name, with
   the switches `ci`, `dev`, `stg`, and `prd`. `ci` is always `true`. A new spec
-  starts with the other three `false`. Only `prd` has a public address
+  starts with `prd` on only when its pull request names a green run against
+  `prd`; otherwise all three others are `false`. Only `prd` has a public address
   (`https://21.gifts`), so a switch for `dev` or `stg` is an error until
   `REAL_ENVIRONMENTS` in `e2e/fixtures/test-environments.ts` names one.
 - **`allowed-requests.json`** names every request a run may send: `GET` or `HEAD`
@@ -1513,7 +1531,7 @@ performance traces, both through its scrubber.
 | Workflow                | Trigger                                                                           | Action                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ----------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ci.yaml`               | PR (including drafts); `workflow_dispatch`                                        | Lint (`npm run lint` + script tests on Node 22) + Check (typecheck, handbook, e2e-check, test (100% coverage), build on Node 22) + Screenshot baselines (`npm run screenshot:check`, 10 minutes) + E2E (behavior): results of the touched heavy runs and response times (to `main`: all) + four Visual (<combo>) jobs, green only when E2E (behavior) is; Check **15 minutes**, every other job **10 minutes** |
-| `auto-release-pr.yaml`  | push to `develop` or `staging`                                                    | Open a missing release only (`staging → develop`, and `develop → main`). Leave an open release unchanged. Skip `staging → develop` when that diff has no file changes.                                                                                                                                                                                                                                         |
+| `auto-release-pr.yaml`  | push to `develop` or `staging`; `workflow_dispatch`                               | Open a missing release only (`staging → develop`, and `develop → main` with its checks). Leave an open release unchanged. Skip `staging → develop` when that diff has no file changes.                                                                                                                                                                                                                         |
 | `a38-guard.yml`         | `pull_request_target`; PR comments; `workflow_run`; schedule; `workflow_dispatch` | `dfx pr guard` verifies the A38 report, releases held fork runs of `ci.yaml`, and sets ready; never checks out the PR code                                                                                                                                                                                                                                                                                     |
 | `visual-baselines.yaml` | `workflow_dispatch`, and a push that changes this file                            | Regenerate Linux Chromium baselines, upload the artifact, and do not gate a pull request                                                                                                                                                                                                                                                                                                                       |
 

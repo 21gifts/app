@@ -5449,8 +5449,13 @@ test.describe('screen baselines', () => {
     await stubWalletSetupAccount(page, { sparkWalletVerified: true });
     await fulfillRateDay(page);
     await clipboardText(page, '');
+    await page.clock.install();
     await page.goto('/wallet/payment?id=9bc2f53d-fe70-45e8-bc5d-92184b7b0e01&visual=history-rows');
     await page.getByRole('button', { name: 'Details' }).click();
+    await motionSettled(page);
+    // The check mark lasts two seconds; the paused clock keeps it on screen.
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.pauseAt(now + 1_000);
     await page.getByRole('button', { name: 'Copy Payment ID' }).click();
     await expect(page.getByText('Copied')).toBeAttached();
     await shotScreen(page, 'state-wallet-payment-copied');
@@ -9575,15 +9580,33 @@ test.describe('onboarding screens', () => {
         body: JSON.stringify({ messages: [] }),
       });
     });
+    await page.clock.install();
     await page.goto('/welcome?visual=balance-ready');
     await expect(page.getByText('Thank you both — that helps.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Receive' })).toBeVisible();
+    await motionSettled(page);
+    // The card rests 11 px apart by what comes first, its replies or the end of its fold. Here the
+    // replies come first: the slow fold, with its timer on the paused clock, ends only after them.
+    const slowFold = await page.addStyleTag({
+      content: '[data-collapse] { transition-duration: 60s !important; }',
+    });
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.pauseAt(now + 1_000);
     // Carol's note, not Ada's own: its form has the amount entry.
     await page
       .locator('li', { hasText: 'I can send a small gift tomorrow.' })
       .getByRole('button', { name: 'React', exact: true })
       .click();
     await expect(page.getByPlaceholder('Write a reaction')).toBeEnabled();
+    await expect(page.getByText('Loading reactions…')).toHaveCount(0);
+    await slowFold.evaluate((style) => {
+      (style as HTMLStyleElement).remove();
+      for (const fold of document.querySelectorAll('[data-collapse="opening"]')) {
+        fold.getAnimations().forEach((animation) => animation.finish());
+      }
+    });
+    await expect(page.locator('[data-collapse="opening"]')).toHaveCount(0);
+    await page.clock.resume();
     await expect(page.getByLabel('Amount')).toBeVisible();
     await motionSettled(page);
   }
@@ -46886,7 +46909,12 @@ test.describe('settings states', () => {
   test('settings address-copied', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await seedSettingsAccount(page);
+    await page.clock.install();
     await openSettings(page);
+    await motionSettled(page);
+    // The check mark lasts two seconds; the paused clock keeps it on screen.
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.pauseAt(now + 1_000);
     await page.getByRole('button', { name: 'Copy 21.gifts address' }).click();
     await expect(page.getByText('Copied')).toBeAttached();
     await shotScreen(page, 'state-settings-address-copied');

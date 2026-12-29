@@ -398,13 +398,24 @@ test('the release judges every run and every endpoint', (t) => {
   assert.equal(check().code, 2);
 });
 
-test('a release finds the runs due that ran before a shared file changed', (t) => {
+test('a release names the runs that ran before a shared file changed, and none is due', (t) => {
   const { commit, git, runs: check } = repository(t);
   const rows = (a, b) => ({
     'docs/test-results.csv': list(`a,${ago(a)},9.0,1,pass,`, `b,${ago(b)},9.0,1,pass,`),
   });
+  /** The runs the note of the report names; none is due. */
+  const noted = () => {
+    const { code, text } = check();
+    assert.equal(code, 0);
+    assert.match(text, /^0 of 2 /);
+    assert.equal(check('--due').text, '');
+    const [, note] = text.split('(a note, that alone makes none due)');
+    return [...note.matchAll(/^- (\w+): (\S+) \([0-9a-f]{8}\)$/gm)].map(
+      ([, name, file]) => `${name} ${file}`,
+    );
+  };
   commit(rows(9 * HOUR, 9 * HOUR), ago(8 * HOUR));
-  assert.equal(check().code, 0);
+  assert.deepEqual(noted(), []);
   // Neither a file of a topic nor a test nor a check is shared.
   commit(
     {
@@ -414,12 +425,12 @@ test('a release finds the runs due that ran before a shared file changed', (t) =
     },
     ago(7 * HOUR),
   );
-  assert.equal(check().code, 0);
+  assert.deepEqual(noted(), []);
   // Also in the commit that enters a row: the change may be newer than the run.
   commit({ ...rows(7 * HOUR, 9 * HOUR), 'src/lib/shared.ts': '//' }, ago(6 * HOUR));
-  assert.match(check().text, /^2 of 2 [^]*- a: ran before src\/lib\/shared\.ts changed \(/);
+  assert.deepEqual(noted(), ['a src/lib/shared.ts', 'b src/lib/shared.ts']);
   commit(rows(5 * HOUR, 5 * HOUR), ago(4 * HOUR));
-  assert.equal(check().code, 0);
+  assert.deepEqual(noted(), []);
 
   // What a merge brings counts from the merge.
   git('checkout', '-q', '-b', 'other');
@@ -427,7 +438,13 @@ test('a release finds the runs due that ran before a shared file changed', (t) =
   git('checkout', '-q', 'feature');
   commit({ 'README.md': 'x' }, ago(3 * HOUR));
   git('merge', '-q', '--no-edit', 'other');
-  assert.equal(check('--due').text, 'a\nb');
+  assert.deepEqual(noted(), ['a package.json', 'b package.json']);
+
+  // The configuration of the emulated browser is shared as well.
+  commit(rows(2 * HOUR, 2 * HOUR), ago(2 * HOUR));
+  assert.deepEqual(noted(), []);
+  commit({ 'playwright.emulated.config.ts': '//' }, ago(HOUR));
+  assert.equal(noted().length, 2);
 });
 
 test('a change touches a page or handler through what it calls and renders itself', (t) => {

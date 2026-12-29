@@ -73,6 +73,31 @@ describe('motion', () => {
     expect(done).toHaveBeenCalledTimes(1);
   });
 
+  it('waits past the fallback timer while its own transition still runs', () => {
+    const box = document.createElement('div');
+    const done = vi.fn();
+    let animations = [{ transitionProperty: 'height', playState: 'running' }];
+    Object.defineProperty(box, 'getAnimations', { value: () => animations });
+    afterTransition(box, 'height', MOTION_FOLD_MS, done);
+    vi.advanceTimersByTime(MOTION_FOLD_MS * 3);
+    expect(done).not.toHaveBeenCalled();
+    box.dispatchEvent(transitionEnd('height'));
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // One that was cancelled sends no end, and another property is not waited for.
+    const cancelled = vi.fn();
+    afterTransition(box, 'height', MOTION_FOLD_MS, cancelled);
+    vi.advanceTimersByTime(MOTION_FOLD_MS);
+    expect(cancelled).not.toHaveBeenCalled();
+    animations = [
+      { transitionProperty: 'height', playState: 'finished' },
+      { transitionProperty: 'opacity', playState: 'running' },
+    ];
+    vi.advanceTimersByTime(MOTION_FOLD_MS);
+    expect(cancelled).toHaveBeenCalledTimes(1);
+  });
+
   it('never settles once stopped', () => {
     const box = document.createElement('div');
     const done = vi.fn();

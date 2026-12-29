@@ -15,7 +15,8 @@ const fileOf = (run: Paced): string => join(run.outputDir, 'api-requests.txt');
  * The lists and figures the app reads from the api (`src/app/<path>/route.ts`). A public note, a
  * picture, a short link and a shop page are not counted: how many a page shows depends on the data.
  */
-const API_PATH = /^\/(forum|fx|gifts|maps|wallets|messages\/stats|shops\/activity)(\/|$)/;
+const API_PATH =
+  /^\/(conversations|forum|funding|fx|gifts|habits|maps|me|pay|translate|trust|wallets|fonds\/[^/]+\/summary|messages\/stats|shops\/(?:activity|list))(\/|$)/;
 export const isApiRequest = (url: string): boolean => API_PATH.test(new URL(url).pathname);
 
 /** Notes a request the run sends now. */
