@@ -54,6 +54,20 @@ describe('WalletBalance', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('says a connected wallet still syncs as a status, without an amount or a button', () => {
+    const { container } = renderWithLocale(
+      <WalletBalance status="connecting" balanceSats={null} onRetry={vi.fn()} syncing />,
+    );
+    expect(screen.getByRole('status').textContent).toBe(
+      'Your wallet is still syncing. This can take a few minutes. Your money is safe.',
+    );
+    expect(container.querySelector('.animate-spin')).not.toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(container.textContent).not.toContain('₿');
+    expect(useSpotRate).toHaveBeenCalledWith(false);
+  });
+
   it('shows the kept balance marked as updating while the wallet still syncs, then the synced one', () => {
     vi.mocked(useSpotRate).mockReturnValue(RATE_DAY);
     const view = renderWithLocale(

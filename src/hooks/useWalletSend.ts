@@ -68,10 +68,11 @@ export type WalletSendError =
 
 /**
  * What a step that needs the open wallet waits for: `opening` while the
- * wallet opens, `error` when it could not be opened (or its one-time setup
- * gave up), so **Try again** shows.
+ * wallet opens, `syncing` while the connected wallet's first sync takes long,
+ * `error` when it could not be opened (or its one-time setup gave up), so
+ * **Try again** shows.
  */
-export type WalletSendWait = 'opening' | 'error';
+export type WalletSendWait = 'opening' | 'syncing' | 'error';
 
 /**
  * How long a Playwright-only pin that opens the wallet waits before it shows
@@ -437,9 +438,11 @@ function visualState(name: string | null): WalletSendState | null {
     case 'send-confirm-onchain-renewed':
       return onchainConfirm('medium', fixture.onchainSpendableFeeSats, true);
     case 'send-input-opening':
+    case 'send-input-syncing':
     case 'send-input-wallet-error':
       return { step: 'input', error: null };
     case 'send-confirm-opening':
+    case 'send-confirm-syncing':
     case 'send-confirm-opens':
     case 'send-confirm-wallet-error':
       return { step: 'quote', recipient: fixture.recipient, amountSats: fixture.amountSats };
@@ -542,6 +545,9 @@ function visualWait(name: string | null, retried: boolean): WalletSendWait | nul
     case 'send-confirm-opening':
     case 'send-confirm-opens':
       return 'opening';
+    case 'send-input-syncing':
+    case 'send-confirm-syncing':
+      return 'syncing';
     case 'send-input-wallet-error':
     case 'send-confirm-wallet-error':
       return retried ? 'opening' : 'error';
@@ -564,7 +570,8 @@ interface HeldWalletStep {
  * prepare that gives the fee. A text the SDK reads waits on the input step
  * (`walletWait`) and is read once the wallet is ready; a payment whose fee
  * is not known yet shows the `quote` step (amount and recipient) and is
- * prepared once the wallet is ready, then shows `confirm`. While the wallet
+ * prepared once the wallet is ready, then shows `confirm`. While a connected
+ * wallet's first sync takes long, `walletWait` is `syncing`. While the wallet
  * cannot be opened, `walletWait` is `error` and `retryWallet` tries again
  * (or runs the one-time setup again); the text and the step are kept. A
  * step that needs the wallet when this account has no wallet it can use
@@ -602,8 +609,9 @@ interface HeldWalletStep {
  * `?visual=history-…`, or other `?visual=send-…` value there); under
  * `send-input-busy` and `send-amount-busy`, **Continue** only marks that
  * step busy, and under an idle base-chain confirm pin `setSpeed` chooses a
- * covered speed. `send-input-opening` and `send-input-wallet-error` pin a
- * read that waits for the wallet, `send-confirm-opening` and
+ * covered speed. `send-input-opening`, `send-input-syncing` and
+ * `send-input-wallet-error` pin a read that waits for the wallet,
+ * `send-confirm-opening`, `send-confirm-syncing` and
  * `send-confirm-wallet-error` the `quote` step; `send-confirm-opens` shows
  * the confirm fixture {@link WALLET_SEND_PIN_OPEN_MS} after it opened, and so
  * does **Try again** under `send-confirm-wallet-error`.
@@ -1432,7 +1440,9 @@ export function useWalletSend(): UseWalletSendResult {
   const liveWait: WalletSendWait | null = waits
     ? wallet.status === 'error'
       ? 'error'
-      : 'opening'
+      : wallet.syncing
+        ? 'syncing'
+        : 'opening'
     : null;
   const pinSending = pin === 'send-confirm-sending' || pin === 'send-confirm-onchain-sending';
   return {

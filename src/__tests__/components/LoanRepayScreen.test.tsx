@@ -1957,6 +1957,7 @@ describe('LoanRepayScreen', () => {
   it.each([
     ['unavailable', 'Your 21.gifts wallet is not available here'],
     ['connecting', 'Checking your wallet…'],
+    ['syncing', 'Your wallet is still syncing. This can take a few minutes. Your money is safe.'],
     ['preparing', "Sending ₿1'000 · $1.00…"],
     ['sending', "Sending ₿1'000 · $1.00…"],
     ['waiting', "Sending ₿1'000 · $1.00…"],

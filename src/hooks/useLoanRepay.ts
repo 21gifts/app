@@ -33,6 +33,7 @@ import { useWalletStore } from '@/stores/wallet-store';
  * What the pay part of `/loans/repay` shows.
  * - unavailable: the wallet cannot pay here (status 'disabled' or !canUnlockWallet(account)).
  * - connecting: wallet not ready yet, or the one-time setup still due (needsWalletSetup).
+ * - syncing: as connecting, while the connected wallet's first sync takes long.
  * - setupFailed: setup due and useWalletSetup().failed.
  * - idle: ready; Send / Top up / send-now link may show.
  * - preparing: bills are being fetched and prepared (nothing sent yet). The UI
@@ -48,6 +49,7 @@ import { useWalletStore } from '@/stores/wallet-store';
 export type LoanRepayPhase =
   | 'unavailable'
   | 'connecting'
+  | 'syncing'
   | 'setupFailed'
   | 'idle'
   | 'preparing'
@@ -308,6 +310,7 @@ const PIN_DUE_ACTION: LoanRepayActiveAction = { kind: 'due', messageId: null };
 const PINNED_RESULTS: Record<string, PinnedLoanRepay> = {
   'repay-ready': { ...PIN_BASE, phase: 'idle', balanceSats: 21_000 },
   'repay-connecting': { ...PIN_BASE, phase: 'connecting', balanceSats: null },
+  'repay-syncing': { ...PIN_BASE, phase: 'syncing', balanceSats: null },
   'repay-setup-failed': { ...PIN_BASE, phase: 'setupFailed', balanceSats: null },
   'repay-short': { ...PIN_BASE, phase: 'idle', balanceSats: 600 },
   'repay-fee-gap': {
@@ -669,6 +672,7 @@ export function useLoanRepay(options: {
   const session = useAuthStore((state) => state.session);
   const account = useAuthStore((state) => state.account);
   const status = useWalletStore((state) => state.status);
+  const syncing = useWalletStore((state) => state.syncing);
   const storeBalance = useWalletStore((state) => state.balanceSats);
   const setupFailed = useWalletSetup().failed;
   const [livePhase, setLivePhase] = useState<LivePhase>('idle');
@@ -777,7 +781,7 @@ export function useLoanRepay(options: {
   } else if (setupDue && setupFailed) {
     phase = 'setupFailed';
   } else if (setupDue || status !== 'ready') {
-    phase = 'connecting';
+    phase = syncing ? 'syncing' : 'connecting';
   } else {
     phase = livePhase;
   }

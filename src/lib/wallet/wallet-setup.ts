@@ -61,7 +61,8 @@ let running: { session: string | null; run: Promise<WalletSetupOutcome> } | null
  * claim means the wallet is already verified and skips straight to the
  * reload. A failed try is repeated quietly after each pause in
  * {@link WALLET_SETUP_RETRY_DELAYS_MS}; when the last one fails too, the
- * wallet store records this session in `setupFailedSession`. Never asks
+ * wallet store records this session in `setupFailedSession`. A connected
+ * wallet that still syncs is waited for and is no failed try. Never asks
  * whether a username is free, never sends or stores the phrase, and never
  * rejects. A call while a run for the same session is in progress joins that
  * run instead of starting another, across components and remounts. The
@@ -183,6 +184,30 @@ async function setupWithRetries(
 }
 
 /**
+ * Identity key of the open wallet, waiting out a first sync that takes longer
+ * than one wait of {@link ensureWalletConnected}: a wallet that is connected
+ * and still syncs is no failed try. The wallet service ends a sync that hangs,
+ * so this wait ends too.
+ *
+ * @param current - Whether the session is still current.
+ * @param loadSdk - SDK loader.
+ * @returns The wallet identity public key.
+ * @throws Error of {@link ensureWalletConnected} when the wallet could not be
+ *   opened, or when the session changed meanwhile.
+ */
+async function openedIdentity(current: () => boolean, loadSdk: WalletSdkLoader): Promise<string> {
+  for (;;) {
+    try {
+      return await ensureWalletConnected(loadSdk);
+    } catch (err: unknown) {
+      if (!current() || !(err instanceof Error) || err.message !== 'wallet-syncing') {
+        throw err;
+      }
+    }
+  }
+}
+
+/**
  * One try of the setup; see {@link runWalletSetup}.
  *
  * @param session - Session that must stay current.
@@ -207,7 +232,7 @@ async function setupOnce(session: string, loadSdk: WalletSdkLoader): Promise<Wal
       return account?.sparkWalletVerified === true ? 'done' : 'failed';
     }
     let username = account.username;
-    const identity = (await ensureWalletConnected(loadSdk)).toLowerCase();
+    const identity = (await openedIdentity(current, loadSdk)).toLowerCase();
     if (!current()) {
       return 'superseded';
     }

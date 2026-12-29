@@ -17,6 +17,12 @@ const DOWNLOADING_PIN = 'balance-downloading';
 /** Screenshot pin that shows the kept balance while the wallet still syncs. */
 const REFRESHING_PIN = 'balance-refreshing';
 
+/** Screenshot pin that shows a connected wallet whose first sync goes on. */
+const SYNCING_PIN = 'balance-syncing';
+
+/** Screenshot pin that shows the same while the one-time setup is still due. */
+const SETUP_SYNCING_PIN = 'setup-syncing';
+
 /** Screenshot pin that shows a failed open which the wallet recovers from by itself. */
 const REOPENING_PIN = 'balance-reopening';
 
@@ -53,6 +59,12 @@ export interface UseWalletResult {
    */
   downloading: boolean;
   /**
+   * True while `status` is `connecting` and the connected wallet has been
+   * collecting its payments for longer than the connect limit, without a kept
+   * balance to show.
+   */
+  syncing: boolean;
+  /**
    * True while `status` is `error` because the background wallet setup gave
    * up; the balance shows the inline setup note instead of the open error.
    */
@@ -79,6 +91,8 @@ function visualStatus(reopened: boolean): WalletViewStatus | null {
     case 'balance-connecting':
     case DOWNLOADING_PIN:
     case REFRESHING_PIN:
+    case SYNCING_PIN:
+    case SETUP_SYNCING_PIN:
     case 'setup-pending':
       return 'connecting';
     case 'balance-ready':
@@ -121,7 +135,9 @@ function visualStatus(reopened: boolean): WalletViewStatus | null {
  * in the background, and turns `ready` on its own. While the wallet code is
  * still downloading, the status is `connecting` with `downloading` set. While
  * the wallet still syncs and this browser kept its last balance, the status is
- * `connecting` with `keptBalanceSats` set. Retry
+ * `connecting` with `keptBalanceSats` set; without a kept balance it is
+ * `connecting` with `syncing` set once the sync takes longer than the connect
+ * limit, also while the setup is due. Retry
  * connects again in this page; a failed download is downloaded again, so the
  * page is never reloaded. Visual pins (`?visual=balance-…`,
  * `?visual=history-…` including `history-heart`, `history-heart-pending`, and
@@ -133,7 +149,8 @@ function visualStatus(reopened: boolean): WalletViewStatus | null {
  * `?visual=move-invoice` and `?visual=wallet-pay-insufficient` as ready,
  * `?visual=setup-pending` as connecting, `?visual=balance-downloading` as
  * connecting with `downloading`, `?visual=balance-refreshing` as connecting
- * with the kept balance, and the `?visual=send-…` pins as ready,
+ * with the kept balance, `?visual=balance-syncing` and
+ * `?visual=setup-syncing` as connecting with `syncing`, and the `?visual=send-…` pins as ready,
  * and `?visual=balance-reopening` as a failed open with `retrying` that turns
  * ready after {@link WALLET_VISUAL_REOPEN_MS}) are honoured only in a Playwright
  * build
@@ -147,6 +164,7 @@ export function useWallet(): UseWalletResult {
   const storeKeptBalanceSats = useWalletStore((state) => state.keptBalanceSats);
   const storeRetrying = useWalletStore((state) => state.retrying);
   const storeDownloading = useWalletStore((state) => state.downloading);
+  const syncing = useWalletStore((state) => state.syncing);
   const account = useAuthStore((state) => state.account);
   const [reopened, setReopened] = useState(false);
   const pinnedStatus = visualStatus(reopened);
@@ -178,6 +196,7 @@ export function useWallet(): UseWalletResult {
       keptBalanceSats: visualPin() === REFRESHING_PIN ? WALLET_VISUAL_FIXTURE_SATS : null,
       retry,
       downloading: visualPin() === DOWNLOADING_PIN,
+      syncing: visualPin() === SYNCING_PIN || visualPin() === SETUP_SYNCING_PIN,
       setupFailed: pinnedStatus === 'error' && setup.failed,
       retrying: pinnedStatus === 'error' && visualPin() === REOPENING_PIN,
     };
@@ -187,6 +206,7 @@ export function useWallet(): UseWalletResult {
     keptBalanceSats: null,
     retry,
     downloading: false,
+    syncing: false,
     setupFailed: false,
     retrying: false,
   };
@@ -197,7 +217,7 @@ export function useWallet(): UseWalletResult {
   if (setup.due) {
     return setup.failed
       ? { ...base, status: 'error', setupFailed: true }
-      : { ...base, status: 'connecting', downloading };
+      : { ...base, status: 'connecting', downloading, syncing };
   }
   return {
     ...base,
@@ -205,6 +225,7 @@ export function useWallet(): UseWalletResult {
     balanceSats: storeBalanceSats,
     keptBalanceSats: storeKeptBalanceSats,
     downloading,
+    syncing,
     retrying: storeStatus === 'error' && storeRetrying,
   };
 }

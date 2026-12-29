@@ -623,9 +623,15 @@ Pinned fixture (`?visual=balance-downloading`, Playwright builds only), not a li
 
 ### Variant: balance-refreshing
 
-Pinned fixture (`?visual=balance-refreshing`, Playwright builds only), not a live wallet. Region **Balance** shows the balance of the last sync in this browser, `₿21'000` with the default fiat (`$21.00`) under it, and below a small spinner with **Updating…**: the wallet is connected and still syncs. The header shows the same figure with a small spinner. **Payments** and the loans appear once the synced balance has replaced it. Without a kept balance (first open in this browser, another wallet, cleared storage) the region shows **Opening your wallet…** instead.
+Pinned fixture (`?visual=balance-refreshing`, Playwright builds only), not a live wallet. Region **Balance** shows the balance of the last sync in this browser, `₿21'000` with the default fiat (`$21.00`) under it, and below a small spinner with **Updating…**: the wallet is connected and still syncs. The header shows the same figure with a small spinner. **Payments** and the loans appear once the synced balance has replaced it. Without a kept balance (first open in this browser, another wallet, cleared storage) the region shows **Opening your wallet…** instead, and after 30 seconds the `balance-syncing` variant.
 
 ![21.gifts wallet balance refreshing](images/wallet-balance-refreshing.png)
+
+### Variant: balance-syncing
+
+Pinned fixture (`?visual=balance-syncing`, Playwright builds only), not a live wallet. The wallet is connected and has collected the payments that arrived while it was closed for more than 30 seconds, and this browser has no kept balance to show. Region **Balance** shows a spinner and the centred status **Your wallet is still syncing. This can take a few minutes. Your money is safe.**: a status, not an alert, without **Try again** and without any amount. The header and the menu show no amount either. The balance appears on its own once the sync is done; a sync that does not end within five minutes ends in the error variant.
+
+![21.gifts wallet balance still syncing](images/wallet-balance-syncing.png)
 
 ### Variant: balance-ready
 
@@ -668,6 +674,12 @@ The Receive view for an account without a username: no QR, no address, and no **
 The Receive view opened while the one-time wallet setup has not registered the address yet (pin `?visual=setup-pending`, then **Receive**; Playwright builds only): the label **Receive**, a spinner and **Opening your wallet…** where the QR, the address, and **Copy** go, and **Set an amount** under it. The address appears on its own once it is registered.
 
 ![21.gifts wallet receive while the wallet opens](images/wallet-receive-opening.png)
+
+### Variant: receive-syncing
+
+The Receive view while the one-time wallet setup has not registered the address yet and the connected wallet has synced for more than 30 seconds (pin `?visual=setup-syncing`, then **Receive**; Playwright builds only): the label **Receive**, a spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.** where the QR, the address, and **Copy** go, and **Set an amount** under it. The address appears on its own once it is registered.
+
+![21.gifts wallet receive while the wallet still syncs](images/wallet-receive-syncing.png)
 
 ### Variant: receive-setup-failed
 
@@ -992,6 +1004,12 @@ Pinned fixture (`?visual=send-input-opening`, Playwright builds only). A scanned
 
 ![21.gifts wallet send input while the wallet opens](images/wallet-send-input-opening.png)
 
+### Variant: send-input-syncing
+
+Pinned fixture (`?visual=send-input-syncing`, Playwright builds only). The same wait as `send-input-opening` once the connected wallet has synced for more than 30 seconds: the camera is off, a white spinner turns in the middle of the black camera area with **Your wallet is still syncing. This can take a few minutes. Your money is safe.** under it, and **Paste** and **Enter manually** wait. The text is kept and read on its own once the wallet is ready.
+
+![21.gifts wallet send input while the wallet still syncs](images/wallet-send-input-syncing.png)
+
 ### Variant: send-input-wallet-error
 
 Pinned fixture (`?visual=send-input-wallet-error`, Playwright builds only). The same waiting text after the wallet could not be opened: **Your wallet could not be opened. Please try again.** over the black camera area, with **Try again** under it, which opens the wallet again and keeps the text.
@@ -1003,6 +1021,12 @@ Pinned fixture (`?visual=send-input-wallet-error`, Playwright builds only). The 
 Pinned fixture (`?visual=send-confirm-opening`, Playwright builds only). The confirm step before its fee is known, while the wallet still opens: the large **₿2'100** with **$2.10** under it, **To bob@example.com**, then a spinner and **Opening your wallet…** where the fee goes; at the bottom **Send** is disabled and **Cancel** works. The fee and an enabled **Send** follow on their own once the wallet is open.
 
 ![21.gifts wallet send confirm while the wallet opens](images/wallet-send-confirm-opening.png)
+
+### Variant: send-confirm-syncing
+
+Pinned fixture (`?visual=send-confirm-syncing`, Playwright builds only). The same wait as `send-confirm-opening` once the connected wallet has synced for more than 30 seconds: the large **₿2'100** with **$2.10** under it, **To bob@example.com**, then a spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.** where the fee goes; at the bottom **Send** is disabled and **Cancel** works. Nothing is sent before the balance is synced.
+
+![21.gifts wallet send confirm while the wallet still syncs](images/wallet-send-confirm-syncing.png)
 
 ### Variant: send-confirm-wallet-error
 
@@ -1323,6 +1347,12 @@ The same while the wallet code is still downloading for the first time in this p
 
 ![21.gifts wallet payment downloading](images/wallet-payment-downloading.png)
 
+### Variant: syncing
+
+The same once the connected wallet has synced for more than 30 seconds without a kept balance (pin `?visual=balance-syncing`): the spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.**.
+
+![21.gifts wallet payment while the wallet still syncs](images/wallet-payment-syncing.png)
+
 ### Variant: error
 
 The same when the wallet could not be opened (pin `?visual=balance-error`): **Your wallet could not be opened. Please try again.** and **Try again**.
@@ -1414,6 +1444,18 @@ The unavailable-wallet state with **Who gets paid** open. Loan A still shows **D
 Loan A still shows its due amount, recipients, and progress. The wallet is not ready, so the pay area has a spinner and **Checking your wallet…** instead of balance and Send controls.
 
 ![21.gifts loans repay connecting wallet](images/loans-repay-connecting.png)
+
+### Variant: syncing
+
+The same loan A once the connected wallet has synced for more than 30 seconds (pin `?visual=repay-syncing`): the pay area has a spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.** instead of balance and Send controls.
+
+![21.gifts loans repay while the wallet still syncs](images/loans-repay-syncing.png)
+
+### Variant: syncing-who-open
+
+The syncing-wallet state with **Who gets paid** open (pin `?visual=repay-syncing`). Loan A still shows its due amount, recipients, and progress. The list shows Bruno **₿500 · $0.50**, Carla **₿300 · $0.30**, and Diego **₿200 · $0.20**. The pay area has a spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.** instead of balance and Send controls.
+
+![21.gifts loans repay who open while the wallet still syncs](images/loans-repay-syncing-who-open.png)
 
 ### Variant: connecting-who-open
 
@@ -1696,6 +1738,12 @@ With Loan A still collecting, there is no due box. **Your loan** shows the sewin
 With Loan A still collecting and no due box, the Pay-more-only wallet feedback shows a spinner and **Checking your wallet…** below AmountEntry. The fixed ₿ field, **Max**, the collecting notice, **Pay this amount**, and **End collecting** remain visible.
 
 ![21.gifts loans repay collecting wallet connecting](images/loans-repay-collecting-connecting.png)
+
+### Variant: collecting-syncing
+
+With Loan A still collecting and no due box, once the connected wallet has synced for more than 30 seconds (pin `?visual=repay-syncing`): the Pay-more-only wallet feedback shows a spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.** below AmountEntry. The fixed ₿ field, **Max**, the collecting notice, **Pay this amount**, and **End collecting** remain visible.
+
+![21.gifts loans repay collecting while the wallet still syncs](images/loans-repay-collecting-syncing.png)
 
 ### Variant: collecting-setup-failed
 
@@ -2325,6 +2373,12 @@ Account whose wallet already has Social Recovery: the intro adds **A new setup d
 Pinned fixture (`?visual=sr-checking`, Playwright builds only): the intro while the open wallet is checked and its words are split. **Checking your wallet…** with a spinner stands where **Continue** was.
 
 ![21.gifts secure my account checking the wallet](images/social-recovery-checking.png)
+
+### Variant: syncing
+
+Pinned fixture (`?visual=sr-syncing`, Playwright builds only): the check waited 30 seconds for a connected wallet that is still syncing. The muted status **Your wallet is still syncing. This can take a few minutes. Your money is safe.** replaces the step, with **Try again** under it, which checks the wallet again. It is a status, not an alert.
+
+![21.gifts secure my account while the wallet still syncs](images/social-recovery-syncing.png)
 
 ### Variant: share-1
 
@@ -3505,6 +3559,12 @@ The `/wallet` variant `receive-opening` over the forum home (pin `?visual=setup-
 
 ![21.gifts welcome wallet receive while the wallet opens](images/welcome-wallet-receive-opening.png)
 
+### Variant: wallet-receive-syncing
+
+The `/wallet` variant `receive-syncing` over the forum home (pin `?visual=setup-syncing`, then **Receive**; Playwright builds only): the same Receive view as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet receive while the wallet still syncs](images/welcome-wallet-receive-syncing.png)
+
 ### Variant: wallet-receive-setup-failed
 
 The `/wallet` variant `receive-setup-failed` over the forum home (pin `?visual=balance-setup-failed`, then **Receive**; Playwright builds only): the same Receive view as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
@@ -3607,6 +3667,12 @@ The `/wallet` variant `send-input-opening` in the Send view the `?visual=send-in
 
 ![21.gifts welcome wallet send input while the wallet opens](images/welcome-wallet-send-input-opening.png)
 
+### Variant: wallet-send-input-syncing
+
+The `/wallet` variant `send-input-syncing` in the Send view the `?visual=send-input-syncing` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send input while the wallet still syncs](images/welcome-wallet-send-input-syncing.png)
+
 ### Variant: wallet-send-input-wallet-error
 
 The `/wallet` variant `send-input-wallet-error` in the Send view the `?visual=send-input-wallet-error` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
@@ -3618,6 +3684,12 @@ The `/wallet` variant `send-input-wallet-error` in the Send view the `?visual=se
 The `/wallet` variant `send-confirm-opening` in the Send view the `?visual=send-confirm-opening` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
 
 ![21.gifts welcome wallet send confirm while the wallet opens](images/welcome-wallet-send-confirm-opening.png)
+
+### Variant: wallet-send-confirm-syncing
+
+The `/wallet` variant `send-confirm-syncing` in the Send view the `?visual=send-confirm-syncing` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send confirm while the wallet still syncs](images/welcome-wallet-send-confirm-syncing.png)
 
 ### Variant: wallet-send-confirm-wallet-error
 
@@ -5233,6 +5305,12 @@ Payable reply after **Show reactions**. **Gift** is open, the amount is **1.00**
 Pinned fixture (`?visual=wallet-pay-preparing`, Playwright builds only). The same sheet (**Send to Carol**, **₿21**, **$0.02**) while the wallet connects, setup finishes, or the slot reads the fee: spinner and **Checking your wallet…**.
 
 ![21.gifts welcome wallet pay preparing](images/welcome-wallet-pay-preparing.png)
+
+### Variant: wallet-pay-syncing
+
+Pinned fixture (`?visual=wallet-pay-syncing`, Playwright builds only). The same sheet (**Send to Carol**, **₿21**, **$0.02**) once the connected wallet has synced for more than 30 seconds: spinner and **Your wallet is still syncing. This can take a few minutes. Your money is safe.**. The slot goes on by itself once the balance is synced.
+
+![21.gifts welcome wallet pay while the wallet still syncs](images/welcome-wallet-pay-syncing.png)
 
 ### Variant: wallet-pay-confirm
 

@@ -1379,6 +1379,10 @@ async function waitForShopPopupInsideMap(page: Page): Promise<void> {
 /** The map library is large: in an emulated browser under load the map needs longer than 20 s. */
 const HOME_MAP_TIMEOUT = 60_000;
 
+/** What a screen says once the connected wallet has synced for more than 30 seconds. */
+const WALLET_SYNCING =
+  'Your wallet is still syncing. This can take a few minutes. Your money is safe.';
+
 async function settleShopMarkers(page: Page): Promise<void> {
   await page.evaluate(() => {
     const holder = document.documentElement;
@@ -4707,6 +4711,44 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-wallet-balance-refreshing');
   });
 
+  test('wallet balance-syncing', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('21gifts.session', 'sess-e2e');
+    });
+    await page.route(/\/me$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...E2E_ACCOUNT,
+          name: 'Ada',
+          username: 'ada',
+          lightningAddress: null,
+          rulesAgreedAt: 1,
+          setup: null,
+          missing: [],
+          walletRequired: true,
+          walletBackupSeenAt: 1,
+          passkeyCredentialId: 'cred-seed',
+        }),
+      });
+    });
+    await page.route(/\/pos\/charge$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ charge: null, history: [] }),
+      });
+    });
+    await page.goto('/wallet?visual=balance-syncing');
+    const balance = page.getByRole('region', { name: 'Balance' });
+    await expect(balance.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await expect(balance.getByRole('alert')).toHaveCount(0);
+    await expect(balance.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(balance.getByText('₿')).toHaveCount(0);
+    await shotScreen(page, 'state-wallet-balance-syncing');
+  });
+
   test('wallet balance-ready', async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem('21gifts.session', 'sess-e2e');
@@ -5375,6 +5417,16 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-wallet-payment-downloading');
   });
 
+  test('state-wallet-payment-syncing', async ({ page }) => {
+    await stubWalletSetupAccount(page, { sparkWalletVerified: true });
+    await fulfillRateDay(page);
+    await page.goto(
+      '/wallet/payment?id=f43f0362-edf9-4387-8edb-e18af9bb4dbc&visual=balance-syncing',
+    );
+    await expect(page.getByText(WALLET_SYNCING).first()).toBeVisible();
+    await shotScreen(page, 'state-wallet-payment-syncing');
+  });
+
   test('state-wallet-payment-error', async ({ page }) => {
     await stubWalletSetupAccount(page, { sparkWalletVerified: true });
     await fulfillRateDay(page);
@@ -6033,6 +6085,18 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-wallet-send-input-opening');
   });
 
+  test('wallet send-input-syncing', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-input-syncing');
+    await expectPinnedSend(page);
+    const send = page.getByRole('region', { name: 'Send Bitcoin' });
+    await expect(send.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await expect(send.locator('.animate-spin')).toBeVisible();
+    await expect(send.getByRole('button', { name: 'Paste' })).toBeDisabled();
+    await expect(send.getByRole('button', { name: 'Enter manually' })).toBeDisabled();
+    await shotScreen(page, 'state-wallet-send-input-syncing');
+  });
+
   test('wallet send-input-wallet-error', async ({ page }) => {
     await seedWalletSend(page);
     await page.goto('/wallet?visual=send-input-wallet-error');
@@ -6059,6 +6123,20 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-wallet-send-confirm-opening');
   });
 
+  test('wallet send-confirm-syncing', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-confirm-syncing');
+    await expectPinnedSend(page);
+    const send = page.getByRole('region', { name: 'Send Bitcoin' });
+    await expect(send.getByText("₿2'100", { exact: true })).toBeVisible();
+    await expect(send.getByText('$2.10', { exact: true })).toBeVisible();
+    await expect(send.getByText('To bob@example.com')).toBeVisible();
+    await expect(send.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    await shotScreen(page, 'state-wallet-send-confirm-syncing');
+  });
+
   test('wallet send-confirm-wallet-error', async ({ page }) => {
     await seedWalletSend(page);
     await page.goto('/wallet?visual=send-confirm-wallet-error');
@@ -6081,6 +6159,16 @@ test.describe('screen baselines', () => {
     await expect(page.getByText('ada@21.gifts')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Set an amount' })).toBeVisible();
     await shotScreen(page, 'state-wallet-receive-opening');
+  });
+
+  test('wallet receive-syncing', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=setup-syncing');
+    await page.getByRole('button', { name: 'Receive' }).click();
+    await expect(page.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await expect(page.getByText('ada@21.gifts')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Set an amount' })).toBeVisible();
+    await shotScreen(page, 'state-wallet-receive-syncing');
   });
 
   test('wallet receive-setup-failed', async ({ page }) => {
@@ -6735,6 +6823,16 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-welcome-wallet-send-input-opening');
   });
 
+  test('welcome wallet-send-input-syncing', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-input-syncing');
+    await openWelcomeSend(page);
+    const send = page.getByRole('region', { name: 'Send Bitcoin' });
+    await expect(send.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await expect(send.getByRole('button', { name: 'Paste' })).toBeDisabled();
+    await shotScreen(page, 'state-welcome-wallet-send-input-syncing');
+  });
+
   test('welcome wallet-send-input-wallet-error', async ({ page }) => {
     await seedWalletSend(page);
     await page.goto('/welcome?visual=send-input-wallet-error');
@@ -6756,6 +6854,17 @@ test.describe('screen baselines', () => {
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     await shotScreen(page, 'state-welcome-wallet-send-confirm-opening');
+  });
+
+  test('welcome wallet-send-confirm-syncing', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-confirm-syncing');
+    await openWelcomeSend(page, '$2.10');
+    const send = page.getByRole('region', { name: 'Send Bitcoin' });
+    await expect(send.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    await shotScreen(page, 'state-welcome-wallet-send-confirm-syncing');
   });
 
   test('welcome wallet-send-confirm-wallet-error', async ({ page }) => {
@@ -7352,6 +7461,28 @@ test.describe('loans repay screens', () => {
     await shotScreen(page, 'state-loans-repay-connecting');
   });
 
+  test('state /loans/repay syncing', async ({ page }) => {
+    await loanShot(page, {
+      loans: [loanA],
+      ledgers: { 'loan-a': ledgerA },
+      visual: 'repay-syncing',
+      text: WALLET_SYNCING,
+    });
+    await shotScreen(page, 'state-loans-repay-syncing');
+  });
+
+  test('state /loans/repay syncing-who-open', async ({ page }) => {
+    await loanShot(page, {
+      loans: [loanA],
+      ledgers: { 'loan-a': ledgerA },
+      visual: 'repay-syncing',
+      text: WALLET_SYNCING,
+      pressWho: true,
+    });
+    await expect(page.getByText('Diego')).toBeVisible();
+    await shotScreen(page, 'state-loans-repay-syncing-who-open');
+  });
+
   test('state /loans/repay connecting-who-open', async ({ page }) => {
     await loanShot(page, {
       loans: [loanA],
@@ -7895,6 +8026,15 @@ test.describe('loans repay screens', () => {
       text: 'Checking your wallet…',
     });
     await shotScreen(page, 'state-loans-repay-collecting-connecting');
+  });
+
+  test('state /loans/repay collecting-syncing', async ({ page }) => {
+    await loanShot(page, {
+      loans: [collectingLoan],
+      visual: 'repay-syncing',
+      text: WALLET_SYNCING,
+    });
+    await shotScreen(page, 'state-loans-repay-collecting-syncing');
   });
 
   test('state /loans/repay collecting-setup-failed', async ({ page }) => {
@@ -9713,6 +9853,16 @@ test.describe('onboarding screens', () => {
     await expect(page.getByText('ada@21.gifts')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Welcome, Ada' })).toBeHidden();
     await shotScreen(page, 'state-welcome-wallet-receive-opening');
+  });
+
+  test('welcome wallet-receive-syncing', async ({ page }) => {
+    await seedWelcomeWallet(page);
+    await page.goto('/welcome?visual=setup-syncing');
+    await page.getByRole('button', { name: 'Receive' }).click();
+    await expect(page.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await expect(page.getByText('ada@21.gifts')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Welcome, Ada' })).toBeHidden();
+    await shotScreen(page, 'state-welcome-wallet-receive-syncing');
   });
 
   test('welcome wallet-receive-setup-failed', async ({ page }) => {
@@ -34783,6 +34933,12 @@ test.describe('welcome forum variants', () => {
     await shotScreen(page, 'state-welcome-wallet-pay-preparing');
   });
 
+  test('welcome wallet-pay-syncing', async ({ page }) => {
+    const sheet = await openWalletPaySheet(page, 'wallet-pay-syncing');
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await shotScreen(page, 'state-welcome-wallet-pay-syncing');
+  });
+
   test('welcome wallet-pay-confirm', async ({ page }) => {
     const sheet = await openWalletPaySheet(page, 'wallet-pay-confirm');
     const send = sheet.getByRole('button', { name: 'Send ₿21 · $0.02', exact: true });
@@ -47768,6 +47924,15 @@ test.describe('social recovery setup states', () => {
     await expect(page.getByRole('status')).toHaveText('Checking your wallet…');
     await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(0);
     await shotScreen(page, 'state-social-recovery-checking');
+  });
+
+  test('social recovery syncing', async ({ page }) => {
+    await seedOwner(page);
+    await openSetup(page, 'sr-syncing');
+    await expect(page.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(0);
+    await shotScreen(page, 'state-social-recovery-syncing');
   });
 
   test('social recovery share-1', async ({ page }) => {

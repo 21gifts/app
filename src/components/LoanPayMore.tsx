@@ -503,10 +503,10 @@ export function LoanPayMore({
       sharedBusy ||
       (activeAction !== null && matchingAction === null) ? null : phase === 'setupFailed' ? (
         <WalletSetupNote />
-      ) : phase === 'connecting' ? (
+      ) : phase === 'connecting' || phase === 'syncing' ? (
         <p role="status" className="flex items-center gap-2 text-sm text-app-muted">
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-          {t('wallet.payPreparing')}
+          <Loader2 aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin" />
+          {t(phase === 'syncing' ? 'wallet.syncing' : 'wallet.payPreparing')}
         </p>
       ) : (
         <p role="status" className="text-sm text-app-muted">

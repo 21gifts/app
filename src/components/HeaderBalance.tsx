@@ -24,7 +24,7 @@ const HEADER_BALANCE_BUMP_MS = 2400;
  * hover background and at least 36 px of height. While the wallet still syncs
  * and this browser kept its last balance, that figure shows with a small
  * spinner left of it (read out as **Updating…**). While the balance is on its
- * way (the wallet is connecting without a kept balance, is ready without a balance yet, or failed to
+ * way (the wallet is connecting or still syncing without a kept balance, is ready without a balance yet, or failed to
  * open and is opened again in the background), a skeleton stands in its
  * place: the same box with two bars as tall as the two text lines
  * (`aria-hidden`, not a link: the screens that need the wallet announce its

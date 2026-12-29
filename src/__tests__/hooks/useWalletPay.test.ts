@@ -189,6 +189,19 @@ describe('useWalletPay path choice', () => {
     expect(payFromWallet).not.toHaveBeenCalled();
   });
 
+  it('shows syncing while the connected wallet still syncs, then prepares by itself', async () => {
+    vi.mocked(payFromWallet).mockResolvedValue(confirmWith(async () => ({ kind: 'paid' })));
+    useWalletStore.getState().setSyncing();
+    const { result } = renderHook(() => useWalletPay(SPARK, PR, 21, 'gift'));
+    expect(result.current.view).toBe('syncing');
+    expect(payFromWallet).not.toHaveBeenCalled();
+    await act(async () => {
+      useWalletStore.getState().setReady(21_000, 'identity');
+    });
+    expect(result.current.view).toBe('confirm');
+    expect(payFromWallet).toHaveBeenCalledTimes(1);
+  });
+
   it('prepares once the account finishes the one-time wallet setup', async () => {
     process.env.NEXT_PUBLIC_BREEZ_API_KEY = 'breez-key';
     vi.mocked(payFromWallet).mockResolvedValue(confirmWith(async () => ({ kind: 'paid' })));
@@ -845,6 +858,7 @@ describe('useWalletPay visual pins', () => {
   const pins = [
     ['wallet-pay-unavailable', 'unavailable'],
     ['wallet-pay-preparing', 'preparing'],
+    ['wallet-pay-syncing', 'syncing'],
     ['wallet-pay-confirm', 'confirm'],
     ['wallet-pay-paying', 'paying'],
     ['wallet-pay-insufficient', 'insufficient'],

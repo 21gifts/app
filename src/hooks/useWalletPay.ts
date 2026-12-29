@@ -43,6 +43,8 @@ export const WALLET_PAY_BALANCE_POLL_MS = 4_000;
  *   is not configured, or the account cannot hold one).
  * - `preparing`: the wallet connects, its one-time setup runs in the
  *   background, or it reads amount and fee.
+ * - `syncing`: the wallet is connected and its first sync takes long; the slot
+ *   goes on by itself once the wallet is ready.
  * - `setupFailed`: the background wallet setup gave up; the inline setup note
  *   offers **Try again**.
  * - `confirm`: fee shown, **Send** pays.
@@ -58,6 +60,7 @@ export const WALLET_PAY_BALANCE_POLL_MS = 4_000;
 export type WalletPayView =
   | 'unavailable'
   | 'preparing'
+  | 'syncing'
   | 'confirm'
   | 'paying'
   | 'insufficient'
@@ -131,6 +134,7 @@ function preparedMatches<T extends PreparedKey>(
 const VISUAL_VIEWS: Record<string, WalletPayView> = {
   'wallet-pay-unavailable': 'unavailable',
   'wallet-pay-preparing': 'preparing',
+  'wallet-pay-syncing': 'syncing',
   'wallet-pay-confirm': 'confirm',
   'wallet-pay-paying': 'paying',
   'wallet-pay-insufficient': 'insufficient',
@@ -161,7 +165,8 @@ function visualView(): WalletPayView | null {
  * once the wallet is `ready` the slot prepares at once so the fee is shown
  * before **Send**. While the one-time wallet setup is still due the
  * slot shows `preparing`, and prepares once the setup is done; a setup that
- * gave up shows `setupFailed`. A prepared amount that differs from
+ * gave up shows `setupFailed`. While a connected wallet's first sync takes
+ * long, either wait shows `syncing`. A prepared amount that differs from
  * `amountSats`, a failed prepare, and a wallet in `error` show `failed`. A
  * wallet that leaves
  * `ready` before the send or while `insufficient` shows, or an account that
@@ -198,6 +203,7 @@ export function useWalletPay(
   flow: PayFlow,
 ): UseWalletPayResult {
   const status = useWalletStore((state) => state.status);
+  const syncing = useWalletStore((state) => state.syncing);
   const balanceSats = useWalletStore((state) => state.balanceSats);
   const account = useAuthStore((state) => state.account);
   const [phase, setPhase] = useState<Phase>('idle');
@@ -422,6 +428,8 @@ export function useWalletPay(
     view = 'unavailable';
   } else if (setupDue && setupFailed) {
     view = 'setupFailed';
+  } else if (syncing && phase === 'idle') {
+    view = 'syncing';
   } else if (setupDue && phase === 'idle') {
     view = 'preparing';
   } else if (phase === 'idle' && status === 'error') {

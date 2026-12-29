@@ -209,14 +209,18 @@ describe('useSocialRecoverySetup', () => {
     expect(result.current.back()).toBe(false);
   });
 
-  it('stops with wallet when the wallet does not open, and Try again checks again', async () => {
-    vi.mocked(ensureWalletConnected).mockRejectedValueOnce(new Error('wallet-connect'));
+  it.each([
+    ['wallet', 'the wallet does not open', new Error('wallet-connect')],
+    ['wallet', 'the wallet rejects without an error', 'closed'],
+    ['syncing', 'the wallet still syncs', new Error('wallet-syncing')],
+  ] as const)('stops with %s when %s, and Try again checks again', async (error, _why, thrown) => {
+    vi.mocked(ensureWalletConnected).mockRejectedValueOnce(thrown);
     const { result } = renderHook(() => useSocialRecoverySetup());
     act(() => {
       result.current.start();
     });
     await waitFor(() => {
-      expect(result.current.error).toBe('wallet');
+      expect(result.current.error).toBe(error);
     });
     act(() => {
       result.current.retry();
@@ -605,6 +609,7 @@ describe('useSocialRecoverySetup screenshot pins', () => {
 
   it.each([
     ['sr-checking', 'checking', null],
+    ['sr-syncing', 'checking', 'syncing'],
     ['sr-done', 'done', null],
     ['sr-mismatch', 'checking', 'mismatch'],
     ['sr-save-error', 'saving', 'save'],
@@ -652,17 +657,22 @@ describe('useSocialRecoverySetup screenshot pins', () => {
     expect(splitPhrase).not.toHaveBeenCalled();
   });
 
-  it.each(['sr-checking', 'sr-share-1', 'sr-share-2', 'sr-done', 'sr-mismatch', 'sr-save-error'])(
-    'ignores %s in a production build',
-    async (pin) => {
-      const { result } = pinned(pin, false);
-      await act(async () => {
-        await Promise.resolve();
-      });
-      expect(result.current).toMatchObject({ step: 'intro', error: null, codes: null });
-      expect(splitPhrase).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    'sr-checking',
+    'sr-syncing',
+    'sr-share-1',
+    'sr-share-2',
+    'sr-done',
+    'sr-mismatch',
+    'sr-save-error',
+  ])('ignores %s in a production build', async (pin) => {
+    const { result } = pinned(pin, false);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current).toMatchObject({ step: 'intro', error: null, codes: null });
+    expect(splitPhrase).not.toHaveBeenCalled();
+  });
 
   it('drops the fixture split after leaving the page', async () => {
     const splitting = deferred<Awaited<ReturnType<typeof splitPhrase>>>();

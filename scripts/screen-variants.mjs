@@ -662,6 +662,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/wallet',
+    id: 'balance-syncing',
+    image: 'wallet-balance-syncing.png',
+    visual: 'state-wallet-balance-syncing',
+    needle: "shotScreen(page, 'state-wallet-balance-syncing')",
+  },
+  {
+    route: '/wallet',
     id: 'balance-ready',
     image: 'wallet-balance-ready.png',
     visual: 'state-wallet-balance-ready',
@@ -708,6 +715,13 @@ export const SCREEN_VARIANTS = [
     image: 'wallet-receive-opening.png',
     visual: 'state-wallet-receive-opening',
     needle: "shotScreen(page, 'state-wallet-receive-opening')",
+  },
+  {
+    route: '/wallet',
+    id: 'receive-syncing',
+    image: 'wallet-receive-syncing.png',
+    visual: 'state-wallet-receive-syncing',
+    needle: "shotScreen(page, 'state-wallet-receive-syncing')",
   },
   {
     route: '/wallet',
@@ -1090,6 +1104,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/wallet',
+    id: 'send-input-syncing',
+    image: 'wallet-send-input-syncing.png',
+    visual: 'state-wallet-send-input-syncing',
+    needle: "shotScreen(page, 'state-wallet-send-input-syncing')",
+  },
+  {
+    route: '/wallet',
     id: 'send-input-wallet-error',
     image: 'wallet-send-input-wallet-error.png',
     visual: 'state-wallet-send-input-wallet-error',
@@ -1101,6 +1122,13 @@ export const SCREEN_VARIANTS = [
     image: 'wallet-send-confirm-opening.png',
     visual: 'state-wallet-send-confirm-opening',
     needle: "shotScreen(page, 'state-wallet-send-confirm-opening')",
+  },
+  {
+    route: '/wallet',
+    id: 'send-confirm-syncing',
+    image: 'wallet-send-confirm-syncing.png',
+    visual: 'state-wallet-send-confirm-syncing',
+    needle: "shotScreen(page, 'state-wallet-send-confirm-syncing')",
   },
   {
     route: '/wallet',
@@ -1623,6 +1651,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/wallet/payment',
+    id: 'syncing',
+    image: 'wallet-payment-syncing.png',
+    visual: 'state-wallet-payment-syncing',
+    needle: "shotScreen(page, 'state-wallet-payment-syncing')",
+  },
+  {
+    route: '/wallet/payment',
     id: 'error',
     image: 'wallet-payment-error.png',
     visual: 'state-wallet-payment-error',
@@ -1718,6 +1753,20 @@ export const SCREEN_VARIANTS = [
     image: 'loans-repay-connecting.png',
     visual: 'state-loans-repay-connecting',
     needle: 'state /loans/repay connecting',
+  },
+  {
+    route: '/loans/repay',
+    id: 'syncing',
+    image: 'loans-repay-syncing.png',
+    visual: 'state-loans-repay-syncing',
+    needle: 'state /loans/repay syncing',
+  },
+  {
+    route: '/loans/repay',
+    id: 'syncing-who-open',
+    image: 'loans-repay-syncing-who-open.png',
+    visual: 'state-loans-repay-syncing-who-open',
+    needle: 'state /loans/repay syncing-who-open',
   },
   {
     route: '/loans/repay',
@@ -2047,6 +2096,13 @@ export const SCREEN_VARIANTS = [
     image: 'loans-repay-collecting-connecting.png',
     visual: 'state-loans-repay-collecting-connecting',
     needle: 'state /loans/repay collecting-connecting',
+  },
+  {
+    route: '/loans/repay',
+    id: 'collecting-syncing',
+    image: 'loans-repay-collecting-syncing.png',
+    visual: 'state-loans-repay-collecting-syncing',
+    needle: 'state /loans/repay collecting-syncing',
   },
   {
     route: '/loans/repay',
@@ -2740,6 +2796,13 @@ export const SCREEN_VARIANTS = [
     image: 'social-recovery-checking.png',
     visual: 'state-social-recovery-checking',
     needle: "shotScreen(page, 'state-social-recovery-checking')",
+  },
+  {
+    route: '/settings/social-recovery',
+    id: 'syncing',
+    image: 'social-recovery-syncing.png',
+    visual: 'state-social-recovery-syncing',
+    needle: "shotScreen(page, 'state-social-recovery-syncing')",
   },
   {
     route: '/settings/social-recovery',
@@ -3514,6 +3577,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/welcome',
+    id: 'wallet-receive-syncing',
+    image: 'welcome-wallet-receive-syncing.png',
+    visual: 'state-welcome-wallet-receive-syncing',
+    needle: "shotScreen(page, 'state-welcome-wallet-receive-syncing')",
+  },
+  {
+    route: '/welcome',
     id: 'wallet-receive-setup-failed',
     image: 'welcome-wallet-receive-setup-failed.png',
     visual: 'state-welcome-wallet-receive-setup-failed',
@@ -3633,6 +3703,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/welcome',
+    id: 'wallet-send-input-syncing',
+    image: 'welcome-wallet-send-input-syncing.png',
+    visual: 'state-welcome-wallet-send-input-syncing',
+    needle: "shotScreen(page, 'state-welcome-wallet-send-input-syncing')",
+  },
+  {
+    route: '/welcome',
     id: 'wallet-send-input-wallet-error',
     image: 'welcome-wallet-send-input-wallet-error.png',
     visual: 'state-welcome-wallet-send-input-wallet-error',
@@ -3644,6 +3721,13 @@ export const SCREEN_VARIANTS = [
     image: 'welcome-wallet-send-confirm-opening.png',
     visual: 'state-welcome-wallet-send-confirm-opening',
     needle: "shotScreen(page, 'state-welcome-wallet-send-confirm-opening')",
+  },
+  {
+    route: '/welcome',
+    id: 'wallet-send-confirm-syncing',
+    image: 'welcome-wallet-send-confirm-syncing.png',
+    visual: 'state-welcome-wallet-send-confirm-syncing',
+    needle: "shotScreen(page, 'state-welcome-wallet-send-confirm-syncing')",
   },
   {
     route: '/welcome',
@@ -5436,6 +5520,13 @@ export const SCREEN_VARIANTS = [
     image: 'welcome-wallet-pay-preparing.png',
     visual: 'state-welcome-wallet-pay-preparing',
     needle: 'Checking your wallet…',
+  },
+  {
+    route: '/welcome',
+    id: 'wallet-pay-syncing',
+    image: 'welcome-wallet-pay-syncing.png',
+    visual: 'state-welcome-wallet-pay-syncing',
+    needle: "shotScreen(page, 'state-welcome-wallet-pay-syncing')",
   },
   {
     route: '/welcome',

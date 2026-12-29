@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Account } from '@/lib/api-types';
 import { clearSessionPhrase, rememberSessionPhrase, SESSION_PHRASE_EVENT } from '@/lib/tab-phrase';
 import type { WalletConnection, WalletSdk } from '@/lib/wallet/wallet-sdk';
-import { disconnectWallet, type WalletSdkLoader } from '@/lib/wallet/wallet-service';
+import {
+  disconnectWallet,
+  WALLET_CONNECT_TIMEOUT_MS,
+  type WalletSdkLoader,
+} from '@/lib/wallet/wallet-service';
 import {
   listenForWalletSetup,
   needsWalletSetup,
@@ -333,6 +337,45 @@ describe('runWalletSetup', () => {
     await expect(finishRetries(runWalletSetup(loadSdk))).resolves.toBe('failed');
     expect(mocks.putWallet).toHaveBeenCalledTimes(4);
     expect(useWalletStore.getState().setupFailedSession).toBe(SESSION);
+  });
+
+  it('waits for a wallet that still syncs in the same try, never as a failed one', async () => {
+    rememberSessionPhrase(MNEMONIC);
+    const { loadSdk, connection } = fakeSdk();
+    let listener!: (event: { type: string }) => void;
+    connection.addEventListener.mockImplementation(async (heard: typeof listener) => {
+      listener = heard;
+      return 'listener';
+    });
+    connection.getInfo.mockImplementationOnce(() => new Promise<never>(() => undefined));
+    const run = runWalletSetup(loadSdk);
+    // Three waits of 30 s and all retry pauses: far more than four failed tries.
+    await vi.advanceTimersByTimeAsync(3 * WALLET_CONNECT_TIMEOUT_MS + 25_000);
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'connecting',
+      syncing: true,
+      setupFailedSession: null,
+    });
+    expect(mocks.putWallet).not.toHaveBeenCalled();
+    listener({ type: 'synced' });
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(run).resolves.toBe('done');
+    expect(loadSdk).toHaveBeenCalledTimes(1);
+    expect(mocks.putWallet).toHaveBeenCalledTimes(1);
+    expect(useWalletStore.getState().setupFailedSession).toBeNull();
+  });
+
+  it('stops waiting for a syncing wallet once the session changed', async () => {
+    rememberSessionPhrase(MNEMONIC);
+    const { loadSdk, connection } = fakeSdk();
+    connection.getInfo.mockImplementation(() => new Promise<never>(() => undefined));
+    const run = runWalletSetup(loadSdk);
+    await flush();
+    useAuthStore.setState({ session: 'other' });
+    await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS);
+    await expect(run).resolves.toBe('superseded');
+    expect(mocks.putWallet).not.toHaveBeenCalled();
+    expect(useWalletStore.getState().setupFailedSession).toBeNull();
   });
 
   it('is superseded during a retry pause without recording a failure', async () => {

@@ -1373,6 +1373,10 @@ describe('LoanPayMore', () => {
       <LoanPayMore {...common} phase="connecting" sundayRest={false} showWalletStatus />,
     );
     expect(screen.getByRole('status').textContent).toBe('Checking your wallet…');
+    view.rerender(<LoanPayMore {...common} phase="syncing" sundayRest={false} showWalletStatus />);
+    expect(screen.getByRole('status').textContent).toBe(
+      'Your wallet is still syncing. This can take a few minutes. Your money is safe.',
+    );
     view.rerender(
       <LoanPayMore
         {...common}

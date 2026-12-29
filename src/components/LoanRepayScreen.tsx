@@ -598,10 +598,11 @@ export function LoanRepayScreen(): ReactElement {
       );
       break;
     case 'connecting':
+    case 'syncing':
       payArea = (
         <p role="status" className="flex items-center justify-center gap-2 text-sm text-app-muted">
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-          {t('wallet.payPreparing')}
+          <Loader2 aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin" />
+          {t(repay.phase === 'syncing' ? 'wallet.syncing' : 'wallet.payPreparing')}
         </p>
       );
       break;

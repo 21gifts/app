@@ -21,6 +21,13 @@ import {
 } from '@/lib/stats-money';
 import type { PayFlow } from '@/lib/wallet/payment-failure';
 
+/** Catalog key of the line under the spinner of each view that waits. */
+const PROGRESS_COPY = {
+  preparing: 'wallet.payPreparing',
+  syncing: 'wallet.syncing',
+  paying: 'wallet.paying',
+} as const;
+
 /** Props for {@link WalletPay}. */
 export interface WalletPayProps {
   /** Request the api issued for the in-app wallet, or `null`/`undefined` when it issued none. */
@@ -70,7 +77,8 @@ export interface WalletPayProps {
  * payment, the slot prepares again and shows the pay button.
  * While the one-time wallet setup is still due, the progress line shows until
  * it is done, and a setup that gave up shows the inline setup note with
- * **Try again**. Without a wallet the member can use here it says so, and a
+ * **Try again**. A connected wallet whose first sync takes long says so
+ * (`wallet.syncing`) in the progress line. Without a wallet the member can use here it says so, and a
  * failed prepare offers **Try again**. It never shows an invoice QR or hands
  * the payment to another wallet. A payment that did not go out is reported
  * under `flow`.
@@ -141,12 +149,13 @@ export function WalletPay({
       case 'setupFailed':
         return <WalletSetupNote />;
       case 'preparing':
+      case 'syncing':
       case 'paying':
         return (
           <div className="flex flex-col items-center gap-2">
             <Loader2 aria-hidden="true" className="h-6 w-6 animate-spin text-app-subtle" />
             <p role="status" className="text-center text-sm text-app-muted">
-              {t(view === 'preparing' ? 'wallet.payPreparing' : 'wallet.paying')}
+              {t(PROGRESS_COPY[view])}
             </p>
           </div>
         );

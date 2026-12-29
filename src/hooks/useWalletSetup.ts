@@ -13,8 +13,11 @@ const SETUP_FAILED_PINS = new Set([
   'pos-setup-failed',
 ]);
 
-/** Screenshot pin that shows a money screen while the background setup is still due. */
-const SETUP_PENDING_PIN = 'setup-pending';
+/**
+ * Screenshot pins that show a money screen while the background setup is
+ * still due: the wallet opens, or it is connected and still syncs.
+ */
+const SETUP_PENDING_PINS = new Set(['setup-pending', 'setup-syncing']);
 
 /** State and action of the inline wallet setup note on money screens. */
 export interface UseWalletSetupResult {
@@ -42,14 +45,14 @@ export function walletSetupPin(): boolean {
  * setup gave up for the current session while the account still needs it,
  * and the **Try again** of the inline setup note. The setup itself runs in the
  * background (`listenForWalletSetup`); there is no dialog. In a Playwright
- * build only, `?visual=setup-pending` pins `due` and a setup-note pin pins
- * `failed`; a pinned note leaves the action inert.
+ * build only, `?visual=setup-pending` and `?visual=setup-syncing` pin `due`
+ * and a setup-note pin pins `failed`; a pinned note leaves the action inert.
  *
  * @returns Whether the setup is due, whether the note shows, and its retry action.
  */
 export function useWalletSetup(): UseWalletSetupResult {
   const [pinned] = useState(walletSetupPin);
-  const [pendingPinned] = useState(() => visualPin() === SETUP_PENDING_PIN);
+  const [pendingPinned] = useState(() => SETUP_PENDING_PINS.has(visualPin() ?? ''));
   const failedSession = useWalletStore((state) => state.setupFailedSession);
   const session = useAuthStore((state) => state.session);
   const due = useAuthStore((state) => needsWalletSetup(state.account));

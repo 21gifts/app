@@ -86,6 +86,7 @@ function walletWith(status: UseWalletResult['status']): UseWalletResult {
     balanceSats: null,
     retry: vi.fn(),
     downloading: false,
+    syncing: false,
     setupFailed: false,
     retrying: false,
     keptBalanceSats: null,

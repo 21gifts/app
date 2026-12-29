@@ -203,6 +203,9 @@ describe('useLoanRepay wallet state', () => {
       useLoanRepay({ reload: vi.fn(async () => body([loan()])) }),
     );
     expect(connecting.result.current.phase).toBe('connecting');
+    act(() => useWalletStore.getState().setSyncing());
+    expect(connecting.result.current.phase).toBe('syncing');
+    act(() => useWalletStore.setState({ syncing: false }));
     connecting.unmount();
 
     process.env.NEXT_PUBLIC_BREEZ_API_KEY = 'key';
@@ -2839,6 +2842,7 @@ describe('useLoanRepay visual pins', () => {
   const pins = [
     ['repay-ready', 'idle', 21_000],
     ['repay-connecting', 'connecting', null],
+    ['repay-syncing', 'syncing', null],
     ['repay-setup-failed', 'setupFailed', null],
     ['repay-short', 'idle', 600],
     ['repay-fee-gap', 'idle', 1_000],

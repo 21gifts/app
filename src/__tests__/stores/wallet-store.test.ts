@@ -67,6 +67,34 @@ describe('useWalletStore', () => {
     }
   });
 
+  it('setSyncing shows a connected wallet that still syncs; every other status change clears it', () => {
+    process.env.NEXT_PUBLIC_BREEZ_API_KEY = 'test-breez-api-key';
+    for (const clear of [
+      (): void => useWalletStore.getState().setReady(21_000, IDENTITY),
+      (): void => useWalletStore.getState().setConnecting(),
+      (): void => useWalletStore.getState().setKept(21_000),
+      (): void => useWalletStore.getState().setError(),
+      (): void => useWalletStore.getState().reset(),
+    ]) {
+      useWalletStore.getState().setError();
+      useWalletStore.getState().setRetrying(true);
+      const syncCount = useWalletStore.getState().syncCount;
+      useWalletStore.getState().setSyncing();
+      expect(useWalletStore.getState()).toMatchObject({
+        status: 'connecting',
+        syncing: true,
+        keptBalanceSats: null,
+        balanceSats: null,
+        identityPubkey: null,
+        retrying: false,
+        downloading: false,
+        syncCount,
+      });
+      clear();
+      expect(useWalletStore.getState().syncing).toBe(false);
+    }
+  });
+
   it('setReady records balance and identity', () => {
     process.env.NEXT_PUBLIC_BREEZ_API_KEY = 'test-breez-api-key';
     useWalletStore.getState().reset();

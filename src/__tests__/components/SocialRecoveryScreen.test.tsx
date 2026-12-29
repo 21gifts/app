@@ -266,6 +266,21 @@ describe('SocialRecoveryScreen', () => {
     await screen.findByRole('heading', { level: 2, name: 'Person 1' });
   });
 
+  it('says as a status that the wallet still syncs, and Try again checks again', async () => {
+    vi.mocked(ensureWalletConnected).mockRejectedValueOnce(new Error('wallet-syncing'));
+    renderWithLocale(<SocialRecoveryScreen />);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByText(
+      'Your wallet is still syncing. This can take a few minutes. Your money is safe.',
+    );
+    expect(screen.getByRole('status').textContent).toBe(
+      'Your wallet is still syncing. This can take a few minutes. Your money is safe.',
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('heading', { level: 2, name: 'Person 1' });
+  });
+
   it('stops for words that do not open this account’s wallet, with no Try again', async () => {
     vi.mocked(ensureWalletConnected).mockResolvedValue(`03${'b'.repeat(64)}`);
     renderWithLocale(<SocialRecoveryScreen />);

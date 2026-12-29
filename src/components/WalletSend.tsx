@@ -143,7 +143,9 @@ function StepBox({
  * need it: a text the wallet reads keeps the camera off and shows
  * **Opening your wallet…** under the spinner until it is read, and the
  * `quote` step shows amount and recipient with that line where the fee goes
- * until the payment is prepared. When the wallet could not be opened, both
+ * until the payment is prepared. A connected wallet whose first sync takes
+ * long says that it still syncs (`wallet.syncing`) in place of that line.
+ * When the wallet could not be opened, both
  * show **Your wallet could not be opened. Please try again.** with
  * **Try again** instead (filled on the input camera, secondary on the quote
  * step), and continue on their own once it is open.
@@ -413,9 +415,9 @@ export function WalletSend({ send, manualEntry, onManualEntry }: WalletSendProps
         ) : busy && !manualEntry ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-8">
             <Loader2 aria-hidden="true" className="h-10 w-10 animate-spin text-white" />
-            {send.walletWait === 'opening' ? (
+            {send.walletWait !== null ? (
               <p role="status" className="text-center text-lg font-medium text-white">
-                {t('wallet.connecting')}
+                {t(send.walletWait === 'syncing' ? 'wallet.syncing' : 'wallet.connecting')}
               </p>
             ) : null}
           </div>
@@ -723,7 +725,7 @@ export function WalletSend({ send, manualEntry, onManualEntry }: WalletSendProps
           <div className="flex flex-col items-center gap-2">
             <Loader2 aria-hidden="true" className="h-6 w-6 animate-spin text-app-subtle" />
             <p role="status" className="text-center text-sm text-app-muted">
-              {t('wallet.connecting')}
+              {t(send.walletWait === 'syncing' ? 'wallet.syncing' : 'wallet.connecting')}
             </p>
           </div>
         )}

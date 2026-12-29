@@ -38,9 +38,11 @@ let runCounter = 0;
 let balanceReadCounter = 0;
 
 /**
- * Maximum wait for a connect attempt once the wallet code is loaded:
- * connecting and the first synchronized balance read. Downloading the wallet
- * code is not part of it.
+ * Maximum wait for the connection once the wallet code is loaded; downloading
+ * the wallet code is not part of it. A wallet that is connected by then may go
+ * on with its first sync ({@link WALLET_SYNC_STALL_MS}); without a kept balance
+ * the store then shows `syncing`. Callers that wait for an open wallet wait at
+ * most this long too.
  */
 export const WALLET_CONNECT_TIMEOUT_MS = 30_000;
 
@@ -54,15 +56,16 @@ const loadedLoaders = new WeakSet<WalletSdkLoader>();
 let writtenReadCounter = 0;
 
 /**
- * How long a shown kept balance waits for `synced` after the first synchronized
- * read answered without it: long enough for the SDK's next own sync, about a
- * minute later. Then the open fails and the automatic retries reconnect.
+ * How long a wallet that {@link awaitsSync | awaits its sync} waits for `synced`
+ * after the first synchronized read answered without it: long enough for the
+ * SDK's next own sync, about a minute later. Then the open fails and the
+ * automatic retries reconnect.
  */
 export const WALLET_RESYNC_WAIT_MS = 90_000;
 
 /**
- * How long a connection may show the kept balance while its first synchronized
- * read has not answered. Far longer than claiming many pending transfers takes,
+ * How long a connected wallet may take for its first sync, with or without a
+ * kept balance to show. Far longer than claiming many pending transfers takes,
  * so it ends only a sync that hangs; transfers claimed until then stay claimed.
  */
 export const WALLET_SYNC_STALL_MS = 300_000;
@@ -141,17 +144,31 @@ let openInProgress: { run: number; startedAt: number } | null = null;
 let syncedRun: number | null = null;
 
 /**
- * True while the kept balance is shown and the connection of `run` has not
- * reported `synced`. The SDK answers an `ensureSynced` read also after a sync
- * that failed, with the balance it kept; while this is true such an answer is
- * not a synced one. The SDK syncs again by itself about once a minute; an open
- * that sees no `synced` for {@link WALLET_RESYNC_WAIT_MS} after such an answer fails.
+ * True while the kept balance or the `syncing` state is shown and the
+ * connection of `run` has not reported `synced`. The SDK answers an
+ * `ensureSynced` read also after a sync that failed, with the balance it kept,
+ * which holds only a part while a first sync still claims transfers; while this
+ * is true such an answer is not a synced one. The SDK syncs again by itself
+ * about once a minute; an open that sees no `synced` for
+ * {@link WALLET_RESYNC_WAIT_MS} after such an answer fails.
  *
  * @param run - Run number that owns the connection.
  * @returns Whether a balance read of this run must not count as synced.
  */
 function awaitsSync(run: number): boolean {
-  return syncedRun !== run && useWalletStore.getState().keptBalanceSats !== null;
+  const { keptBalanceSats, syncing } = useWalletStore.getState();
+  return syncedRun !== run && (keptBalanceSats !== null || syncing);
+}
+
+/**
+ * True from the start of the open of `run` until the wallet is ready, the open
+ * failed, or another run replaced it.
+ *
+ * @param run - Run number of the open.
+ * @returns Whether that open is still in progress.
+ */
+function isOpening(run: number): boolean {
+  return run === runCounter && openInProgress?.run === run;
 }
 
 /** `localStorage` key of the {@link KeptWallet} record. */
@@ -713,7 +730,7 @@ async function dropConnection(): Promise<void> {
  * @param conn - Connection to query.
  * @param options - Set `ensureSynced` for the first read after connecting.
  * @returns Resolves after `setReady`, when the run or read is stale, or without
- *   a write while the kept balance still {@link awaitsSync | awaits its sync}.
+ *   a write while the wallet still {@link awaitsSync | awaits its sync}.
  */
 async function readBalance(
   run: number,
@@ -766,7 +783,7 @@ async function showKeptBalance(run: number, conn: WalletConnection): Promise<voi
   try {
     const info = await conn.getInfo();
     // Superseded, failed, or already ready with the synced balance.
-    if (run !== runCounter || openInProgress?.run !== run) {
+    if (!isOpening(run)) {
       return;
     }
     if (info.identityPubkey === kept.identityPubkey && (info.balanceSats !== 0 || kept.zero)) {
@@ -817,9 +834,9 @@ type WalletOpenStage = 'sdk_load' | 'connect' | 'first_sync' | 'deadline';
  * ready again or was disconnected, so the automatic retries and **Try again**
  * stay silent.
  *
- * @param reason - `timeout` after the connect deadline, or at `first_sync` when no sync succeeded
- *   while the kept balance showed; `error` when loading,
- *   connecting, or the first read failed.
+ * @param reason - `timeout` at `deadline` without a connection at the connect deadline, or at
+ *   `first_sync` when a connected wallet did not finish its first sync in time; `error` when
+ *   loading, connecting, or the first read failed.
  * @param stage - Where the open stopped.
  * @param startedAt - `Date.now()` when the attempt started.
  * @param failed - `errorCause` of what the failed step rejected with, or
@@ -1076,7 +1093,8 @@ export function announceReceivedForE2e(payment: WalletPayment): void {
 /**
  * One connect attempt; see {@link connectWallet}. A quiet attempt is an
  * automatic retry: the store stays at `error` while it runs, and only the
- * kept balance or a success changes it.
+ * kept balance, a first sync that goes on past the deadline (`syncing`), or a
+ * success changes it.
  *
  * @param loadSdk - SDK loader.
  * @param quiet - Whether this is an automatic retry.
@@ -1128,15 +1146,17 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
     let stage: WalletOpenStage = 'connect';
     // Unset until the first read answered. A read that did not count as synced leaves it to `synced`.
     let rememberKnown: (() => void) | null = null;
-    // Ends the open after `ms` when the kept balance still waits for its sync then.
-    const failUnsynced = (ms: number): ReturnType<typeof setTimeout> =>
-      setTimeout(() => {
-        if (run === runCounter && awaitsSync(run)) {
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    // Ends a connected open that is still not ready after `ms`. Replaces the limit set before.
+    const limitSync = (ms: number): void => {
+      clearTimeout(limit);
+      limit = setTimeout(() => {
+        if (isOpening(run)) {
           reportWalletOpenFailure('timeout', 'first_sync', startedAt, null);
           void failRun(run);
         }
       }, ms);
-    let stalled: ReturnType<typeof setTimeout> | undefined;
+    };
     try {
       const next = await traceWallet('wallet.connect', () =>
         sdk.connect(mnemonic, apiKey, appHost()),
@@ -1151,7 +1171,7 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
       }
       connection = next;
       void showKeptBalance(run, next);
-      stalled = failUnsynced(WALLET_SYNC_STALL_MS);
+      limitSync(WALLET_SYNC_STALL_MS);
       configureWalletSettingsOnce(next, true);
       await next.addEventListener((event) => {
         if (run === runCounter && connection === next) {
@@ -1168,9 +1188,10 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
       stage = 'first_sync';
       await traceWallet('wallet.sync.first', () => readBalance(run, next, { ensureSynced: true }));
       if (awaitsSync(run)) {
-        const limit = failUnsynced(WALLET_RESYNC_WAIT_MS);
+        limitSync(WALLET_RESYNC_WAIT_MS);
         rememberKnown = () => {
-          clearTimeout(limit);
+          // Synced: only the balance read it starts is still awaited.
+          limitSync(WALLET_RESYNC_WAIT_MS);
           void rememberKnownPayments(run, next, mnemonic);
         };
       } else {
@@ -1182,7 +1203,11 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
       }
       await failRun(run);
     } finally {
-      clearTimeout(stalled);
+      // A first read overtaken by a newer one that has not answered leaves the wallet opening: the
+      // limit then stays, since the deadline no longer ends a connected open.
+      if (!isOpening(run)) {
+        clearTimeout(limit);
+      }
     }
   })();
   const result: void | typeof timeoutSentinel = await Promise.race([attempt, deadline]);
@@ -1196,6 +1221,11 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
   const { status, keptBalanceSats } = useWalletStore.getState();
   // With the kept balance on screen the open goes on: a sync that claims many transfers takes longer.
   if (run === runCounter && status === waiting && keptBalanceSats === null) {
+    if (connection !== null) {
+      // Connected (this run's: an open drops the one before it): the sync goes on, up to its own limit.
+      useWalletStore.getState().setSyncing();
+      return;
+    }
     reportWalletOpenFailure('timeout', 'deadline', startedAt, null);
     void failRun(run);
   }
@@ -1206,16 +1236,16 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
  * code is downloaded first, without a deadline: while it downloads for the
  * first time in this page the store is `connecting` with `downloading` set,
  * and a retry or a second call waits on the same download instead of starting
- * another. Connecting and the first synchronized balance read then share the
- * {@link WALLET_CONNECT_TIMEOUT_MS} deadline. A timeout moves a
- * still-connecting wallet to `error`, but leaves a wallet made ready by a
- * synchronized refresh unchanged. Once connected, a wallet that finished a
- * sync in this browser before shows its kept balance at once
- * (`keptBalanceSats`, still `connecting`); the deadline then does not end the
- * open. Only a read after a `synced` event replaces the kept balance. A read
+ * another. Connecting then has the {@link WALLET_CONNECT_TIMEOUT_MS} deadline:
+ * without a connection by then the wallet moves to `error`. Once connected,
+ * the first synchronized balance read may take longer. A wallet that finished
+ * a sync in this browser before shows its kept balance at once
+ * (`keptBalanceSats`, still `connecting`); one without a kept balance shows
+ * `syncing` from the deadline on, also when an automatic retry got that far.
+ * From either on, only a read after a `synced` event makes the wallet ready. A read
  * that rejects ends the open, and so does {@link WALLET_RESYNC_WAIT_MS} without
  * that event after the synchronized read answered, or
- * {@link WALLET_SYNC_STALL_MS} without an answer. A failed download is a failed open like any
+ * {@link WALLET_SYNC_STALL_MS} after connecting without an answer. A failed download is a failed open like any
  * other; the next attempt downloads again in the same page. No-ops when either
  * input is missing. Never rejects; failures end in the store.
  *
@@ -1346,9 +1376,11 @@ export function listenForWalletPhrase(loadSdk: WalletSdkLoader = loadWalletSdk):
 }
 
 /**
- * Waits until the wallet store leaves `connecting`. While the kept balance is
- * shown no deadline ends the open, so this wait then has its own of
- * {@link WALLET_CONNECT_TIMEOUT_MS}; the wallet itself goes on opening.
+ * Waits until the wallet store leaves `connecting`, at most
+ * {@link WALLET_CONNECT_TIMEOUT_MS}: a connected wallet may sync far longer, so
+ * the open's own limits do not bound this wait. Time in which the wallet code
+ * still downloads does not count, as for the open. The wallet itself goes on
+ * opening after the wait ended.
  *
  * @returns The identity public key when the wallet is ready, otherwise `null`.
  */
@@ -1357,11 +1389,7 @@ function settledIdentity(): Promise<string | null> {
     let limit: ReturnType<typeof setTimeout> | undefined;
     const settle = (state: ReturnType<typeof useWalletStore.getState>): boolean => {
       if (state.status === 'connecting') {
-        if (state.keptBalanceSats === null) {
-          // Not shown yet, or a newer open replaced the one that showed it: that open has its deadline.
-          clearTimeout(limit);
-          limit = undefined;
-        } else {
+        if (!state.downloading) {
           limit ??= setTimeout(() => {
             unsubscribe();
             resolve(null);
@@ -1386,13 +1414,16 @@ function settledIdentity(): Promise<string | null> {
 
 /**
  * Makes sure the wallet is connected from the tab phrase, reusing a ready or
- * in-flight connection, and returns its identity public key.
+ * in-flight connection, and returns its identity public key. Waits at most
+ * {@link WALLET_CONNECT_TIMEOUT_MS} after the wallet code is loaded; a wallet
+ * that is connected but still syncs then goes on opening, and calling this
+ * again joins it.
  *
  * @param loadSdk - SDK loader forwarded to {@link connectWallet}.
  * @returns The wallet identity public key.
- * @throws Error `wallet-connect` when the wallet could not be opened (no key,
- * no tab phrase, a failed connection, or a sync that takes too long while the
- * kept balance is shown).
+ * @throws Error `wallet-syncing` when the wait ended while the connected wallet
+ * still syncs: not a failure, try again; Error `wallet-connect` when the wallet
+ * could not be opened (no key, no tab phrase, or a failed connection).
  */
 export async function ensureWalletConnected(
   loadSdk: WalletSdkLoader = loadWalletSdk,
@@ -1404,7 +1435,9 @@ export async function ensureWalletConnected(
   }
   const identity = await settledIdentity();
   if (identity === null || connection === null) {
-    throw new Error('wallet-connect');
+    // `connecting` with a connection: only the wait ended, the first sync goes on.
+    const syncs = connection !== null && useWalletStore.getState().status === 'connecting';
+    throw new Error(syncs ? 'wallet-syncing' : 'wallet-connect');
   }
   return identity;
 }
@@ -1416,7 +1449,8 @@ export async function ensureWalletConnected(
  * @param loadSdk - SDK loader forwarded to {@link ensureWalletConnected}.
  * @returns The wallet's Spark address.
  * @throws Error `wallet-connect` when the wallet could not be opened or closed
- *   meanwhile; otherwise the SDK's error.
+ *   meanwhile; Error `wallet-syncing` when it still syncs after the wait of
+ *   {@link ensureWalletConnected}; otherwise the SDK's error.
  */
 export async function receiveWalletSparkAddress(
   loadSdk: WalletSdkLoader = loadWalletSdk,
@@ -1547,7 +1581,8 @@ export async function claimWalletDeposit(
  * @param loadSdk - SDK loader forwarded to {@link ensureWalletConnected}.
  * @returns The signature hex.
  * @throws Error `wallet-connect` when the wallet could not be opened or closed
- *   meanwhile; otherwise the SDK's error. The text and the signature are not logged.
+ *   meanwhile; Error `wallet-syncing` when it still syncs after the wait of
+ *   {@link ensureWalletConnected}; otherwise the SDK's error. The text and the signature are not logged.
  */
 export async function signWithWallet(
   message: string,
@@ -1875,8 +1910,9 @@ function payRoute(
  * That read also updates the store while it is the latest read; when a newer
  * read already wrote the store, the check uses that newer balance, so the
  * check matches the balance shown. While a newer read is still pending, the
- * check uses this read. While the kept balance is shown and that sync failed,
- * the payment is refused (`failed`). The returned `send` pays it once and then refreshes
+ * check uses this read. While the kept balance or the `syncing` state is shown and that sync failed,
+ * the payment is refused (`failed`), and so it is when a wallet that is not ready and shows no kept
+ * balance has not synced within {@link WALLET_CONNECT_TIMEOUT_MS}. The returned `send` pays it once and then refreshes
  * the balance while its connection is still the current one. For a
  * base-chain address the balance must cover the amount and the lowest fee,
  * and `send` takes a speed: it refuses a speed the balance does not cover
@@ -1967,12 +2003,18 @@ export async function payFromWallet(request: WalletPayRequest): Promise<WalletPa
   try {
     balanceReadCounter += 1;
     const read = balanceReadCounter;
-    const info = await trackRead(conn.getInfo({ ensureSynced: true }));
+    const { status, keptBalanceSats } = useWalletStore.getState();
+    const reading = trackRead(conn.getInfo({ ensureSynced: true }));
+    // The first sync may go on for minutes; a payment does not wait that long to go out unasked.
+    const info =
+      status === 'ready' || keptBalanceSats !== null
+        ? await reading
+        : await withTimeout(reading, WALLET_CONNECT_TIMEOUT_MS);
     if (connection !== conn) {
       return { kind: 'failed', failure: failureOf('prepare', 'disconnected', feeSats) };
     }
-    if (awaitsSync(runCounter)) {
-      // The sync behind this answer failed: nothing is decided on the kept balance.
+    if (info === null || awaitsSync(runCounter)) {
+      // No synced answer in time, or the sync behind it failed: nothing is decided on that balance.
       return { kind: 'failed', failure: failureOf('prepare', 'balance_read', feeSats) };
     }
     let balanceSats = info.balanceSats;
