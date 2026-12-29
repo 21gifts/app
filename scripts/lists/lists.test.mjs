@@ -409,7 +409,7 @@ test('a release names the runs that ran before a shared file changed, and none i
     assert.equal(code, 0);
     assert.match(text, /^0 of 2 /);
     assert.equal(check('--due').text, '');
-    const [, note] = text.split('(a note, they are not due)');
+    const [, note] = text.split('(a note, that alone makes none due)');
     return [...note.matchAll(/^- (\w+): (\S+) \([0-9a-f]{8}\)$/gm)].map(
       ([, name, file]) => `${name} ${file}`,
     );

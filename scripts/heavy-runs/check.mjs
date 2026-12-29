@@ -282,7 +282,7 @@ function report({ due, ignored, wrong, rows, touched, shared }) {
           ),
           ...section('Changed shared files (a note, they touch no run by themselves)', shared),
         ]
-      : section('Ran before a shared file changed (a note, they are not due)', shared)),
+      : section('Ran before a shared file changed (a note, that alone makes none due)', shared)),
   ].join('\n');
 }
 
