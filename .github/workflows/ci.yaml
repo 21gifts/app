@@ -47,9 +47,6 @@ jobs:
       - name: Test the lists of heavy test runs and response times
         run: node --test scripts/lists/lists.test.mjs
 
-      - name: Test the release
-        run: node --test scripts/release/release.test.mjs
-
   check:
     name: Typecheck, Handbook, E2E-check, Screenshots, Test (100% coverage), Build
     runs-on: ubuntu-latest
@@ -131,48 +128,51 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Only develop is released: a pull request of another branch into main, or a manual start on
+      # one, never gets a green check here. The shell compares, because GitHub ignores upper case.
+      - name: Only develop is released
+        if: env.IS_RELEASE == 'true'
+        env:
+          SOURCE: ${{ github.event_name == 'pull_request' && format('{0}:refs/heads/{1}', github.event.pull_request.head.repo.full_name, github.head_ref) || format('{0}:{1}', github.repository, github.ref) }}
+        run: |
+          echo "${SOURCE}"
+          test "${SOURCE}" = "${GITHUB_REPOSITORY}:refs/heads/develop"
+
       # The head itself, not its merge commit: its history shows which result was entered after
       # which change. The history comes without the contents of the files, which hold every old
       # screenshot; the comparison loads the changed ones it needs.
       - name: Fetch the history of the pull request
         id: history
         env:
-          BASE_REF: ${{ github.base_ref || 'develop' }}
+          BASE_REF: ${{ env.IS_RELEASE == 'true' && 'main' || github.base_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          git fetch --quiet --no-tags --filter=blob:none --unshallow origin "${HEAD_SHA}" "+refs/heads/${BASE_REF}:refs/remotes/origin/base" "+refs/heads/develop:refs/remotes/origin/develop" "+refs/heads/main:refs/remotes/origin/main" "+refs/heads/release/*:refs/remotes/origin/release/*"
-          cp scripts/release/release.mjs "${RUNNER_TEMP}/release.mjs"
+          git fetch --quiet --no-tags --filter=blob:none --unshallow origin "${HEAD_SHA}" "+refs/heads/${BASE_REF}:refs/remotes/origin/base"
           git checkout --quiet --detach "${HEAD_SHA}"
           git diff --shortstat origin/base...HEAD -- src docs 'e2e/*.ts'
 
-      # A result of a release was measured on older code than develop has. The script is the one of
-      # the merge: the branch may be older than it.
-      - name: No results of a release
-        if: env.IS_RELEASE != 'true'
-        run: node "${RUNNER_TEMP}/release.mjs" results origin/base
+      # Main may have something develop lacks, a rollback for example: then the merge would bring
+      # other files to production than those judged here. A conflict is refused as well.
+      - name: The merge into main gives the files of develop
+        if: env.IS_RELEASE == 'true'
+        run: |
+          merged="$(git merge-tree --write-tree --no-messages origin/base HEAD)"
+          git diff --stat HEAD "${merged}"
+          test "${merged}" = "$(git rev-parse 'HEAD^{tree}')"
 
       # A release into main has no change of its own.
       - name: Results of the touched heavy test runs
-        if: ${{ !cancelled() && steps.history.outcome == 'success' && env.IS_RELEASE != 'true' }}
+        if: env.IS_RELEASE != 'true'
         run: node scripts/heavy-runs/check.mjs --base origin/base
 
       - name: Response times of the touched pages and route handlers
         if: ${{ !cancelled() && steps.history.outcome == 'success' && env.IS_RELEASE != 'true' }}
         run: node scripts/response-times/check.mjs --base origin/base
 
-      # The files that go to production are those of one commit of develop, the ones the results are
-      # of. Release 780 was opened from develop itself, before there were branches of releases, and
-      # is judged by its rows alone.
-      - name: The fixed state of a release
-        if: env.IS_RELEASE == 'true' && github.event.pull_request.number != 780
-        env:
-          BRANCH: ${{ github.head_ref || github.ref_name }}
-        run: node scripts/release/release.mjs check HEAD "${BRANCH}"
-
-      # A release needs every row of both lists: green, within the bound, at most 72 hours old and,
-      # for a test run, not older than the last change of a shared file - or validly ignored.
+      # A release needs every row of both lists: green, within the bound, at most 72 hours old or
+      # validly ignored.
       - name: Every heavy test run, for a release
-        if: ${{ !cancelled() && steps.history.outcome == 'success' && env.IS_RELEASE == 'true' }}
+        if: env.IS_RELEASE == 'true'
         run: node scripts/heavy-runs/check.mjs
 
       - name: Every response time, for a release
