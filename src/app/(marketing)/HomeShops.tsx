@@ -10,8 +10,7 @@ import type { PublicShop } from '@/lib/api-types';
 import { countryDisplayName } from '@/lib/countries';
 import { forumPhotoSrc } from '@/lib/forum-photo';
 import type { Locale } from '@/lib/locale';
-import { getCatalog } from '@/lib/messages';
-import { translate } from '@/lib/translate';
+import { useTranslations } from '@/components/LocaleProvider';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
@@ -803,6 +802,10 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
   const startedOnMap = useRef(true);
   const localeRef = useRef(locale);
   localeRef.current = locale;
+  // From the provider: importing the catalogs here would send every language to the browser.
+  const { t } = useTranslations();
+  const translateRef = useRef(t);
+  translateRef.current = t;
   const closeLabelRef = useRef(copy.closePopup);
   closeLabelRef.current = copy.closePopup;
   const loaded = shops !== null;
@@ -929,9 +932,7 @@ export function HomeShops({ copy, locale }: { copy: HomeShopsCopy; locale: Local
           button.textContent = String(group.length);
           button.setAttribute(
             'aria-label',
-            translate(getCatalog(localeRef.current), 'homeShops.clusterCount', {
-              count: group.length,
-            }),
+            translateRef.current('homeShops.clusterCount', { count: group.length }),
           );
           if (targetPin === activePin) focusTarget = button;
           clusterPinsRef.current.set(button, targetPin);
