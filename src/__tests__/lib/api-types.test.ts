@@ -1928,10 +1928,23 @@ describe('accountSchema', () => {
       expect(parsed?.shopPaymentRequiredSats).toBeUndefined();
     });
 
+    it.each([0, 150, null])('accepts %s for the sats the shop has not received', (pending) => {
+      const funding = { ...base, shopPaymentPendingSats: pending };
+      expect(accountSchema.parse({ ...account, funding }).funding).toEqual(funding);
+    });
+
+    it('leaves the pending sats undefined when an older api omits them', () => {
+      const parsed = accountSchema.parse({ ...account, funding: base }).funding;
+      expect(parsed?.shopPaymentPendingSats).toBeUndefined();
+    });
+
     it.each([
       ['shopPaymentSats', -1],
       ['shopPaymentSats', 1.5],
       ['shopPaymentSats', '200'],
+      ['shopPaymentPendingSats', -1],
+      ['shopPaymentPendingSats', 1.5],
+      ['shopPaymentPendingSats', '150'],
       ['shopPaymentRequiredSats', -1],
       ['shopPaymentRequiredSats', 0.5],
       ['shopPaymentRequiredSats', '500'],

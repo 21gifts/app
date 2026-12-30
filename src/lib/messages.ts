@@ -1651,6 +1651,12 @@ const en = {
   'funding.payoutToday.shopPaymentAmount':
     'Your payments in 21.gifts shops yesterday and today must add up to at least {required}, half of your daily gift.',
   'funding.payoutToday.shopPaymentProgress': 'Spent so far: {paid}. Still missing: {missing}.',
+  'funding.payoutToday.shopPaymentProgressWaiting':
+    'Spent so far: {paid}. {pending} is paid and waiting for the shop to receive it. It counts as soon as it arrives.',
+  'funding.payoutToday.shopPaymentProgressPending':
+    'Spent so far: {paid}. {pending} is paid and waiting for the shop to receive it. It counts as soon as it arrives. Once it has arrived, {missing} is still missing.',
+  'funding.payoutToday.shopPaymentWaiting':
+    '{pending} is paid and waiting for the shop to receive it. It counts as soon as it arrives.',
   'funding.payoutToday.mediaPost': 'You must post at least one note with a photo today.',
   'funding.payoutToday.unavailable': "Today's payout status is not available.",
   'funding.goals.link': 'Goals',
@@ -3596,6 +3602,12 @@ const de = {
   'funding.payoutToday.shopPaymentAmount':
     'Ihre Zahlungen in 21.gifts-Shops von gestern und heute müssen zusammen mindestens {required} ergeben, die Hälfte Ihres täglichen Geschenks.',
   'funding.payoutToday.shopPaymentProgress': 'Bisher ausgegeben: {paid}. Es fehlen noch {missing}.',
+  'funding.payoutToday.shopPaymentProgressWaiting':
+    'Bisher ausgegeben: {paid}. {pending} sind bezahlt und warten darauf, dass der Shop sie empfängt. Der Betrag zählt, sobald er angekommen ist.',
+  'funding.payoutToday.shopPaymentProgressPending':
+    'Bisher ausgegeben: {paid}. {pending} sind bezahlt und warten darauf, dass der Shop sie empfängt. Der Betrag zählt, sobald er angekommen ist. Danach fehlen noch {missing}.',
+  'funding.payoutToday.shopPaymentWaiting':
+    '{pending} sind bezahlt und warten darauf, dass der Shop sie empfängt. Der Betrag zählt, sobald er angekommen ist.',
   'funding.payoutToday.mediaPost':
     'Sie müssen heute mindestens einen Beitrag mit Foto veröffentlicht haben.',
   'funding.payoutToday.unavailable': 'Der Status der heutigen Auszahlung ist nicht verfügbar.',
@@ -5518,6 +5530,12 @@ const es = {
   'funding.payoutToday.shopPaymentAmount':
     'Tus pagos en tiendas 21.gifts de ayer y hoy deben sumar al menos {required}, la mitad de tu regalo diario.',
   'funding.payoutToday.shopPaymentProgress': 'Gastado hasta ahora: {paid}. Aún faltan {missing}.',
+  'funding.payoutToday.shopPaymentProgressWaiting':
+    'Gastado hasta ahora: {paid}. {pending} ya están pagados y a la espera de que la tienda los reciba. Cuentan en cuanto lleguen.',
+  'funding.payoutToday.shopPaymentProgressPending':
+    'Gastado hasta ahora: {paid}. {pending} ya están pagados y a la espera de que la tienda los reciba. Cuentan en cuanto lleguen. Cuando hayan llegado, aún faltarán {missing}.',
+  'funding.payoutToday.shopPaymentWaiting':
+    '{pending} ya están pagados y a la espera de que la tienda los reciba. Cuentan en cuanto lleguen.',
   'funding.payoutToday.mediaPost': 'Debes publicar al menos una nota con una foto hoy.',
   'funding.payoutToday.unavailable': 'El estado del pago de hoy no está disponible.',
   'funding.goals.link': 'Objetivos',
@@ -7444,6 +7462,12 @@ const fil = {
   'funding.payoutToday.shopPaymentAmount':
     'Ang mga bayad mo sa mga 21.gifts shop kahapon at ngayong araw ay dapat umabot nang hindi bababa sa {required}, ang kalahati ng iyong araw-araw na gift.',
   'funding.payoutToday.shopPaymentProgress': 'Nagastos mo na: {paid}. Kulang pa ng {missing}.',
+  'funding.payoutToday.shopPaymentProgressWaiting':
+    'Nagastos mo na: {paid}. Bayad na ang {pending} at hinihintay na matanggap ng shop. Mabibilang ito sa sandaling dumating.',
+  'funding.payoutToday.shopPaymentProgressPending':
+    'Nagastos mo na: {paid}. Bayad na ang {pending} at hinihintay na matanggap ng shop. Mabibilang ito sa sandaling dumating. Kapag dumating na ito, kulang pa ng {missing}.',
+  'funding.payoutToday.shopPaymentWaiting':
+    'Bayad na ang {pending} at hinihintay na matanggap ng shop. Mabibilang ito sa sandaling dumating.',
   'funding.payoutToday.mediaPost':
     'Kailangan kang mag-post ng kahit isang nota na may larawan ngayong araw.',
   'funding.payoutToday.unavailable': 'Hindi available ang status ng payout ngayong araw.',

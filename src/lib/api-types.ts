@@ -42,6 +42,14 @@ export const ownerFundingSchema = z.object({
    */
   shopPaymentSats: z.number().int().nonnegative().nullable().optional(),
   /**
+   * Whole sats of the member's shop payments on the same two UTC days that are
+   * sent but that the shop's wallet has not received yet. They are not part of
+   * `shopPaymentSats` and count only once they arrive. `null` when the member
+   * is not in the grant program today or the read failed. Optional so older
+   * payloads still parse; missing means `null`.
+   */
+  shopPaymentPendingSats: z.number().int().nonnegative().nullable().optional(),
+  /**
    * Whole sats those shop payments must reach: half the daily grant, rounded
    * up, at least 1. `null` when the member is not in the grant program, the
    * server has no usable stored BTC price, the daily roster decides a skip,

@@ -9,6 +9,20 @@ describe('getCatalog', () => {
     );
   });
 
+  it('names every amount of a shop payment on its way in every locale', () => {
+    for (const catalog of Object.values(catalogs)) {
+      const slots = (key: keyof typeof catalog): string[] =>
+        [...catalog[key].matchAll(/\{(\w+)\}/g)].map((match) => match[1] ?? '').sort();
+      expect(slots('funding.payoutToday.shopPaymentProgressWaiting')).toEqual(['paid', 'pending']);
+      expect(slots('funding.payoutToday.shopPaymentProgressPending')).toEqual([
+        'missing',
+        'paid',
+        'pending',
+      ]);
+      expect(slots('funding.payoutToday.shopPaymentWaiting')).toEqual(['pending']);
+    }
+  });
+
   it('keeps the same key set in every locale catalog', () => {
     const englishKeys = Object.keys(catalogs.en).sort();
     for (const locale of LOCALES) {
