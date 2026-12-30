@@ -456,6 +456,35 @@ describe('failure events the api may not know yet', () => {
     expect(posted().map((event) => [event.name, event.props])).toEqual([['recovery_done', {}]]);
   });
 
+  it('keep the wallet opened event apart with all its props, so an api without its name drops no other event', async () => {
+    fetchMock.mockImplementation((_url: string, init: SentRequest) => {
+      const names = (JSON.parse(init.body) as { events: SentEvent[] }).events.map((e) => e.name);
+      const refused = names.includes('wallet_opened');
+      return Promise.resolve({ ok: !refused, status: refused ? 400 : 204 });
+    });
+    const props = {
+      elapsedMs: 600,
+      attempts: 1,
+      loadMs: 100,
+      connectMs: 200,
+      syncMs: 300,
+      keptMs: null,
+      receivedCount: 0,
+      receivedCapped: false,
+      sinceLastSyncMs: null,
+      hidden: false,
+      online: true,
+    };
+    mod.logInteraction('login');
+    mod.logInteraction('wallet_open_failed', { reason: 'timeout' });
+    mod.logInteraction('wallet_opened', props);
+    await mod.flushInteractions();
+    expect(batches()).toEqual([['login'], ['wallet_open_failed'], ['wallet_opened']]);
+    expect(posted().find((event) => event.name === 'wallet_opened')?.props).toEqual(props);
+    await mod.flushInteractions();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it('are sent first when they are the oldest, and a failed batch of them is kept', async () => {
     answer(new Error('offline'));
     mod.logInteraction('wallet_open_failed', { reason: 'error' });
