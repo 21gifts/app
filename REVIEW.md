@@ -53,7 +53,9 @@ Reject it as well when:
   and the owner's decision.
 
 A clock that only redraws a countdown, a debounce, a deadline of one request and an animation carry no event and are no
-finding. Existing code that breaks the rule is a defect, never a precedent. See CONTRIBUTING.md
+finding. The app still brings many events by timer today, and the 21.gifts API offers it no event stream yet. Both are
+defects, never a precedent: a new or changed path must not add another one, and code the diff does not touch is no
+finding against it. See CONTRIBUTING.md
 [“Hard rule: every event reaches the user in under one second, event-based”](CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 
 ## i18n catalogs

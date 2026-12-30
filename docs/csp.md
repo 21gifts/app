@@ -127,9 +127,10 @@ JavaScript API, because the local run had no valid map key.
 ### Event stream of the api
 
 The [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
-needs an open connection from the app to the api. It goes through a
-same-origin route handler like every other api call, so `connect-src 'self'`
-covers it and the policy needs no new source for it.
+requires an open connection from the app to the api. The app has none today,
+and its kind is not decided yet. A connection to the app's own origin, like
+every other api call, is covered by `connect-src 'self'`; one to another origin
+must get its own source and row here.
 
 ### Hosts behind `connect-src https:`
 

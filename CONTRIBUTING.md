@@ -34,16 +34,24 @@ This rule is binding for every change in this repository. It has no silent excep
 8. **Existing violations are defects.** Existing code that breaks this rule is a defect to be repaired, not a
    precedent. A new or changed path that breaks it is a blocking defect in every review.
 
-**What this means in this repository.** This repository is the web app, and it has two sources of events. The first is
-the 21.gifts API: the app opens an event stream only through that API, by way of a same-origin route handler of this
-app like every other API call, shows each event at once, reconnects by itself and then asks for what it missed. The
-second is the in-app wallet, whose SDK reports syncs and payments in the browser: the app acts on these reports, never
-on a timer. Reload (pulling down, **Try again**, coming back to the tab) asks the API or the wallet for a real
-comparison and shows visible progress until the answer is there. When the API does not offer an event yet, it is added
-in [`21gifts/api`](https://github.com/21gifts/api); a timer in the app is no substitute. The existing rules on response
-times ([Heavy test runs and response times](#heavy-test-runs-and-response-times)), on what the api decides and the app
-only shows, and on allowed connections ([Content-Security-Policy](#content-security-policy)) stay in force: an event
-stream is no reason for a new origin or for a second source of data.
+**What this means in this repository.** This repository is the web app. It does not meet the rule everywhere today, and
+each place where it does not is a defect under point 8; the handbook marks the main ones with a **Defect** line.
+
+- **The 21.gifts API.** It offers the app no event stream yet; it only holds some payment and message requests open.
+  The app therefore reads new posts, messages, loan states and other changes by timer, or only once when a screen
+  opens. That is a defect. The app must get these events from the API over an open connection, show each one at once,
+  reconnect by itself and then catch up on what it missed. The kind of connection is not decided yet. An event that is
+  missing has to be added in [`21gifts/api`](https://github.com/21gifts/api); neither a timer in the app nor a stream
+  from another service is a substitute.
+- **The in-app wallet.** Its SDK reports syncs, received payments and deposits to the app in the browser, and the
+  balance and the payment list follow these reports today. Some waits still read the balance by timer, for example in
+  the pay sheet when the balance is too low. That is a defect: they must act on the reports.
+- **Reload.** Every reload must ask for a real comparison with the source and must show visible progress until the
+  result is there. Pulling down the forum does neither today: it reads the list the API has stored and shows no visible
+  progress. That is a defect.
+- **Other rules stay in force.** A new external origin needs its entry in the policy
+  ([Content-Security-Policy](#content-security-policy)), and pages and route handlers keep their bound
+  ([Heavy test runs and response times](#heavy-test-runs-and-response-times)).
 
 ## Quick start
 
@@ -1035,7 +1043,7 @@ is not in the values. A page or handler that needs more than a signed-in member 
 body gets its entry in `scripts/response-times/visits.mjs`. An event stream has no whole answer, so this
 measurement does not fit it. That is no reason to leave the stream out
 ([hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)): the
-pull request that adds the first one also teaches the scripts how to measure it.
+pull request that adds the first one must also teach the scripts how to measure it.
 
 Both checks take `--due` to print only the names of the due rows. After a new or removed page or
 handler run `node scripts/response-times/update.mjs`, after one of the runs
@@ -1124,8 +1132,8 @@ credential.
   WebSocket and the wait for `networkidle`, which an open stream never reaches,
   are no reason to leave an event stream out of a public page
   ([hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)).
-  The pull request that opens one there adapts the request guard, that wait and
-  `e2e/csp.spec.ts`.
+  No page opens one today. The pull request that opens the first one there has
+  to adapt the request guard and that wait.
 
 `e2e/environment-run.spec.ts` proves the run mode and its request guard without a
 running system; `src/__tests__/e2e/live-check.test.ts` checks the versioned files.

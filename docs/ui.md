@@ -9,7 +9,7 @@ This file is the **current inventory** of the shipped 21.gifts web UI plus the *
 - Product behaviour, variants, and goldens live in `docs/handbook/screens.md` and `e2e/visual.spec.ts`. This file owns visual language.
 - Brand copy source: the API concept document, section Brand. Visual source: live marketing at `/` plus the recipes in Screen recipes.
 - Markdown in this public repo is the source of truth. Figma is not.
-- Every event reaches the user in under one second, event-based ([hard rule](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)). A timer or a repeated read described here is a defect of today's code, not grammar for new work. A reload shows visible progress until its result is there.
+- Every event has to reach the user in under one second, event-based ([hard rule](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)). Where this file describes a timer or a repeated read that brings an event, it describes a defect of today's code, not grammar for new work. A countdown or an animation is none. A reload has to show visible progress until its result is there.
 - Never name private repositories, internal hostnames, or infra internals.
 
 ## Principles
