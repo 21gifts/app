@@ -201,7 +201,14 @@ async function handle(log: TestLog, route: Route): Promise<void> {
   try {
     result = await read(log, 'browser', method, request.url(), request.headers());
   } catch (error) {
-    await route.abort(error instanceof Refused ? 'blockedbyclient' : 'failed').catch(gone);
+    // the browser can only name the kind of the failure; the line of the request says the reason
+    const kind =
+      error instanceof Refused
+        ? 'blockedbyclient'
+        : error instanceof TimedOut
+          ? 'timedout'
+          : 'failed';
+    await route.abort(kind).catch(gone);
     return;
   }
   const { url, answer } = result;
