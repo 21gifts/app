@@ -36,6 +36,26 @@ A missed reuse is a defect unless the pull request names the element and the dif
 
 Read `CONTRIBUTING.md` and this file first. Reject the pull request when any item below fails.
 
+## Events in under one second
+
+Ask of every diff: does it add or change a path by which an event that the user sees (a payment, a new status, a
+balance, a message, an approval) reaches the system or the user, and is that path a cron job, a timer or a polling loop
+instead of an event? If yes, that is a **blocking defect**: reject the pull request. In this repository look for
+`setInterval`, a `setTimeout` that arms itself again, a repeated read with a pause between two reads, and a screen that
+reads once and never hears of a change.
+
+Reject it as well when:
+
+- a new or changed event stream does not reconnect by itself or does not catch up on what it missed;
+- a new or changed reload reads only what was stored last, or shows no visible progress until the result is there;
+- a periodic comparison is the only way an event arrives, or does not log an event it finds as a defect;
+- a source without events is used and the pull request does not name the source, the evidence, the fastest possible way
+  and the owner's decision.
+
+A clock that only redraws a countdown, a debounce, a deadline of one request and an animation carry no event and are no
+finding. Existing code that breaks the rule is a defect, never a precedent. See CONTRIBUTING.md
+[“Hard rule: every event reaches the user in under one second, event-based”](CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
+
 ## i18n catalogs
 
 Every visitor-facing UI string that is not a documented exception must be

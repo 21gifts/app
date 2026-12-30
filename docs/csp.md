@@ -124,6 +124,13 @@ JavaScript API, because the local run had no valid map key.
 | `form-action`     | `'self'`                       | Forms post only to the app                                                                                   | —         |
 | `frame-ancestors` | `'none'`                       | No other site may frame the app                                                                              | —         |
 
+### Event stream of the api
+
+The [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
+needs an open connection from the app to the api. It goes through a
+same-origin route handler like every other api call, so `connect-src 'self'`
+covers it and the policy needs no new source for it.
+
 ### Hosts behind `connect-src https:`
 
 `https:` is in the policy because paying a Lightning address or LNURL makes

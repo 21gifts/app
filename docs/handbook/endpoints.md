@@ -357,6 +357,7 @@
 - **Inputs:** Bearer session and a `payments` array of 1–32 `{ id, direction }` rows, with `in`/`out` directions; each id is trimmed and must then be 1–256 characters; at most 16384 bytes.
 - **Returns:** The upstream `200 { counterparties: [{ id, accountId, username }] }` (the trimmed id; a payment without a name is left out), or its error status: 401 `Unauthorized`, 400 `Invalid counterparty lookup`, 413 `Request body is too large`, 429 `Too many requests` after 60 lookups per account and minute, 503 `Counterparty lookup is unavailable`.
 - **Used by:** `fetchPaymentCounterparties` on the payment details screen, through `usePaymentCounterparty` (at most five lookups per opened screen).
+- **Defect:** A name that appears only after the api's read about once a minute breaks the [hard rule on events](../../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). It is not the intended design.
 
 ## Endpoint: POST /me/wallet/hearts
 
@@ -603,6 +604,7 @@
 - **Purpose:** Same-origin proxy of api `GET /pos`. Returns `charge` (the pending charge, or one paid within the last minute, else `null`), `history` (including paid rows), and `received`: the payments the member's own wallets received without a till charge in the last 24 hours, at most 20, newest first, each `{ id, amountSats, receivedAt, kind }` with `kind` `lightning` or `spark` and no fiat figure (an api that does not send it yet is read as none). Each charge has `status` `pending`, `paid`, `cancelled`, or `expired`, and `paidAt` (ISO string or `null`). The till reads it on open, right before each create, on Try again after a failed load, when the session or the language changes, once when the open charge runs out, when the tab becomes visible again, after every read of this tab's wallet (a received payment, each wallet sync, and the five-minute wallet refresh; quiet once the till has an answer), after Cancel, once after a create or cancel whose answer was lost, once after a create the api refuses because a payment is already open (another tab's charge then shows), once after a payment that names a charge no read listed (quiet once the till has an answer; it shows whether another tab or device opened the charge the payment names), while a Lightning payment that names no charge could be the open charge's (its amount, made from the second the charge was created to one minute after its end) at once and then `PAY_POLL_MS` (2 s) after each ask settled, one ask at a time for a payment as every pay poll does (a newer such payment asks at once, also while an ask of the one before is still on its way), each ask a read of its own that cuts no other read off (answers are ordered by `applyRead`, a failed ask is quiet), until a read shows the charge paid, cancelled or gone before its end, and at most until one minute after that payment, and after the paid confirmation is closed. `GET /pos` returns no payment hash of the charge's BOLT11 invoices, so the till confirms a Lightning payment of the charge by the `paid` status this endpoint returns; amount and time alone never pay a charge.
 - **Errors:** Upstream 401, or 502 if the api is unreachable.
 - **Used by:** `fetchPosState` (`PosTill`, `PosAmount`).
+- **Defect:** Asking this endpoint every 2 s for a payment breaks the [hard rule on events](../../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). It is not the intended design.
 - **Auth:** Bearer.
 
 ## Endpoint: POST /pos/charge
@@ -925,6 +927,7 @@
 - **Purpose:** Same-origin Bearer proxy of api GET `/conversations/:id?limit=&cursor=`. The client always sends `limit=20`; optional `cursor` requests the next older page and optional `sinceMessageId` long-polls. Body `{ messages, nextCursor? }` (oldest-first within the page). Each message has required `fromMe` (true iff this session is the actor) and `sats`, `hasPhoto` / `photoCount` (client defaults omitted fields to false / 0), and optional `accountId` (sender). For a staff viewer, incoming `name` and optional `accountId` are the actor. Members still see platform identity (`21.gifts`) on official replies. Optional query `sinceMessageId` is forwarded for gift pay-sheet polling.
 - **Errors:** Upstream 401/404/503, or 502 if the api is unreachable.
 - **Used by:** `fetchConversation` on `/messages?c=` and on `/moderate/group`.
+- **Defect:** Both screens read this endpoint every 5 seconds for new messages. That breaks the [hard rule on events](../../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). It is not the intended design.
 - **Auth:** Bearer.
 
 ## Endpoint: POST /conversations/[id]

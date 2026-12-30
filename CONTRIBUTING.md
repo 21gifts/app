@@ -9,6 +9,42 @@ documentation (concept, architecture, decisions) lives in
 [`21gifts/api`](https://github.com/21gifts/api) —
 [`CONCEPT.md`](https://github.com/21gifts/api/blob/develop/CONCEPT.md).
 
+## Hard rule: every event reaches the user in under one second, event-based
+
+This rule is binding for every change in this repository. It has no silent exceptions.
+
+1. **Instant experience.** Whatever happens that concerns what the user sees (a transaction, a new status of a
+   transaction, a balance, a message, an approval) is visible in the open app in less than 1 second after our systems
+   can know of it.
+2. **Event-based from end to end.** The source reports the event (subscription, stream, webhook, database
+   notification), the service passes it on at once, and the app receives it over an open connection (for example
+   server-sent events or a WebSocket) and shows it.
+3. **Forbidden.** A cron job, a timer or a polling loop is never the way a real event, such as a new transaction or a
+   status change, reaches the system or the user. A comparison once a minute is never good enough, and neither is a
+   shorter interval chosen in place of an available event.
+4. **Reload is a real comparison.** The user can ask for the current state at any time. Reload triggers a real
+   comparison with the source at once, not only a read of what was stored last, and shows that it is running until the
+   result is there.
+5. **Reconnect and catch up.** A lost connection reconnects by itself and catches up on what was missed at once.
+6. **A periodic comparison is only a safety net.** It may exist only in addition, to find events that were lost. It
+   never replaces the event path, a user never depends on it, and every event it finds is logged as a defect of the
+   event path.
+7. **A source without events is no silent exception.** When a source demonstrably offers no events, the pull request
+   names the source, the evidence and the fastest possible way, and the owner decides before the merge.
+8. **Existing violations are defects.** Existing code that breaks this rule is a defect to be repaired, not a
+   precedent. A new or changed path that breaks it is a blocking defect in every review.
+
+**What this means in this repository.** This repository is the web app, and it has two sources of events. The first is
+the 21.gifts API: the app opens an event stream only through that API, by way of a same-origin route handler of this
+app like every other API call, shows each event at once, reconnects by itself and then asks for what it missed. The
+second is the in-app wallet, whose SDK reports syncs and payments in the browser: the app acts on these reports, never
+on a timer. Reload (pulling down, **Try again**, coming back to the tab) asks the API or the wallet for a real
+comparison and shows visible progress until the answer is there. When the API does not offer an event yet, it is added
+in [`21gifts/api`](https://github.com/21gifts/api); a timer in the app is no substitute. The existing rules on response
+times ([Heavy test runs and response times](#heavy-test-runs-and-response-times)), on what the api decides and the app
+only shows, and on allowed connections ([Content-Security-Policy](#content-security-policy)) stay in force: an event
+stream is no reason for a new origin or for a second source of data.
+
 ## Quick start
 
 ```bash
@@ -996,7 +1032,10 @@ in a new browser profile against the mock api and takes the largest contentful p
 of the navigation. The first asked handler and the first asked page go once unmeasured before, so no
 value carries the start of the server or of the browser. The time of the network and of the real api
 is not in the values. A page or handler that needs more than a signed-in member and an empty JSON
-body gets its entry in `scripts/response-times/visits.mjs`.
+body gets its entry in `scripts/response-times/visits.mjs`. An event stream has no whole answer, so this
+measurement does not fit it. That is no reason to leave the stream out
+([hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)): the
+pull request that adds the first one also teaches the scripts how to measure it.
 
 Both checks take `--due` to print only the names of the due rows. After a new or removed page or
 handler run `node scripts/response-times/update.mjs`, after one of the runs
@@ -1081,6 +1120,12 @@ credential.
   npubs, UUIDs, and short codes are replaced with `[removed]`.
 - **Exit code:** `0` passed, `1` failed, `3` nothing is switched on for the
   environment, so no test ran.
+- **Event streams:** these limits bind the live check, not the app. The stopped
+  WebSocket and the wait for `networkidle`, which an open stream never reaches,
+  are no reason to leave an event stream out of a public page
+  ([hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)).
+  The pull request that opens one there adapts the request guard, that wait and
+  `e2e/csp.spec.ts`.
 
 `e2e/environment-run.spec.ts` proves the run mode and its request guard without a
 running system; `src/__tests__/e2e/live-check.test.ts` checks the versioned files.
@@ -1479,7 +1524,10 @@ only for a signed-in member and both through same-origin proxies:
   every successful wallet read while signed in (login, each sync, after a
   payment) and every five minutes while the app is open, the balance and
   every payment the api has not acknowledged yet, in requests of at most 200
-  payments. The acknowledged cursor lives in tab memory only.
+  payments. The acknowledged cursor lives in tab memory only. The five-minute
+  read is only a safety net behind the wallet's own events
+  ([hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based));
+  that it does not log a payment those events missed is a defect.
 - **Interaction log** (`logInteraction`, `POST /me/events`): named events
   (`screen_view`, `post_created`, `gift_sent`, `payment_sent`, `search`, …)
   with the path without query and a small flat `props` object, sent in
