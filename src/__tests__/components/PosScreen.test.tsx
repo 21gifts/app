@@ -1420,6 +1420,8 @@ describe('PosScreen', () => {
       renderWithLocale(<PosScreen />);
       expect(await screen.findByRole('button', { name: 'Cancel' })).toBeTruthy();
       expect(screen.getByText('No payments yet.')).toBeTruthy();
+      // The till knows the open charge only once the effects of its first read ran.
+      await act(async () => undefined);
       receive(21, 0, Date.now(), 'c1');
       // On screen in the same update as the wallet's report, before any read.
       const dialog = screen.getByRole('alertdialog', { name: 'Paid' });

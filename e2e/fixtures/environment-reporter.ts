@@ -34,6 +34,27 @@ const errorText = (error: TestError | undefined): string | null =>
     ? redactText((error.message ?? error.value ?? 'error').replace(/\n[^\n]*Call log:[\s\S]*/, ''))
     : null;
 
+/** At most this many failed requests stand in the error of a test; each has its own line as well. */
+const NAMED_REQUESTS = 5;
+
+/**
+ * Why a test failed: every error it ended with, since a test that reached its time limit names the step that was open in the
+ * second one, and the requests that got no answer. A page without its data only misses an element, and the browser says
+ * no more than `net::ERR_FAILED`; the reason stands in the line of the request. Address and reason are redacted there.
+ */
+function failureText(errors: readonly TestError[], records: readonly LogRecord[]): string | null {
+  if (errors.length === 0) return null;
+  const lost = records
+    .filter(({ outcome }) => outcome === 'failed' || outcome === 'timed_out')
+    .map(({ method, url, reason }) => `No answer to ${method} ${url}: ${reason}`);
+  const more = lost.length - NAMED_REQUESTS;
+  return [
+    ...errors.map(errorText),
+    ...lost.slice(0, NAMED_REQUESTS),
+    ...(more > 0 ? [`${more} more requests without an answer`] : []),
+  ].join('\n');
+}
+
 const titleOf = (test: TestCase): string =>
   redactText(test.titlePath().filter(Boolean).join(' > '));
 
@@ -139,7 +160,7 @@ export default class EnvironmentReporter implements Reporter {
       start: new Date(result.startTime.getTime() + waited).toISOString(),
       waited_ms: waited,
       duration_ms: result.duration,
-      error: errorText(result.error),
+      error: failureText(result.errors, records),
     });
     if (log === undefined && result.status !== 'skipped')
       this.problems.push(`"${title}" has no log of the request guard`);

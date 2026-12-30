@@ -1063,9 +1063,18 @@ credential.
   `networkidle`, so what the page loads ahead is judged before the test ends.
   `src/__tests__/e2e/live-check.test.ts` lints the import and what would go
   around the request guard; the rest is for the review.
-- **Limits:** one worker, no retry, 60 s per test, 180 s for the whole run, at
-  most 120 reads of lists and figures a minute. No trace, video, or screenshot
-  is kept, and no call log of Playwright, which can quote the page.
+- **Connections:** the request guard sends every read of the browser through
+  Node (`e2e/fixtures/environment-client.ts`) and connects as a browser does. It
+  leaves out IPv6 addresses the machine cannot reach, gives the first address
+  2 s and the last one the rest of the 30 s of a read, and keeps up to six
+  connections open. It sends no read twice.
+- **Limits:** one worker, no retry, 15 s per expectation, 40 s per step, 60 s per
+  test, 180 s for the whole run, at most 120 reads of lists and figures a
+  minute. No trace, video, or screenshot is kept, and no call log of Playwright,
+  which can quote the page.
+- **A red test names its reason:** its `error` holds every error of the test and
+  the requests without an answer, each with its reason, for example
+  `no answer within 30000 ms from <address> | <address> (no connection, after 30000 ms)`.
 - **Result:** JSON lines on stdout, the `run` line last. It names the running
   build from `GET /healthz` as `app_version`; `api_version` is always `null`,
   because no public path names the build of the api. Tokens, mail addresses,
@@ -1480,11 +1489,23 @@ only for a signed-in member and both through same-origin proxies:
   `payment_failed` (every wallet payment that did not go out: `stage`,
   `reason`, `method`, `flow`, `amountSats`) and `wallet_open_failed`
   (`reason` `timeout` or `error`, `stage`, `errorName`, `errorCode`,
-  `causeKind`, `elapsedMs`, `online`, `visibility`) go out in batches of their own, and so do
+  `causeKind`, `elapsedMs`, `connectMs`, `online`, `visibility`, `hidden`) go out in batches of their own, and so do
   the wallet tour and move-funds events (`wallet_tour_*`, `wallet_move_*`) as
-  a group of their own, and `recovery_done` (the sign-in that ends a social
-  recovery) as another, so an api that does not accept those names yet cannot
-  drop another event with them.
+  a group of their own, `recovery_done` (the sign-in that ends a social
+  recovery) as another, and `wallet_opened` as another, so an api that does
+  not accept those names yet cannot drop another event with them.
+  `wallet_opened` is sent once each time the wallet becomes ready after an
+  open: `elapsedMs` over all automatic retries and `attempts`; `loadMs`,
+  `connectMs`, and `syncMs` of the attempt that worked, and `keptMs` until its
+  kept balance showed (`null` when it did not); `sinceLastSyncMs` from the last
+  finished sync of this wallet in this browser to the start of that attempt;
+  `receivedCount`, the received, completed payments created after that sync
+  among the newest 100 payments, with `receivedCapped` when that list was full
+  (`false` also when the list is not known); `hidden` when the
+  page was hidden at any time during the open; and `online`. A duration or
+  count that is not known is `null`. It waits until the wallet is ready and the
+  payment list the app reads for each open anyway is in or failed, at most 30
+  seconds after ready, and is not sent when the wallet closes before.
 
 A payment that did not go out, and a wallet that did not open, are also sent
 to error reporting (`Payment failed`, one issue per stage and reason, and
@@ -1510,8 +1531,10 @@ addresses, or keys. A wallet that did not open also sends where it stopped
 `src/lib/wallet/error-cause.ts`, such as `fetch_failed` or
 `wasm_out_of_memory`, chosen on the device by matching the error's name, code,
 and message against it, `unknown` when no row matches; the matched text itself
-is never sent), the time since the attempt started, and whether the browser
-was online and the page visible.
+is never sent), the time since the attempt started, how long the SDK's connect
+call took (`connectMs`, `null` when it had not returned), whether the browser was
+online and the page visible, and whether the page was hidden at any time during
+the open (`hidden`).
 
 **Hard requirement:** neither report, nor any other request, log, or error
 report, ever carries the recovery phrase, the seed, PRF output, a preimage, or
