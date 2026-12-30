@@ -3010,6 +3010,8 @@ An open till whose pay link carries a shop payment, while the callback's Lightni
 
 **Continue** opened a shop payment, but its pay link could not be read yet. The shop sticker, time left, the sat amount typed in bitcoin and without fiat, **Waiting for payment…**, and a disabled **Pay**. No invoice QR, no stablecoin lines, and no amount field. The page reads the pay link again every 2 s and never opens the payment again.
 
+**Defect:** Reading the pay link again every 2 s breaks the hard rule on events in `CONTRIBUTING.md`. It is not the intended design.
+
 ![21.gifts pay link shop awaiting](images/pl-shop-awaiting.png)
 
 ### Variant: shop-window-passed

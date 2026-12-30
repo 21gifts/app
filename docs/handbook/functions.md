@@ -3374,6 +3374,7 @@ The No gifts yet mode keeps only loaded messages with exactly zero sats, includi
 - **Inputs:** Optional `enabled` (default true). When false, the fetch is skipped and the hook returns `null`, also after a rate was loaded.
 - **Returns / side effects:** `FiatRateDay | null`. Calls `fetchFxSpot` on mount and on the refresh timer while enabled; clears the timer on unmount.
 - **Used by:** `ForumLoader`, `InboxLoader`, `ModeratorGroupScreen`, `PayLinkScreen`, `PosTill` (the shared till state still loads this rate for the amount page; the open and paid charge use `committedFiatFigure`, not this rate), `PosAmount`, `MenuAccountHeader`, `WalletBalance`, `WalletSend`, `ExternalAuthorProfile`, `MemberProfileScreen`, `PublicMessageLoader`, `PublicMessageThread`, `StatsDashboard` (only while wallet stats are present), `LoansCard`, `LoanRepayScreen`, and `RemainingBalanceScreen` (the synced balance of a previous wallet).
+- **Defect:** A new price reaches these screens only through the five-minute timer. That breaks the [hard rule on events](../../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). It is not the intended design.
 
 ## Function: shownFiatForSats
 

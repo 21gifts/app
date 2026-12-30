@@ -11,44 +11,47 @@ documentation (concept, architecture, decisions) lives in
 
 ## Hard rule: every event reaches the user in under one second, event-based
 
-This rule is binding for every change in this repository. It has no silent exceptions.
+This rule binds every change in this repository. Nothing is exempt from it without the decision that point 7 describes.
 
-1. **Instant experience.** Whatever happens that concerns what the user sees (a transaction, a new status of a
-   transaction, a balance, a message, an approval) is visible in the open app in less than 1 second after our systems
-   can know of it.
-2. **Event-based from end to end.** The source reports the event (subscription, stream, webhook, database
-   notification), the service passes it on at once, and the app receives it over an open connection (for example
-   server-sent events or a WebSocket) and shows it.
-3. **Forbidden.** A cron job, a timer or a polling loop is never the way a real event, such as a new transaction or a
-   status change, reaches the system or the user. A comparison once a minute is never good enough, and neither is a
-   shorter interval chosen in place of an available event.
-4. **Reload is a real comparison.** The user can ask for the current state at any time. Reload triggers a real
-   comparison with the source at once, not only a read of what was stored last, and shows that it is running until the
-   result is there.
-5. **Reconnect and catch up.** A lost connection reconnects by itself and catches up on what was missed at once.
-6. **A periodic comparison is only a safety net.** It may exist only in addition, to find events that were lost. It
-   never replaces the event path, a user never depends on it, and every event it finds is logged as a defect of the
-   event path.
-7. **A source without events is no silent exception.** When a source demonstrably offers no events, the pull request
-   names the source, the evidence and the fastest possible way, and the owner decides before the merge.
-8. **Existing violations are defects.** Existing code that breaks this rule is a defect to be repaired, not a
-   precedent. A new or changed path that breaks it is a blocking defect in every review.
+1. **Instant experience.** The user never waits for news. A new transaction, a changed status, a balance, a message,
+   an approval: anything that alters what the user sees appears in the open app within one second of the moment our
+   systems are able to know of it.
+2. **Events from end to end.** Every link of the chain pushes. The source announces the event (a subscription, a
+   stream, a webhook, a database notification), the service forwards it immediately, and the app takes it from a
+   connection it keeps open (server-sent events or a WebSocket, for example) and displays it.
+3. **No timer as the path.** Real events, such as a new transaction or a status change, must not arrive in the system
+   or at the user through a cron job, a timer or a polling loop. Checking once a minute does not meet the rule, and
+   checking more often does not either where the source can send an event.
+4. **Reload compares for real.** The user may request the current state whenever they want. A reload starts a fresh
+   comparison with the source immediately instead of merely returning the last stored state, and the app shows that
+   the comparison is in progress until its result has arrived.
+5. **Reconnect and catch up.** When the open connection breaks, it is re-established without any action of the user,
+   and everything missed in between is delivered immediately.
+6. **Periodic comparison only as a safety net.** A periodic comparison is allowed solely as an extra that detects lost
+   events. It is no substitute for the event path, no user may depend on it, and each event it detects is logged as a
+   defect of the event path.
+7. **No silent exception for a source without events.** If a source provably provides no events, the pull request
+   states the source, the evidence and the fastest way that remains, and the owner decides before the merge.
+8. **Violations are defects, old and new.** Code that already breaks this rule is a defect awaiting repair and
+   justifies nothing. A path that is added or changed and breaks the rule is a blocking defect in every review.
 
 **What this means in this repository.** This repository is the web app. It does not meet the rule everywhere today, and
 each place where it does not is a defect under point 8; the handbook marks the main ones with a **Defect** line.
 
 - **The 21.gifts API.** It offers the app no event stream yet; it only holds some payment and message requests open.
   The app therefore reads new posts, messages, loan states and other changes by timer, or only once when a screen
-  opens. That is a defect. The app must get these events from the API over an open connection, show each one at once,
-  reconnect by itself and then catch up on what it missed. The kind of connection is not decided yet. An event that is
-  missing has to be added in [`21gifts/api`](https://github.com/21gifts/api); neither a timer in the app nor a stream
-  from another service is a substitute.
+  opens. That is a defect. The API must push these events to the app through a connection that stays open, as points 2
+  and 5 demand. The kind of connection is not decided yet. An event that is missing has to be added in
+  [`21gifts/api`](https://github.com/21gifts/api); neither a timer in the app nor a stream from another service is a
+  substitute.
+- **Held requests.** A request the API holds open counts as an event path only when the event itself releases it. A
+  loop behind it that re-reads a store at an interval is polling in the sense of point 3. The API's held requests work
+  that way today, so they are a defect too.
 - **The in-app wallet.** Its SDK reports syncs, received payments and deposits to the app in the browser, and the
   balance and the payment list follow these reports today. Some waits still read the balance by timer, for example in
   the pay sheet when the balance is too low. That is a defect: they must act on the reports.
-- **Reload.** Every reload must ask for a real comparison with the source and must show visible progress until the
-  result is there. Pulling down the forum does neither today: it reads the list the API has stored and shows no visible
-  progress. That is a defect.
+- **Reload.** Pulling down the forum does not meet point 4 today: it reads the list the API has stored and shows no
+  visible progress. That is a defect.
 - **Other rules stay in force.** A new external origin needs its entry in the policy
   ([Content-Security-Policy](#content-security-policy)), and pages and route handlers keep their bound
   ([Heavy test runs and response times](#heavy-test-runs-and-response-times)).
@@ -1517,7 +1520,9 @@ Rules:
 - The Playwright server starts with `CSP_MODE=enforce` (CI always starts it
   fresh), so a spec fails when the policy blocks something the app needs.
   `e2e/csp.spec.ts` fails on any violation a public route reports; a new
-  public route belongs in its `PUBLIC_PAGES`.
+  public route belongs in its `PUBLIC_PAGES`. It waits for `networkidle`, which
+  an open event stream never reaches, so the pull request that opens the first
+  stream on such a page has to adapt that wait.
 - A CDN or proxy feature that adds a script to the HTML (such as email
   address obfuscation) stays off; that script has no nonce
   ([`docs/csp.md`](docs/csp.md)).

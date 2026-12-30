@@ -38,24 +38,25 @@ Read `CONTRIBUTING.md` and this file first. Reject the pull request when any ite
 
 ## Events in under one second
 
-Ask of every diff: does it add or change a path by which an event that the user sees (a payment, a new status, a
-balance, a message, an approval) reaches the system or the user, and is that path a cron job, a timer or a polling loop
-instead of an event? If yes, that is a **blocking defect**: reject the pull request. In this repository look for
-`setInterval`, a `setTimeout` that arms itself again, a repeated read with a pause between two reads, and a screen that
-reads once and never hears of a change.
+Ask of every diff: how does the user learn of each change this code shows, and does anything on that way ask on a
+schedule instead of being told? If something does, that is a **blocking defect**: reject the pull request. In this
+repository look for `setInterval`, a `setTimeout` that arms itself again, a repeated read with a pause between two
+reads, and a screen that reads once and never hears of a change. A request the api holds open counts as being told only
+when the event itself releases it; a loop that re-reads a store at an interval behind it is polling in the sense of
+point 3.
 
-Reject it as well when:
+Reject it as well when code the diff adds or changes:
 
-- a new or changed event stream does not reconnect by itself or does not catch up on what it missed;
-- a new or changed reload reads only what was stored last, or shows no visible progress until the result is there;
-- a periodic comparison is the only way an event arrives, or does not log an event it finds as a defect;
-- a source without events is used and the pull request does not name the source, the evidence, the fastest possible way
-  and the owner's decision.
+- opens a stream that stays closed after a break, or that loses what happened during the break (point 5);
+- reloads from stored data alone, or without visible progress (point 4);
+- relies on a periodic comparison to deliver an event, or keeps quiet about a lost event it found (point 6);
+- uses a source without events, and the pull request lacks the evidence, the alternative it chose or the owner's
+  decision (point 7).
 
 A clock that only redraws a countdown, a debounce, a deadline of one request and an animation carry no event and are no
 finding. The app still brings many events by timer today, and the 21.gifts API offers it no event stream yet. Both are
-defects, never a precedent: a new or changed path must not add another one, and code the diff does not touch is no
-finding against it. See CONTRIBUTING.md
+defects and justify no further one. Code the diff does not touch is no finding against it. The points are those of
+CONTRIBUTING.md
 [“Hard rule: every event reaches the user in under one second, event-based”](CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 
 ## i18n catalogs
