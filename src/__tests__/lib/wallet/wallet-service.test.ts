@@ -2404,7 +2404,7 @@ describe('kept balance while the wallet still syncs', () => {
       retrying: false,
     };
 
-    it('becomes ready when it connected at 5 s and synced at 60 s, without an error or a report', async () => {
+    it('becomes ready when it connected at 5 s and synced at 60 s, without an open-failure report', async () => {
       const { loadSdk, connect, connection, finishSync } = syncingSdk(21_000);
       connect.mockImplementationOnce(async () => {
         await new Promise((resolve) => setTimeout(resolve, 5_000));

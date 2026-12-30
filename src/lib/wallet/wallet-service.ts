@@ -760,8 +760,10 @@ function retryMustWait(): boolean {
 
 /**
  * Runs the retry whose pause is over: a quiet connect attempt that leaves the
- * store at `error` until it succeeds. Waits for a trigger while the tab is
- * hidden or offline.
+ * store at `error` until it succeeds. Before that, one that has connected shows
+ * the kept balance, or without one switches to `connecting` with `syncing` when
+ * it still syncs at the deadline. Waits for a trigger while the tab is hidden or
+ * offline.
  */
 function runRetry(): void {
   const cycle = retryCycle;
