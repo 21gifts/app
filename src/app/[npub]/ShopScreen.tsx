@@ -39,14 +39,14 @@ export function ShopScreen(props: ShopScreenProps): ReactElement {
   const host = typeof window === 'undefined' ? '21.gifts' : window.location.hostname;
   const payAddress = giftsLightningAddress(shop?.payUsername, host);
   const qr = openCryptoPayQrValue(shop?.payUsername, host);
-  // ShopPage already resolved relative paths against the api; the browser has
-  // no api base, so it keeps only absolute http(s) photos. Forum stills are
-  // loaded through the same-origin proxy so CSP img-src 'self' allows them.
   const place = shop?.place ?? null;
   // A shop with a pin leads with its photos: the first one is the largest paint
   // of the page, so it must not wait behind the scripts. Without a pin the
   // gallery is the last section, and every photo keeps the gallery's defaults.
   const photosLead = place !== null;
+  // ShopPage already resolved relative paths against the api; the browser has
+  // no api base, so it keeps only absolute http(s) photos. Forum stills are
+  // loaded through the same-origin proxy so CSP img-src 'self' allows them.
   const photos = useMemo(
     () =>
       (shop?.photos ?? [])
