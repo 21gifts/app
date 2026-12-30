@@ -159,6 +159,17 @@ test('a step without an end', async ({ page }) => {
   await page.waitForResponse('**/never');
 });
 
+test('a page that never answers', async ({ page }) => {
+  await page.goto('/silent');
+});
+
+// the server ends the connections of the first reads, so the client opens new ones later for those that wait
+test('more reads at once than connections', async ({ request }) => {
+  const broken = Array.from({ length: 8 }, () => request.get('/broken').catch(() => undefined));
+  expect((await request.get('/page')).status()).toBe(200);
+  await Promise.all(broken);
+});
+
 test('a failure with a secret on the page', async ({ page }) => {
   await page.goto('/page');
   await page.evaluate(() => (document.body.textContent = 'token=hidden-value'));

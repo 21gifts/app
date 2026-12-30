@@ -241,6 +241,7 @@ test('the request guard stops everything else before it leaves, logs it and fail
     agents.add(request.headers['user-agent']);
     if (request.url === '/loop') return void response.writeHead(302, { location: '/loop' }).end();
     if (request.url === '/broken') return void request.socket.destroy();
+    if (request.url === '/silent') return;
     if (request.url === '/drip') {
       const drip = setInterval(() => response.write('.'), 200);
       return void response.on('close', () => clearInterval(drip));
@@ -254,7 +255,7 @@ test('the request guard stops everything else before it leaves, logs it and fail
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
-    const paths = ['/page', '/moved', '/away', '/loop', '/broken', '/drip', '/healthz'];
+    const paths = ['/page', '/moved', '/away', '/loop', '/broken', '/silent', '/drip', '/healthz'];
     const { code, log, text, kept } = await runOn({
       origin,
       timeoutMs: 3_000,
@@ -295,7 +296,9 @@ test('the request guard stops everything else before it leaves, logs it and fail
       // a red test names the request or the step and why
       'a read without an answer': 'socket hang up (ECONNRESET)',
       'a page without its data': `No answer to GET ${origin}/broken: socket hang up (ECONNRESET)`,
-      'a step without an end': 'page.waitForResponse: Timeout 15000ms exceeded',
+      'a step without an end': 'page.waitForResponse: Timeout 13000ms exceeded',
+      'a page that never answers': 'net::ERR_TIMED_OUT',
+      'more reads at once than connections': null,
       'a failure with a secret on the page': 'toHaveText',
       'reads still open at the end': null,
       'routing of its own': 'route() is not allowed in a run',
@@ -363,6 +366,7 @@ test('the request guard stops everything else before it leaves, logs it and fail
         'failed request /broken',
         'failed request /broken',
         'failed browser /broken',
+        ...Array<string>(8).fill('failed request /broken'),
       ]);
     // a connection after the last test has no test to fail: it is an error of the run
     expect

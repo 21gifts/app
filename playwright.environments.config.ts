@@ -63,8 +63,8 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
     baseURL: run.origin,
     // a step without an end fails by itself and names what it waited for, before the limit of the test, which names
-    // nothing; a page has longer than one request of the guard may take
-    actionTimeout: 15_000,
+    // nothing. It has longer than one request of the guard may take; a wait for a response also begins before its page opens
+    actionTimeout: run.timeoutMs + 10_000,
     navigationTimeout: run.timeoutMs + 10_000,
     serviceWorkers: 'block',
     trace: 'off',

@@ -287,7 +287,39 @@ describe('the client of the request guard', () => {
     );
   });
 
-  it('gives an address time for a second SYN and names every address without an answer', async () => {
+  it('gives an answer on a kept connection the limit of a read, not that of an unused one', async () => {
+    const used = new Set<unknown>();
+    await withServer(
+      (request, response) => {
+        setTimeout(() => response.end('body'), used.has(request.socket) ? 4_500 : 0);
+        used.add(request.socket);
+      },
+      async (origin) => {
+        const run = { ...runOn(origin), timeoutMs: 10_000 };
+        await passOn(run, 'GET', `${origin}/a`);
+        expect(await passOn(run, 'GET', `${origin}/a`)).toMatchObject({
+          status: 200,
+          connect: null,
+        });
+        expect(used.size).toBe(1);
+      },
+    );
+  }, 15_000);
+
+  it('names the address that gave no connection within the limit', async () => {
+    // it takes the connection, but never answers the start of TLS
+    const server = net.createServer(() => undefined);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const at = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const read = passOn(runOn(`https://${at}`), 'GET', `https://${at}/a`);
+    const error: unknown = await read.catch((reason) => reason);
+    server.close();
+    expect(error).toBeInstanceOf(TimedOut);
+    expect((error as Error).message).toMatch(/ \(no connection, after \d+ ms\)$/);
+    expect((error as Error).message).toContain(`no answer within 200 ms from ${at} (`);
+  });
+
+  it('asks for 2 s per address and names every address that refused', async () => {
     const connect = vi.spyOn(net.Socket.prototype, 'connect');
     // a port nobody listens on any more
     const port = await withServer(

@@ -1,5 +1,5 @@
 // The only way out of the Node processes of a run against a running system (CONTRIBUTING.md, Live check): `passOn` sends one
-// checked read and measures it. It connects as a browser does (`Connections`), sends every read once, and an error says
+// checked read and measures it. It connects as a browser does (`CONNECTIONS`), sends every read once, and an error says
 // which address did not answer and how far the read came. `closeNetwork` closes every other TCP and TLS connection of
 // the process at `net.Socket#connect`, which http, https, `fetch`, `WebSocket` and Playwright's own request client use;
 // Playwright reaches its browser and its runner over pipes.
@@ -71,23 +71,33 @@ const lookup: net.LookupFunction = (name, options, callback) =>
  */
 const CONNECTIONS = {
   lookup,
-  /** What an address gets before the next one is tried: enough for a second SYN. The last one waits for the whole limit. */
+  /** What an address gets before the next one is tried: enough for a second SYN. The last one gets the rest of the limit. */
   autoSelectFamilyAttemptTimeout: 2_000,
   keepAlive: true,
   /** As many as a browser opens to one host over HTTP/1.1. */
   maxSockets: 6,
-  /** An unused connection is closed after this time, before the server does it: Next.js closes one after 5 s. */
+  /**
+   * An unused connection is closed after this time, before a server does it: that of Next.js waits 5 s. A read on a
+   * connection the server closes all the same fails; it is not sent again.
+   */
   timeout: 4_000,
 };
 
+/** The addresses each connection tried, in order: at the limit of a read Node's own error does not name them. */
+const tried = new WeakMap<net.Socket, string[]>();
+
 /** Lets exactly the connections of `agent` pass: it also opens one later, for a read that waited for a free one. */
 function letPass<Agent extends http.Agent>(agent: Agent): Agent {
-  const own = agent as unknown as { createConnection: (...args: unknown[]) => unknown };
+  const own = agent as unknown as { createConnection: (...args: unknown[]) => net.Socket };
   const open = own.createConnection;
   own.createConnection = (...args) => {
     passing = true;
     try {
-      return open.apply(agent, args);
+      const socket = open.apply(agent, args);
+      const addresses: string[] = [];
+      tried.set(socket, addresses);
+      socket.on('connectionAttempt', (ip: string, port: number) => addresses.push(`${ip}:${port}`));
+      return socket;
     } finally {
       passing = false;
     }
@@ -209,9 +219,11 @@ export function passOn(
       });
     });
     outgoing.on('finish', () => (sent = performance.now()));
-    outgoing.on('timeout', () =>
-      outgoing.destroy(new TimedOut(`no answer within ${run.timeoutMs} ms`)),
-    );
+    outgoing.on('timeout', () => {
+      const addresses = progress === 'no connection' && tried.get(outgoing.socket!);
+      const from = addresses ? ` from ${addresses.join(' | ')}` : '';
+      outgoing.destroy(new TimedOut(`no answer within ${run.timeoutMs} ms${from}`));
+    });
     outgoing.on('error', fail);
     outgoing.end();
   });
