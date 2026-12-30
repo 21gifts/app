@@ -29370,9 +29370,7 @@ test.describe('profile funding states', () => {
       },
     });
     await page.goto('/grants');
-    await expect(
-      page.getByRole('group', { name: "Today's payout" }).getByText(note),
-    ).toBeVisible();
+    await expect(page.getByRole('group', { name: "Today's payout" }).getByText(note)).toBeVisible();
     await expect(
       page.getByRole('group', { name: 'Grant places' }).getByText('10 of 10 places are free.'),
     ).toBeVisible();
