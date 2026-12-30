@@ -292,6 +292,10 @@ test('the request guard stops everything else before it leaves, logs it and fail
       'an answer without an end': guard,
       'an error of the page': null,
       'a read that fails': null,
+      // a red test names the request or the step and why
+      'a read without an answer': 'socket hang up (ECONNRESET)',
+      'a page without its data': `No answer to GET ${origin}/broken: socket hang up (ECONNRESET)`,
+      'a step without an end': 'page.waitForResponse: Timeout 15000ms exceeded',
       'a failure with a secret on the page': 'toHaveText',
       'reads still open at the end': null,
       'routing of its own': 'route() is not allowed in a run',
@@ -353,7 +357,13 @@ test('the request guard stops everything else before it leaves, logs it and fail
           (line) => `${line.outcome} ${line.source} ${String(line.url).replace(origin, '')}`,
         ),
       )
-      .toEqual(['unfinished request /drip', 'failed browser /broken', 'failed request /broken']);
+      .toEqual([
+        'unfinished request /drip',
+        'failed browser /broken',
+        'failed request /broken',
+        'failed request /broken',
+        'failed browser /broken',
+      ]);
     // a connection after the last test has no test to fail: it is an error of the run
     expect
       .soft(

@@ -144,6 +144,21 @@ test('a read that fails', async ({ page, request }) => {
   await request.get('/broken').catch(() => undefined);
 });
 
+test('a read without an answer', async ({ request }) => {
+  await request.get('/broken');
+});
+
+test('a page without its data', async ({ page }) => {
+  await page.goto('/page');
+  await attempt(page, '/broken');
+  await expect(page).toHaveTitle('its data', { timeout: 100 });
+});
+
+test('a step without an end', async ({ page }) => {
+  await page.goto('/page');
+  await page.waitForResponse('**/never');
+});
+
 test('a failure with a secret on the page', async ({ page }) => {
   await page.goto('/page');
   await page.evaluate(() => (document.body.textContent = 'token=hidden-value'));

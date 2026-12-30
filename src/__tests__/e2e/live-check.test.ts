@@ -3,15 +3,23 @@
 // with a loopback server only: the versioned files are correct, every shared test has its topic, the lint rules keep a shared spec
 // to reads, and the log holds no secret. `e2e/environment-run.spec.ts` proves the run itself.
 import { execFile, execFileSync } from 'node:child_process';
+import dns from 'node:dns';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type RequestListener } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
+import net, { type AddressInfo } from 'node:net';
+import { tmpdir, type NetworkInterfaceInfo } from 'node:os';
 import { join } from 'node:path';
 import type { Suite, TestCase, TestResult } from '@playwright/test/reporter';
 import { ESLint } from 'eslint';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { passOn, Refused, TimedOut, USER_AGENT } from '../../../e2e/fixtures/environment-client';
+import {
+  hasIpv6,
+  passOn,
+  reachable,
+  Refused,
+  TimedOut,
+  USER_AGENT,
+} from '../../../e2e/fixtures/environment-client';
 import EnvironmentReporter from '../../../e2e/fixtures/environment-reporter';
 import {
   allowedListErrors,
@@ -228,33 +236,97 @@ describe('a request of a page', () => {
 });
 
 describe('the client of the request guard', () => {
-  /** What one read of `/a` gives when a server answers it with `listener`. */
-  async function ask(listener: RequestListener, method = 'GET', headers = {}) {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** A run on `origin` that may read `/a`. */
+  const runOn = (origin: string) => ({
+    name: 'x',
+    origin,
+    allowed: (['GET', 'HEAD'] as const).map((method) => ({ method, path: '/a', why: 'a check' })),
+    specsDir: '',
+    specs: [],
+    outputDir: '',
+    timeoutMs: 200,
+    pace: null,
+  });
+
+  /** What `work` gives with the origin of a server that answers with `listener`. */
+  async function withServer<T>(listener: RequestListener, work: (origin: string) => Promise<T>) {
     const server = createServer(listener);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const allowed = (['GET', 'HEAD'] as const).map((name) => ({
-      method: name,
-      path: '/a',
-      why: 'a check',
-    }));
-    const run = {
-      name: 'x',
-      origin,
-      allowed,
-      specsDir: '',
-      specs: [],
-      outputDir: '',
-      timeoutMs: 200,
-      pace: null,
-    };
     try {
-      return await passOn(run, method, `${origin}/a`, headers).catch((error: Error) => error);
+      return await work(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
     } finally {
       server.closeAllConnections();
       server.close();
     }
   }
+
+  /** What one read of `/a` gives when a server answers it with `listener`. */
+  const ask = (listener: RequestListener, method = 'GET', headers = {}) =>
+    withServer(listener, (origin) =>
+      passOn(runOn(origin), method, `${origin}/a`, headers).catch((error: Error) => error),
+    );
+
+  it('keeps its connections and opens at most six', async () => {
+    const used = new Set<unknown>();
+    await withServer(
+      (request, response) => {
+        used.add(request.socket);
+        setTimeout(() => response.end('body'), 10);
+      },
+      async (origin) => {
+        const read = () => passOn(runOn(origin), 'GET', `${origin}/a`);
+        const first = await Promise.all(Array.from({ length: 20 }, read));
+        expect(first.map(({ status }) => status)).toEqual(Array(20).fill(200));
+        expect(used.size).toBe(6);
+        // a read on a kept connection connects no more, so nobody measured a time for it
+        expect((await read()).connect).toBeNull();
+        expect(used.size).toBe(6);
+      },
+    );
+  });
+
+  it('gives an address time for a second SYN and names every address without an answer', async () => {
+    const connect = vi.spyOn(net.Socket.prototype, 'connect');
+    // a port nobody listens on any more
+    const port = await withServer(
+      () => undefined,
+      async (origin) => new URL(origin).port,
+    );
+    const found = ['127.0.0.1', '127.0.0.2'].map((address) => ({ address, family: 4 }));
+    const answer = (_name: string, _options: object, callback: (...result: unknown[]) => void) =>
+      callback(null, found);
+    vi.spyOn(dns, 'lookup').mockImplementation(answer as unknown as typeof dns.lookup);
+    const origin = `http://a.test:${port}`;
+    const run = { ...runOn(origin), timeoutMs: 5_000 };
+    const error: unknown = await passOn(run, 'GET', `${origin}/a`).catch((reason) => reason);
+    expect(error).toBeInstanceOf(AggregateError);
+    expect((error as Error).message.replace(/\d+ ms/, 'n ms')).toBe(
+      `connect ECONNREFUSED 127.0.0.1:${port} | connect ECONNREFUSED 127.0.0.2:${port} (no connection, after n ms)`,
+    );
+    expect((connect.mock.calls as unknown[]).flat(2)).toContainEqual(
+      expect.objectContaining({ autoSelectFamilyAttemptTimeout: 2_000 }),
+    );
+  });
+
+  it('leaves out the IPv6 addresses only on a machine that cannot reach them', () => {
+    const [four, six] = [
+      { address: '192.0.2.1', family: 4 },
+      { address: '2001:db8::1', family: 6 },
+    ];
+    expect(reachable([six, four], false)).toEqual([four]);
+    expect(reachable([six, four], true)).toEqual([six, four]);
+    expect(reachable([six], false)).toEqual([six]);
+    const has = (address: string, internal = false) =>
+      hasIpv6({ x: [{ address, family: 'IPv6', internal } as NetworkInterfaceInfo] });
+    expect([has('2001:db8::5'), has('fe80::1'), has('::1', true), hasIpv6({})]).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
+  });
 
   it('measures an answer and names the browser when the request does not', async () => {
     const seen: unknown[] = [];
@@ -273,13 +345,23 @@ describe('the client of the request guard', () => {
   it('says what went wrong', async () => {
     const silent = await ask(() => undefined);
     expect(silent).toBeInstanceOf(TimedOut);
-    expect((silent as Error).message).toBe('no answer within 200 ms');
-    expect(await ask((request) => request.socket.destroy())).toMatchObject({ code: 'ECONNRESET' });
+    expect((silent as Error).message).toMatch(
+      /^no answer within 200 ms \(connected, no answer, after \d+ ms\)$/,
+    );
+    expect(await ask((request) => request.socket.destroy())).toMatchObject({
+      code: 'ECONNRESET',
+      message: expect.stringMatching(
+        /^socket hang up \(ECONNRESET\) \(connected, no answer, after \d+ ms\)$/,
+      ),
+    });
     const cut: RequestListener = (request, response) => {
       response.writeHead(200, { 'content-length': '9' }).write('half');
       setTimeout(() => request.socket.destroy(), 50);
     };
-    expect(await ask(cut)).toMatchObject({ code: 'ECONNRESET' });
+    expect(await ask(cut)).toMatchObject({
+      code: 'ECONNRESET',
+      message: expect.stringContaining('(the answer 200 had begun, after '),
+    });
     const broken: RequestListener = (_request, response) =>
       void response.writeHead(200, { 'content-encoding': 'gzip' }).end('no gzip');
     expect(await ask(broken)).toMatchObject({ code: 'Z_DATA_ERROR' });
@@ -320,7 +402,13 @@ describe('the reporter', () => {
       annotations: [],
     }) as unknown as TestCase;
   const result = (attachments: object[], status = 'passed') =>
-    ({ status, startTime: new Date(0), duration: 100, attachments }) as unknown as TestResult;
+    ({
+      status,
+      startTime: new Date(0),
+      duration: 100,
+      attachments,
+      errors: [],
+    }) as unknown as TestResult;
   const guardLog = {
     name: ENVIRONMENT_LOG,
     body: Buffer.from('{"records":[],"violations":[],"waited":40}'),
@@ -387,9 +475,53 @@ describe('the reporter', () => {
     const { subject, lines } = reporter();
     const message =
       'locator.click: Timeout 60000ms exceeded.\n\u001b[2mCall log:\u001b[22m\n  - <h3>a shop</h3> intercepts\n';
-    const failed = { ...result([guardLog], 'failed'), error: { message } } as TestResult;
+    const failed = { ...result([guardLog], 'failed'), errors: [{ message }] } as TestResult;
     subject.onTestEnd(testCase('failed'), failed);
     expect(lines()[0]!['error']).toBe('locator.click: Timeout 60000ms exceeded.');
+  });
+
+  it('names the open step and the requests without an answer in the error of a failed test', () => {
+    const { subject, lines } = reporter();
+    const request = (outcome: 'failed' | 'timed_out' | 'finished', path: string, reason: string) =>
+      requestRecord({
+        source: 'browser',
+        method: 'GET',
+        url: `https://a.test${path}`,
+        outcome,
+        reason,
+      });
+    const log = (records: object[]) => ({
+      name: ENVIRONMENT_LOG,
+      body: Buffer.from(JSON.stringify({ records, violations: [], waited: 0 })),
+    });
+    const errors = [
+      { message: 'Test timeout of 60000ms exceeded.' },
+      { message: 'Error: page.waitForResponse: Test timeout of 60000ms exceeded.' },
+    ];
+    const records = [
+      request('failed', '/session', 'connect ETIMEDOUT 192.0.2.1:443'),
+      request('finished', '/b', ''),
+      request('timed_out', '/c', 'no answer within 30000 ms'),
+    ];
+    subject.onTestEnd(testCase('red'), { ...result([log(records)], 'timedOut'), errors });
+    // a test that passed has no error, whatever its requests did
+    subject.onTestEnd(testCase('green'), result([log(records)]));
+    const many = Array.from({ length: 7 }, (_, index) => request('failed', `/${index}`, 'gone'));
+    subject.onTestEnd(testCase('down'), { ...result([log(many)], 'failed'), errors: [errors[0]!] });
+    const [red, green, down] = lines().filter(({ type }) => type === 'test');
+    expect(red!['error']).toBe(
+      [
+        errors[0]!.message,
+        errors[1]!.message,
+        'No answer to GET https://a.test/session: connect ETIMEDOUT 192.0.2.1:443',
+        'No answer to GET https://a.test/c: no answer within 30000 ms',
+      ].join('\n'),
+    );
+    expect(green!['error']).toBeNull();
+    expect(String(down!['error']).split('\n').slice(-2)).toEqual([
+      'No answer to GET https://a.test/4: gone',
+      '2 more requests without an answer',
+    ]);
   });
 
   it('removes the files of a failed test, and only those of the run', () => {
