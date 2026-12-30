@@ -475,6 +475,7 @@ describe('GrantsScreen', () => {
 
       it.each([
         [0, 500, 'Spent so far: ₿0 · $0.00. ₿500 · $0.50'],
+        [100, 400, 'Spent so far: ₿100 · $0.10. ₿400 · $0.40'],
         [100, 600, 'Spent so far: ₿100 · $0.10. ₿600 · $0.60'],
       ])(
         'names nothing missing when %i paid and %i on the way reach the minimum',
@@ -538,7 +539,7 @@ describe('GrantsScreen', () => {
         renderWithLocale(<GrantsScreen />, 'de');
         const group = screen.getByRole('group', { name: 'Heutige Auszahlung' });
         expect(group.querySelector('p')?.textContent).toContain(
-          'Bisher ausgegeben: ₿0 · CHF 0.00. ₿250 · CHF 0.20 sind bezahlt und warten darauf, dass der Shop sie empfängt. Der Betrag zählt, sobald er angekommen ist. Danach fehlen noch ₿250 · CHF 0.20.',
+          'Bisher ausgegeben: ₿0 · CHF 0.00. Sie haben ₿250 · CHF 0.20 bezahlt; der Shop hat den Betrag noch nicht empfangen. Er zählt, sobald er angekommen ist. Danach fehlen noch ₿250 · CHF 0.20.',
         );
       });
 

@@ -3603,11 +3603,11 @@ const de = {
     'Ihre Zahlungen in 21.gifts-Shops von gestern und heute müssen zusammen mindestens {required} ergeben, die Hälfte Ihres täglichen Geschenks.',
   'funding.payoutToday.shopPaymentProgress': 'Bisher ausgegeben: {paid}. Es fehlen noch {missing}.',
   'funding.payoutToday.shopPaymentProgressWaiting':
-    'Bisher ausgegeben: {paid}. {pending} sind bezahlt und warten darauf, dass der Shop sie empfängt. Der Betrag zählt, sobald er angekommen ist.',
+    'Bisher ausgegeben: {paid}. Sie haben {pending} bezahlt; der Shop hat den Betrag noch nicht empfangen. Er zählt, sobald er angekommen ist.',
   'funding.payoutToday.shopPaymentProgressPending':
-    'Bisher ausgegeben: {paid}. {pending} sind bezahlt und warten darauf, dass der Shop sie empfängt. Der Betrag zählt, sobald er angekommen ist. Danach fehlen noch {missing}.',
+    'Bisher ausgegeben: {paid}. Sie haben {pending} bezahlt; der Shop hat den Betrag noch nicht empfangen. Er zählt, sobald er angekommen ist. Danach fehlen noch {missing}.',
   'funding.payoutToday.shopPaymentWaiting':
-    '{pending} sind bezahlt und warten darauf, dass der Shop sie empfängt. Der Betrag zählt, sobald er angekommen ist.',
+    'Sie haben {pending} bezahlt; der Shop hat den Betrag noch nicht empfangen. Er zählt, sobald er angekommen ist.',
   'funding.payoutToday.mediaPost':
     'Sie müssen heute mindestens einen Beitrag mit Foto veröffentlicht haben.',
   'funding.payoutToday.unavailable': 'Der Status der heutigen Auszahlung ist nicht verfügbar.',
@@ -5531,11 +5531,11 @@ const es = {
     'Tus pagos en tiendas 21.gifts de ayer y hoy deben sumar al menos {required}, la mitad de tu regalo diario.',
   'funding.payoutToday.shopPaymentProgress': 'Gastado hasta ahora: {paid}. Aún faltan {missing}.',
   'funding.payoutToday.shopPaymentProgressWaiting':
-    'Gastado hasta ahora: {paid}. {pending} ya están pagados y a la espera de que la tienda los reciba. Cuentan en cuanto lleguen.',
+    'Gastado hasta ahora: {paid}. Ya pagaste {pending}; la tienda aún no ha recibido el pago. Cuenta en cuanto llegue.',
   'funding.payoutToday.shopPaymentProgressPending':
-    'Gastado hasta ahora: {paid}. {pending} ya están pagados y a la espera de que la tienda los reciba. Cuentan en cuanto lleguen. Cuando hayan llegado, aún faltarán {missing}.',
+    'Gastado hasta ahora: {paid}. Ya pagaste {pending}; la tienda aún no ha recibido el pago. Cuenta en cuanto llegue. Cuando haya llegado, aún faltarán {missing}.',
   'funding.payoutToday.shopPaymentWaiting':
-    '{pending} ya están pagados y a la espera de que la tienda los reciba. Cuentan en cuanto lleguen.',
+    'Ya pagaste {pending}; la tienda aún no ha recibido el pago. Cuenta en cuanto llegue.',
   'funding.payoutToday.mediaPost': 'Debes publicar al menos una nota con una foto hoy.',
   'funding.payoutToday.unavailable': 'El estado del pago de hoy no está disponible.',
   'funding.goals.link': 'Objetivos',
