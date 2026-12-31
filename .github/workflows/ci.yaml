@@ -12,7 +12,12 @@ concurrency:
 permissions:
   contents: read
 
-# Lint, behavior, visual, and screenshot jobs finish within 10 minutes.
+# A pull request into main, or a start without a pull request, as auto-release-pr.yaml makes it for
+# a release. Its checks count for the commit, so it is never judged by less than a release.
+env:
+  IS_RELEASE: ${{ github.base_ref == 'main' || github.event_name == 'workflow_dispatch' }}
+
+# Every job but Check finishes within 10 minutes.
 # The Check job is 15 minutes because coverage needs about 10:30.
 # Screenshot compare is its own job: a release can change thousands of
 # baselines, and that work must not consume the coverage budget.
@@ -38,6 +43,9 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Test the lists of heavy test runs and response times
+        run: node --test scripts/lists/lists.test.mjs
 
   check:
     name: Typecheck, Handbook, E2E-check, Screenshots, Test (100% coverage), Build
@@ -90,103 +98,92 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Without a pull request the check does not know that a release is compared with main.
+      - name: Compare a started release with main
+        if: github.base_ref == '' && env.IS_RELEASE == 'true'
+        run: |
+          git fetch --quiet --no-tags --depth=1 origin main
+          echo "SCREENSHOT_BASE=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_ENV"
+
       - name: Screenshot baselines
         run: npm run screenshot:check
 
-  e2e:
-    name: E2E (behavior, shard ${{ matrix.shard }}/${{ matrix.shards }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      # One job per shard keeps each inside the 10 minutes. Add a shard when one
-      # comes close: a new number in `shard` and the new total in `shards`.
-      matrix:
-        shard: [1, 2, 3]
-        shards: [3]
-    # Same image that generated e2e/visual.spec.ts-snapshots (Linux Chromium).
-    container:
-      image: mcr.microsoft.com/playwright:v1.61.1-noble
-      options: --ipc=host
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: End-to-end tests (behavior, shard ${{ matrix.shard }}/${{ matrix.shards }})
-        run: npm run e2e:behavior -- --shard=${{ matrix.shard }}/${{ matrix.shards }}
-        env:
-          HOSTNAME: 0.0.0.0
-
-      - name: Upload Playwright output
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-output-behavior-${{ matrix.shard }}
-          path: |
-            test-results/
-            e2e/visual.spec.ts-snapshots/
-
-  # The required check. It is green only when every behavior shard is green.
-  e2e-behavior:
+  # The heavy tests run by topic, outside of this workflow (CONTRIBUTING.md, "Heavy test runs and
+  # response times"); here their entered results are checked. The names of this job and of the
+  # Visual jobs stay, because the required checks and .github/pr-guard.json name them.
+  results:
     name: E2E (behavior)
-    needs: e2e
-    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    steps:
-      - name: All behavior shards passed
-        env:
-          SHARDS_RESULT: ${{ needs.e2e.result }}
-        run: |
-          echo "Behavior shards: $SHARDS_RESULT"
-          test "$SHARDS_RESULT" = "success"
-
-  visual-shards:
-    name: Visual (${{ matrix.project }}, shard ${{ matrix.shard }}/${{ matrix.shards }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      # One job per project and shard keeps each inside the 10 minutes. Add a
-      # shard when one comes close: a new number in `shard` and the new total in
-      # `shards`.
-      matrix:
-        project: [desktop-light, desktop-dark, mobile-light, mobile-dark]
-        shard: [1, 2, 3, 4]
-        shards: [4]
-    # Same image that generated e2e/visual.spec.ts-snapshots (Linux Chromium).
-    container:
-      image: mcr.microsoft.com/playwright:v1.61.1-noble
-      options: --ipc=host
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
       - name: Install dependencies
         run: npm ci
 
-      - name: Visual regression (${{ matrix.project }}, shard ${{ matrix.shard }}/${{ matrix.shards }})
-        run: npm run e2e:visual -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/${{ matrix.shards }}
+      # Only develop is released: a pull request of another branch into main, or a manual start on
+      # one, never gets a green check here. The shell compares, because GitHub ignores upper case.
+      - name: Only develop is released
+        if: env.IS_RELEASE == 'true'
         env:
-          HOSTNAME: 0.0.0.0
+          SOURCE: ${{ github.event_name == 'pull_request' && format('{0}:refs/heads/{1}', github.event.pull_request.head.repo.full_name, github.head_ref) || format('{0}:{1}', github.repository, github.ref) }}
+        run: |
+          echo "${SOURCE}"
+          test "${SOURCE}" = "${GITHUB_REPOSITORY}:refs/heads/develop"
 
-      - name: Upload Playwright output
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-output-${{ matrix.project }}-${{ matrix.shard }}
-          path: |
-            test-results/
-            e2e/visual.spec.ts-snapshots/
+      # The head itself, not its merge commit: its history shows which result was entered after
+      # which change. The history comes without the contents of the files, which hold every old
+      # screenshot; the comparison loads the changed ones it needs.
+      - name: Fetch the history of the pull request
+        id: history
+        env:
+          BASE_REF: ${{ env.IS_RELEASE == 'true' && 'main' || github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          git fetch --quiet --no-tags --filter=blob:none --unshallow origin "${HEAD_SHA}" "+refs/heads/${BASE_REF}:refs/remotes/origin/base"
+          git checkout --quiet --detach "${HEAD_SHA}"
+          git diff --shortstat origin/base...HEAD -- src docs 'e2e/*.ts'
 
-  # The required checks Visual (<project>). Each is green only when every visual
-  # shard is green.
+      # Main may have something develop lacks, a rollback for example: then the merge would bring
+      # other files to production than those judged here. A conflict is refused as well.
+      - name: The merge into main gives the files of develop
+        if: env.IS_RELEASE == 'true'
+        run: |
+          merged="$(git merge-tree --write-tree --no-messages origin/base HEAD)"
+          git diff --stat HEAD "${merged}"
+          test "${merged}" = "$(git rev-parse 'HEAD^{tree}')"
+
+      # A release into main has no change of its own.
+      - name: Results of the touched heavy test runs
+        if: env.IS_RELEASE != 'true'
+        run: node scripts/heavy-runs/check.mjs --base origin/base
+
+      - name: Response times of the touched pages and route handlers
+        if: ${{ !cancelled() && steps.history.outcome == 'success' && env.IS_RELEASE != 'true' }}
+        run: node scripts/response-times/check.mjs --base origin/base
+
+      # A release needs every row of both lists: green, within the bound, at most 72 hours old or
+      # validly ignored.
+      - name: Every heavy test run, for a release
+        if: env.IS_RELEASE == 'true'
+        run: node scripts/heavy-runs/check.mjs
+
+      - name: Every response time, for a release
+        if: ${{ !cancelled() && env.IS_RELEASE == 'true' }}
+        run: node scripts/response-times/check.mjs
+
+  # The required checks Visual (<project>). They run no test: a heavy run of a topic holds its
+  # screens in all four projects, so each is green when the results above are.
   visual:
     name: Visual (${{ matrix.project }})
-    needs: visual-shards
+    needs: results
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -195,9 +192,9 @@ jobs:
       matrix:
         project: [desktop-light, desktop-dark, mobile-light, mobile-dark]
     steps:
-      - name: All visual shards passed
+      - name: The results of the touched heavy test runs passed
         env:
-          SHARDS_RESULT: ${{ needs.visual-shards.result }}
+          RESULT: ${{ needs.results.result }}
         run: |
-          echo "Visual shards: $SHARDS_RESULT"
-          test "$SHARDS_RESULT" = "success"
+          echo "Results: $RESULT"
+          test "$RESULT" = "success"

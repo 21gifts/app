@@ -49,6 +49,7 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_BREEZ_API_KEY = 'test-key';
   useAuthStore.setState({ session: 'token', account, lockedSession: null });
   useWalletStore.setState({ setupFailedSession: null, retrying: false, downloading: false });
+  useWalletStore.setState({ keptBalanceSats: null });
   setWallet('locked');
   vi.mocked(connectWallet).mockReset().mockResolvedValue(undefined);
 });
@@ -65,6 +66,7 @@ afterEach(() => {
 const PINS = [
   ['balance-connecting', 'connecting', null],
   ['balance-downloading', 'connecting', null],
+  ['balance-refreshing', 'connecting', null],
   ['balance-ready', 'ready', WALLET_VISUAL_FIXTURE_SATS],
   ['history-empty', 'ready', WALLET_VISUAL_FIXTURE_SATS],
   ['history-rows', 'ready', WALLET_VISUAL_FIXTURE_SATS],
@@ -81,6 +83,8 @@ const PINS = [
   ['history-error', 'ready', WALLET_VISUAL_FIXTURE_SATS],
   ['wallet-received', 'ready', WALLET_VISUAL_FIXTURE_SATS],
   ['move-arrived', 'ready', WALLET_VISUAL_FIXTURE_SATS],
+  ['move-minting', 'ready', WALLET_VISUAL_FIXTURE_SATS],
+  ['move-invoice', 'ready', WALLET_VISUAL_FIXTURE_SATS],
   ['wallet-pay-insufficient', 'ready', WALLET_VISUAL_FIXTURE_SATS],
   ['balance-error', 'error', null],
   ['balance-setup-failed', 'error', null],
@@ -100,6 +104,9 @@ describe('useWallet visual pins', () => {
     expect(result.current.setupFailed).toBe(visual === 'balance-setup-failed');
     expect(result.current.retrying).toBe(visual === 'balance-reopening');
     expect(result.current.downloading).toBe(visual === 'balance-downloading');
+    expect(result.current.keptBalanceSats).toBe(
+      visual === 'balance-refreshing' ? WALLET_VISUAL_FIXTURE_SATS : null,
+    );
   });
 
   it('turns the balance-reopening pin ready by itself after its time', () => {
@@ -162,6 +169,7 @@ describe('useWallet visual pins', () => {
     setWallet('disabled');
     const { result } = renderHook(() => useWallet());
     expect(result.current.status).toBe('disabled');
+    expect(result.current.keptBalanceSats).toBeNull();
   });
 
   it('ignores a missing or unrelated visual value', () => {
@@ -206,6 +214,20 @@ describe('useWallet live state', () => {
     expect(result.current.status).toBe('ready');
     expect(result.current.balanceSats).toBe(21_000);
     expect(result.current.retry).toBe(retry);
+  });
+
+  it('hands on the kept balance while the wallet syncs, but not while setup is due', () => {
+    act(() => useWalletStore.getState().setKept(21_000));
+    const { result } = renderHook(() => useWallet());
+    expect(result.current).toMatchObject({
+      status: 'connecting',
+      balanceSats: null,
+      keptBalanceSats: 21_000,
+    });
+    act(() => {
+      useAuthStore.setState({ account: { ...account, sparkWalletVerified: false } });
+    });
+    expect(result.current).toMatchObject({ status: 'connecting', keptBalanceSats: null });
   });
 
   it('shows connecting while setup is due', () => {

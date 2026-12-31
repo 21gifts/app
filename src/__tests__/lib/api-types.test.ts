@@ -46,8 +46,6 @@ import {
   fondPayoutInvoiceSchema,
   fondPayoutListSchema,
   fondSummarySchema,
-  openLoanSchema,
-  openLoansSchema,
   fondDepositAddressSchema,
   trustActionResultSchema,
   trustChainSchema,
@@ -1037,26 +1035,26 @@ describe('notificationSchema', () => {
 
   it('accepts a well-formed forum_reply and list, including readAt null and empty text', () => {
     const row = { ...base, type: 'forum_reply' as const };
-    expect(notificationSchema.parse(row)).toEqual(row);
+    expect(notificationSchema.parse(row)).toEqual({ ...row, personal: false });
     expect(notificationListSchema.parse({ notifications: [row], unreadCount: 1 })).toEqual({
-      notifications: [row],
+      notifications: [{ ...row, personal: false }],
       unreadCount: 1,
     });
   });
 
   it('accepts forum_post', () => {
     const row = { ...base, type: 'forum_post' as const, text: 'Hello living room' };
-    expect(notificationSchema.parse(row)).toEqual(row);
+    expect(notificationSchema.parse(row)).toEqual({ ...row, personal: false });
   });
 
   it('accepts zap', () => {
     const row = { ...base, type: 'zap' as const, text: '21' };
-    expect(notificationSchema.parse(row)).toEqual(row);
+    expect(notificationSchema.parse(row)).toEqual({ ...row, personal: false });
   });
 
   it('accepts heart', () => {
     const row = { ...base, type: 'heart' as const, text: '1' };
-    expect(notificationSchema.parse(row)).toEqual(row);
+    expect(notificationSchema.parse(row)).toEqual({ ...row, personal: false });
   });
 
   it('accepts moderator_appointed', () => {
@@ -1066,7 +1064,7 @@ describe('notificationSchema', () => {
       parentId: 'acc_1',
       replyId: 'acc_1',
     };
-    expect(notificationSchema.parse(row)).toEqual(row);
+    expect(notificationSchema.parse(row)).toEqual({ ...row, personal: false });
   });
 
   it('accepts moderator_proposal', () => {
@@ -1076,7 +1074,22 @@ describe('notificationSchema', () => {
       parentId: 'acc_1',
       replyId: 'acc_1',
     };
+    expect(notificationSchema.parse(row)).toEqual({ ...row, personal: false });
+  });
+
+  it('keeps personal when the api sends it', () => {
+    const row = { ...base, type: 'forum_mention' as const, personal: true };
     expect(notificationSchema.parse(row)).toEqual(row);
+    expect(notificationSchema.parse({ ...row, personal: false }).personal).toBe(false);
+  });
+
+  it('treats a missing personal field as false', () => {
+    const parsed = notificationSchema.parse({ ...base, type: 'heart' as const });
+    expect(parsed.personal).toBe(false);
+  });
+
+  it('rejects a personal field that is not a boolean', () => {
+    expect(() => notificationSchema.parse({ ...base, type: 'heart', personal: 'yes' })).toThrow();
   });
 
   it('rejects an unknown type', () => {
@@ -1915,10 +1928,23 @@ describe('accountSchema', () => {
       expect(parsed?.shopPaymentRequiredSats).toBeUndefined();
     });
 
+    it.each([0, 150, null])('accepts %s for the sats the shop has not received', (pending) => {
+      const funding = { ...base, shopPaymentPendingSats: pending };
+      expect(accountSchema.parse({ ...account, funding }).funding).toEqual(funding);
+    });
+
+    it('leaves the pending sats undefined when an older api omits them', () => {
+      const parsed = accountSchema.parse({ ...account, funding: base }).funding;
+      expect(parsed?.shopPaymentPendingSats).toBeUndefined();
+    });
+
     it.each([
       ['shopPaymentSats', -1],
       ['shopPaymentSats', 1.5],
       ['shopPaymentSats', '200'],
+      ['shopPaymentPendingSats', -1],
+      ['shopPaymentPendingSats', 1.5],
+      ['shopPaymentPendingSats', '150'],
       ['shopPaymentRequiredSats', -1],
       ['shopPaymentRequiredSats', 0.5],
       ['shopPaymentRequiredSats', '500'],
@@ -2998,65 +3024,6 @@ describe('fondSummarySchema', () => {
   it('rejects a non-string USD figure and an empty synced time', () => {
     expect(() => fondSummarySchema.parse({ ...summary, payoutsPaidUsd: 3 })).toThrow();
     expect(() => fondSummarySchema.parse({ ...summary, balanceSyncedAt: '' })).toThrow();
-  });
-});
-
-describe('openLoanSchema', () => {
-  const btc = {
-    messageId: 'loan-ana',
-    accountId: 'acc-ana',
-    name: 'Ana',
-    currency: 'BTC',
-    outstanding: 9000,
-    overdue: true,
-  };
-  const fiat = { ...btc, currency: 'PHP', outstanding: '1500.00', overdue: false };
-
-  it('parses a bitcoin row with whole sats and a fiat row with a decimal string', () => {
-    expect(openLoanSchema.parse(btc)).toEqual(btc);
-    expect(openLoanSchema.parse(fiat)).toEqual(fiat);
-    expect(openLoanSchema.parse({ ...fiat, outstanding: '12' })).toEqual({
-      ...fiat,
-      outstanding: '12',
-    });
-  });
-
-  it('rejects bitcoin as a string, fractional or negative sats, and fiat as a number', () => {
-    expect(() => openLoanSchema.parse({ ...btc, outstanding: '9000' })).toThrow();
-    expect(() => openLoanSchema.parse({ ...btc, outstanding: 1.5 })).toThrow();
-    expect(() => openLoanSchema.parse({ ...btc, outstanding: -1 })).toThrow();
-    expect(() => openLoanSchema.parse({ ...fiat, outstanding: 1500 })).toThrow();
-  });
-
-  it('rejects a malformed fiat figure, an unknown currency, and missing ids', () => {
-    expect(() => openLoanSchema.parse({ ...fiat, outstanding: '1,500.00' })).toThrow();
-    expect(() => openLoanSchema.parse({ ...fiat, outstanding: '-3.00' })).toThrow();
-    expect(() => openLoanSchema.parse({ ...fiat, currency: 'GBP' })).toThrow();
-    expect(() => openLoanSchema.parse({ ...btc, messageId: '' })).toThrow();
-    expect(() => openLoanSchema.parse({ ...btc, accountId: '' })).toThrow();
-    expect(() => openLoanSchema.parse({ ...btc, overdue: 'yes' })).toThrow();
-  });
-});
-
-describe('openLoansSchema', () => {
-  const row = {
-    messageId: 'loan-ana',
-    accountId: 'acc-ana',
-    name: 'Ana',
-    currency: 'BTC',
-    outstanding: 9000,
-    overdue: true,
-  };
-
-  it('reads a bare list and a { loans } envelope as the same list', () => {
-    expect(openLoansSchema.parse([row])).toEqual([row]);
-    expect(openLoansSchema.parse({ loans: [row] })).toEqual([row]);
-    expect(openLoansSchema.parse([])).toEqual([]);
-  });
-
-  it('rejects any other body', () => {
-    expect(() => openLoansSchema.parse({ items: [row] })).toThrow();
-    expect(() => openLoansSchema.parse(null)).toThrow();
   });
 });
 

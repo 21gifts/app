@@ -74,7 +74,6 @@ import {
   fetchViewForumList,
   fetchViewProfile,
   fetchFondSummary,
-  fetchOpenLoans,
   fetchPreviousWallets,
   deletePreviousWallet,
   fetchHeldShareBoxes,
@@ -113,6 +112,7 @@ import {
   LnurlRelayError,
   postConversationMessage,
   fetchPlaces,
+  fetchPublicShops,
   postMessage,
   fetchComposeTarget,
   NoteDeletedError,
@@ -339,48 +339,6 @@ describe('fetchFondSummary', () => {
   it('throws when the body fails validation', async () => {
     stubFetch({ ok: true, status: 200, body: { username: 'tondo-fond' } });
     await expect(fetchFondSummary('tondo-fond')).rejects.toThrow();
-  });
-});
-
-describe('fetchOpenLoans', () => {
-  const loans = [
-    {
-      messageId: 'loan-ana',
-      accountId: 'acc-ana',
-      name: 'Ana',
-      currency: 'BTC',
-      outstanding: 9000,
-      overdue: true,
-    },
-    {
-      messageId: 'loan-ben',
-      accountId: 'acc-ben',
-      name: 'Ben',
-      currency: 'USD',
-      outstanding: '12.50',
-      overdue: false,
-    },
-  ];
-
-  it('returns the validated list from the same-origin proxy path', async () => {
-    const fetchMock = stubFetch({ ok: true, status: 200, body: loans });
-    await expect(fetchOpenLoans()).resolves.toEqual(loans);
-    expect(fetchMock).toHaveBeenCalledWith('/loans/open');
-  });
-
-  it('reads a { loans } envelope as the same list', async () => {
-    stubFetch({ ok: true, status: 200, body: { loans } });
-    await expect(fetchOpenLoans()).resolves.toEqual(loans);
-  });
-
-  it('throws on a non-ok response', async () => {
-    stubFetch({ ok: false, status: 503, body: { error: 'unavailable' } });
-    await expect(fetchOpenLoans()).rejects.toThrow('Failed to fetch open loans: 503');
-  });
-
-  it('throws when the body fails validation', async () => {
-    stubFetch({ ok: true, status: 200, body: [{ ...loans[0], outstanding: '9000' }] });
-    await expect(fetchOpenLoans()).rejects.toThrow();
   });
 });
 
@@ -2161,6 +2119,111 @@ describe('fetchPlaces', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     await expect(fetchPlaces('tok')).rejects.toThrow('Could not load places. Please try again.');
     vi.unstubAllGlobals();
+  });
+});
+
+describe('fetchPublicShops', () => {
+  const shop = {
+    id: 'm-shop-1',
+    name: 'Sample',
+    description: 'Coffee',
+    lat: 47.37,
+    lng: 8.54,
+    street: 'Bahnhofstrasse',
+    houseNumber: '1',
+    postalCode: '8001',
+    city: 'Zürich',
+    country: 'Switzerland',
+    countryCode: 'CH',
+    shopNpub: `npub1${'q'.repeat(58)}`,
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('fetches the same-origin public list without credentials', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ shops: [shop, { ...shop, id: 'm-2', photoUrl: 'x' }] }),
+    } as unknown as Response);
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(fetchPublicShops()).resolves.toEqual([
+      shop,
+      { ...shop, id: 'm-2', photoUrl: 'x' },
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith('/forum/messages/shops/public', { credentials: 'omit' });
+  });
+
+  it('passes the abort signal on', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ shops: [] }),
+    } as unknown as Response);
+    vi.stubGlobal('fetch', fetchMock);
+    const controller = new AbortController();
+    await expect(fetchPublicShops(controller.signal)).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledWith('/forum/messages/shops/public', {
+      credentials: 'omit',
+      signal: controller.signal,
+    });
+  });
+
+  it('leaves out rows that do not match the contract', async () => {
+    stubFetch({
+      ok: true,
+      status: 200,
+      body: { shops: [shop, { ...shop, id: 'm-bad', lat: 200 }, 'x', { ...shop, shopNpub: 'n' }] },
+    });
+    await expect(fetchPublicShops()).resolves.toEqual([shop]);
+  });
+
+  it('keeps a shop whose photo URL is null or empty, without a photo', async () => {
+    stubFetch({
+      ok: true,
+      status: 200,
+      body: {
+        shops: [
+          { ...shop, photoUrl: null },
+          { ...shop, id: 'm-2', photoUrl: '' },
+        ],
+      },
+    });
+    const shops = await fetchPublicShops();
+    expect(shops.map((row) => [row.id, row.photoUrl])).toEqual([
+      [shop.id, undefined],
+      ['m-2', undefined],
+    ]);
+  });
+
+  it('rejects on status 503', async () => {
+    stubFetch({ ok: false, status: 503, body: { error: 'Messages are unavailable' } });
+    await expect(fetchPublicShops()).rejects.toThrow('Could not load places. Please try again.');
+  });
+
+  it('rejects a body without a shops array', async () => {
+    stubFetch({ ok: true, status: 200, body: { places: [] } });
+    await expect(fetchPublicShops()).rejects.toThrow('Could not load places. Please try again.');
+  });
+
+  it('rejects when fetch rejects', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    await expect(fetchPublicShops()).rejects.toThrow('Could not load places. Please try again.');
+  });
+
+  it('rethrows the abort of the caller unchanged', async () => {
+    const controller = new AbortController();
+    const abort = new DOMException('aborted', 'AbortError');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() => {
+        controller.abort();
+        return Promise.reject(abort);
+      }),
+    );
+    await expect(fetchPublicShops(controller.signal)).rejects.toBe(abort);
   });
 });
 
@@ -5476,6 +5539,7 @@ const notification = {
   text: 'Nice post',
   createdAt: '2026-08-28T12:00:00.000Z',
   readAt: null as string | null,
+  personal: true,
 };
 
 describe('fetchNotifications', () => {
@@ -6343,6 +6407,20 @@ describe('passkey login refusals', () => {
     });
   });
 
+  it('finishPasskeyRecovery still reads the exact key-in-use 409 text after the code check', async () => {
+    stubRealResponse(409, { error: 'Wallet key is already in use', code: 'other' });
+    await expect(finishPasskeyRecovery(recoveryFinishBody)).rejects.toMatchObject({
+      kind: 'key_in_use',
+    });
+  });
+
+  it('finishPasskeyRecovery reads the recovery_key_in_use 409 code', async () => {
+    stubRealResponse(409, { error: 'Refused', code: 'recovery_key_in_use' });
+    await expect(finishPasskeyRecovery(recoveryFinishBody)).rejects.toMatchObject({
+      kind: 'key_in_use',
+    });
+  });
+
   it('startPasskeyRecovery still reads the recovery_done 409 code', async () => {
     stubRealResponse(409, { error: 'Already recovered', code: 'recovery_done' });
     await expect(startPasskeyRecovery(recoveryBeginBody)).rejects.toMatchObject({ kind: 'done' });
@@ -6517,6 +6595,13 @@ describe('finishPasskeyRecovery', () => {
     [400, null, 'invalid'],
     [409, { error: 'A recovery is already pending' }, 'pending'],
     [409, { error: 'Wallet key is already in use' }, 'key_in_use'],
+    [409, { error: 'Wallet key is already in use', code: 'recovery_key_in_use' }, 'key_in_use'],
+    [409, { error: 'Refused', code: 'recovery_key_in_use' }, 'key_in_use'],
+    [409, { code: 'recovery_key_in_use' }, 'key_in_use'],
+    [409, { error: 'Wallet key is in use' }, 'invalid'],
+    [409, { error: 'Refused', code: 'recovery_done' }, 'invalid'],
+    [409, { error: 'Refused', code: 'recovery_key' }, 'invalid'],
+    [400, { error: 'Refused', code: 'recovery_key_in_use' }, 'invalid'],
     [409, { error: 'Challenge already used' }, 'invalid'],
     [409, { error: 'Conflict' }, 'invalid'],
     [403, { error: 'forbidden' }, 'invalid'],

@@ -34,7 +34,6 @@ import {
   proxyFondDepositAddressPut,
   proxyFondPayoutsGet,
   proxyFondSummaryGet,
-  proxyOpenLoansGet,
   proxyMePreviousWalletDelete,
   proxyMePreviousWalletsGet,
   proxyMeRecoverySharePut,
@@ -96,6 +95,7 @@ import {
   proxyMessagesGet,
   proxyMessagesHiddenGet,
   proxyMessagesPlacesGet,
+  proxyPublicShopsGet,
   proxyWalletStatsGet,
   proxyWalletUsageGet,
   proxyMessagesInvoicePost,
@@ -479,15 +479,6 @@ describe('api proxy wrappers', () => {
     await proxyFondSummaryGet(new Request('http://localhost/fonds/tondo-fond/summary'));
     const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
     expect(url.pathname).toBe('/fond/summary');
-    expect(init.method).toBe('GET');
-    expect(new Headers(init.headers).get('authorization')).toBeNull();
-  });
-
-  it('proxyOpenLoansGet hits GET /loans/open without adding auth', async () => {
-    const fetchMock = stubApi();
-    await proxyOpenLoansGet(new Request('http://localhost/loans/open'));
-    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
-    expect(url.pathname).toBe('/loans/open');
     expect(init.method).toBe('GET');
     expect(new Headers(init.headers).get('authorization')).toBeNull();
   });
@@ -936,6 +927,12 @@ describe('api proxy wrappers', () => {
     const fetchMock = stubApi();
     await proxyMessagesPlacesGet(new Request('http://localhost/forum/messages/places'));
     expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/messages/places');
+  });
+
+  it('proxyPublicShopsGet hits /messages/shops/public', async () => {
+    const fetchMock = stubApi();
+    await proxyPublicShopsGet(new Request('http://localhost/forum/messages/shops/public'));
+    expect((fetchMock.mock.calls[0]?.[0] as URL).pathname).toBe('/messages/shops/public');
   });
 
   it('proxyMessagesPost hits POST /messages', async () => {

@@ -65,9 +65,9 @@
 
 ## Endpoint: GET /healthz
 
-- **Purpose:** Liveness JSON `{ status: 'ok' }` from `src/app/healthz/route.ts`.
+- **Purpose:** Liveness JSON `{ status: 'ok', version, commit }` from `src/app/healthz/route.ts`. `version` is the Menu version and `commit` the build id of the running app (`dev` in a build without them), both already public in the browser bundle.
 - **Errors:** None if the process is up (always 200).
-- **Used by:** Container probes and Playwright smoke.
+- **Used by:** Container probes, Playwright smoke, and the live check, which reads the running commit.
 - **Auth:** Public.
 
 ## Endpoint: POST /auth/passkey/authenticate/begin
@@ -357,6 +357,7 @@
 - **Inputs:** Bearer session and a `payments` array of 1–32 `{ id, direction }` rows, with `in`/`out` directions; each id is trimmed and must then be 1–256 characters; at most 16384 bytes.
 - **Returns:** The upstream `200 { counterparties: [{ id, accountId, username }] }` (the trimmed id; a payment without a name is left out), or its error status: 401 `Unauthorized`, 400 `Invalid counterparty lookup`, 413 `Request body is too large`, 429 `Too many requests` after 60 lookups per account and minute, 503 `Counterparty lookup is unavailable`.
 - **Used by:** `fetchPaymentCounterparties` on the payment details screen, through `usePaymentCounterparty` (at most five lookups per opened screen).
+- **Defect:** A name that appears only after the api's read about once a minute breaks the [hard rule on events](../../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). It is not the intended design.
 
 ## Endpoint: POST /me/wallet/hearts
 
@@ -603,6 +604,7 @@
 - **Purpose:** Same-origin proxy of api `GET /pos`. Returns `charge` (the pending charge, or one paid within the last minute, else `null`), `history` (including paid rows), and `received`: the payments the member's own wallets received without a till charge in the last 24 hours, at most 20, newest first, each `{ id, amountSats, receivedAt, kind }` with `kind` `lightning` or `spark` and no fiat figure (an api that does not send it yet is read as none). Each charge has `status` `pending`, `paid`, `cancelled`, or `expired`, and `paidAt` (ISO string or `null`). The till reads it on open, right before each create, on Try again after a failed load, when the session or the language changes, once when the open charge runs out, when the tab becomes visible again, after every read of this tab's wallet (a received payment, each wallet sync, and the five-minute wallet refresh; quiet once the till has an answer), after Cancel, once after a create or cancel whose answer was lost, once after a create the api refuses because a payment is already open (another tab's charge then shows), once after a payment that names a charge no read listed (quiet once the till has an answer; it shows whether another tab or device opened the charge the payment names), while a Lightning payment that names no charge could be the open charge's (its amount, made from the second the charge was created to one minute after its end) at once and then `PAY_POLL_MS` (2 s) after each ask settled, one ask at a time for a payment as every pay poll does (a newer such payment asks at once, also while an ask of the one before is still on its way), each ask a read of its own that cuts no other read off (answers are ordered by `applyRead`, a failed ask is quiet), until a read shows the charge paid, cancelled or gone before its end, and at most until one minute after that payment, and after the paid confirmation is closed. `GET /pos` returns no payment hash of the charge's BOLT11 invoices, so the till confirms a Lightning payment of the charge by the `paid` status this endpoint returns; amount and time alone never pay a charge.
 - **Errors:** Upstream 401, or 502 if the api is unreachable.
 - **Used by:** `fetchPosState` (`PosTill`, `PosAmount`).
+- **Defect:** Asking this endpoint every 2 s for a payment breaks the [hard rule on events](../../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). It is not the intended design.
 - **Auth:** Bearer.
 
 ## Endpoint: POST /pos/charge
@@ -688,6 +690,13 @@
 - **Errors:** Upstream 401, or 502 if the api is unreachable.
 - **Used by:** `fetchPlaces`.
 - **Auth:** Bearer.
+
+## Endpoint: GET /forum/messages/shops/public
+
+- **Purpose:** Same-origin proxy of the public api GET `/messages/shops/public`: the listed 21.gifts shops, newest first, as `{ shops: [{ id, name, description, lat, lng, street, houseNumber, postalCode, city, country, countryCode, shopNpub, photoUrl? }] }`. The api's `Cache-Control: public, max-age=60` is passed on.
+- **Errors:** Upstream 503 `{ error: 'Messages are unavailable' }`, or 502 if the api is unreachable.
+- **Used by:** `fetchPublicShops` (the homepage shop map and table, `HomeShops`).
+- **Auth:** None.
 
 ## Endpoint: GET /maps/key
 
@@ -861,7 +870,7 @@
 
 - **Purpose:** Same-origin proxy of the api file of that extension. Authorization is removed before the upstream call so the edge can store the public still; `cache-control` is copied from the api.
 - **Errors:** Upstream 404, or 502 when the api is unreachable.
-- **Used by:** `forumPhotoSrc`.
+- **Used by:** `forumPhotoSrc` (forum cards, quoted notes, the public note page, and the homepage shop popup in `HomeShops`).
 - **Auth:** None.
 
 ## Endpoint: GET /messages/[id]/photo/[file]
@@ -918,6 +927,7 @@
 - **Purpose:** Same-origin Bearer proxy of api GET `/conversations/:id?limit=&cursor=`. The client always sends `limit=20`; optional `cursor` requests the next older page and optional `sinceMessageId` long-polls. Body `{ messages, nextCursor? }` (oldest-first within the page). Each message has required `fromMe` (true iff this session is the actor) and `sats`, `hasPhoto` / `photoCount` (client defaults omitted fields to false / 0), and optional `accountId` (sender). For a staff viewer, incoming `name` and optional `accountId` are the actor. Members still see platform identity (`21.gifts`) on official replies. Optional query `sinceMessageId` is forwarded for gift pay-sheet polling.
 - **Errors:** Upstream 401/404/503, or 502 if the api is unreachable.
 - **Used by:** `fetchConversation` on `/messages?c=` and on `/moderate/group`.
+- **Defect:** Both screens read this endpoint every 5 seconds for new messages. For a gift paid on `/messages`, the api re-reads its database at an interval while it holds the request with `sinceMessageId`. Both break the [hard rule on events](../../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). It is not the intended design.
 - **Auth:** Bearer.
 
 ## Endpoint: POST /conversations/[id]
@@ -971,7 +981,7 @@
 
 ## Endpoint: GET /forum/notifications
 
-- **Purpose:** Same-origin Bearer proxy of api GET `/notifications` (posts, replies, payments, moderator appointment, and moderator proposal for the session). App path is `/forum/notifications` so HTML `/notifications` can serve the page.
+- **Purpose:** Same-origin Bearer proxy of api GET `/notifications` (posts, replies, payments, moderator appointment, and moderator proposal for the session). App path is `/forum/notifications` so HTML `/notifications` can serve the page. Each row may carry a boolean `personal` (true for a mention of the member, a heart, a moderator appointment or proposal, and a reply to or payment on the member's own note); `notificationSchema` reads a missing `personal` as `false`.
 - **Errors:** Upstream 401/503, or 502 if the api is unreachable.
 - **Used by:** `fetchNotifications` via `NotificationsLoader` on `/notifications`, via `useUnreadCount` in `SignedInChrome`, via `ForumLoader` on `/welcome`, and via `refreshUnreadAppBadge` (from `InboxLoader` after mark-read).
 - **Auth:** Bearer.
@@ -1293,11 +1303,3 @@
 - **Returns:** Upstream 200 with `Cache-Control: no-store`, or the route's own 404 `{ error: "Not found" }`.
 - **Errors:** Upstream 404 when the api runs without the Fond, 503 `{ error }` on failure, 502 when the api is unreachable or its 200 body is invalid, or the route's 404 for another handle.
 - **Used by:** `fetchFondSummary` through `FondSummaryLoader` on `/fonds/[username]`.
-
-## Endpoint: GET /loans/open
-
-- **Purpose:** Same-origin public proxy of api `GET /loans/open` for the `/loans` page. Each row is `{ messageId, accountId, name, currency, outstanding, overdue }`: `outstanding` is whole sats (a number) for a `BTC` loan and the stored decimal string in the loan currency (`USD`, `CHF`, `EUR`, `PHP`) for a fiat loan; `overdue` is a boolean. The route passes status, headers, and body through unchanged; the client validates the body.
-- **Auth:** Public, no session.
-- **Returns:** Upstream 200 with the list. `fetchOpenLoans` also reads a `{ loans: [...] }` envelope as the same list.
-- **Errors:** Upstream 4xx/5xx passed through, or 502 when this proxy cannot reach the api.
-- **Used by:** `fetchOpenLoans` through `OpenLoansLoader` on `/loans`.

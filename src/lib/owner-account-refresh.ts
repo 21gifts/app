@@ -35,6 +35,7 @@ function mergeOwnerFields(current: Account, owner: Account): Account {
       payoutToday: owner.funding.payoutToday,
       shopPaymentDue: owner.funding.shopPaymentDue,
       shopPaymentSats: owner.funding.shopPaymentSats,
+      shopPaymentPendingSats: owner.funding.shopPaymentPendingSats,
       shopPaymentRequiredSats: owner.funding.shopPaymentRequiredSats,
     },
   };
@@ -46,9 +47,9 @@ function mergeOwnerFields(current: Account, owner: Account): Account {
  * answer drops the answer. Every applied answer merges only owner-only viewer
  * and payout fields into the account currently in the store. A missing local
  * funding object takes the answer's whole funding object; when both exist,
- * only `payoutToday`, `shopPaymentDue`, `shopPaymentSats`, and
- * `shopPaymentRequiredSats` are copied; a null or missing answer
- * funding object leaves the local one unchanged. All locally writable fields
+ * only `payoutToday`, `shopPaymentDue`, `shopPaymentSats`,
+ * `shopPaymentPendingSats`, and `shopPaymentRequiredSats` are copied; a null
+ * or missing answer funding object leaves the local one unchanged. All locally writable fields
  * therefore survive requests that overlap local changes.
  *
  * @param sessionToken - The session whose owner account should be loaded.
