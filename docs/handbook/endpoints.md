@@ -1311,3 +1311,11 @@
 - **Returns:** Upstream 200 with its `Cache-Control` and body, or the route's own 404 `{ error: "Not found" }` for another handle or the api's summary 404.
 - **Errors:** Upstream 400 `Invalid cursor` and 503 `{ error }` pass through; a summary 503 passes through; 502 when the api is unreachable or its summary body is invalid; the route's 404 for another handle.
 - **Used by:** `fetchFondPayments` through `FondPaymentList` on `/fonds/[username]`.
+
+## Endpoint: GET /fonds/[username]/payments/events
+
+- **Purpose:** Same-origin public proxy of the api's event stream `GET /fond/payments/events` (server-sent events) for the Fond page. It first checks the handle like `GET /fonds/[username]/payments`, then passes every event on as it comes: `payments` when a payment of the Fond is new or changed, and once per connection `compared` with `{ ok }` when the api has compared the Fond's wallet with its source. The events carry no payment; the page reads the list again.
+- **Auth:** Public, no session.
+- **Returns:** Upstream 200 `text/event-stream` with `Cache-Control: no-store, no-transform`, open until the visitor leaves, or the route's own 404 `{ error: "Not found" }` for another handle or the api's summary 404.
+- **Errors:** Upstream 503 `{ error }` passes through, from the summary or because the api takes no further connection; 502 when the api is unreachable or its summary body is invalid; the route's 404 for another handle.
+- **Used by:** `useFondPaymentEvents` in `FondPaymentList` on `/fonds/[username]`.

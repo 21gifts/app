@@ -45,13 +45,18 @@ const FOND_SUMMARY = {
 };
 
 /**
- * @type {Record<string, { path?: string, body?: string | object, answer?: object }>}
+ * @type {Record<string, { path?: string, body?: string | object, answer?: object, events?: string }>}
  * `answer` is what the stand-in for the api gives; a Buffer goes out as an image.
+ * `events` is the start of the stream it opens on a path that ends in `/events`.
  */
 const HANDLERS = {
   'GET /banners/[accountId]': { answer: IMAGE },
   // Asks for the summary first, to check the handle, then for the payments; one answer serves both.
   'GET /fonds/[username]/payments': { answer: { ...FOND_SUMMARY, payments: [], next: null } },
+  'GET /fonds/[username]/payments/events': {
+    answer: FOND_SUMMARY,
+    events: 'event: payments\ndata: {}\n\n',
+  },
   'GET /fonds/[username]/summary': { answer: FOND_SUMMARY },
   'GET /l/[code]': { answer: { kind: 'message', id: UUID } },
   'GET /messages/[id]/[file]': { path: `/messages/${UUID}/video.mp4` },
@@ -264,13 +269,14 @@ const fill = (pattern) => pattern.replace(/\[(\w+)\]/g, (_, name) => VALUES[name
 /**
  * The request of a route handler.
  * @param {string} name `<METHOD> <path>`
- * @returns {{ name: string, method: string, path: string, body?: string, answer: object }}
+ * @returns {{ name: string, method: string, path: string, body?: string, answer: object,
+ *   events?: string }}
  */
 export function requestOf(name) {
   const [method, pattern] = name.split(' ');
-  const { path = fill(pattern), body = {}, answer = {} } = HANDLERS[name] ?? {};
+  const { path = fill(pattern), body = {}, answer = {}, events } = HANDLERS[name] ?? {};
   const text = typeof body === 'string' ? body : JSON.stringify(body);
-  return { name, method, path, body: method === 'GET' ? undefined : text, answer };
+  return { name, method, path, body: method === 'GET' ? undefined : text, answer, events };
 }
 
 /**

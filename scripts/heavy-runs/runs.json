@@ -456,6 +456,8 @@
       "src/components/GrantGoalsScreen.tsx",
       "src/components/GrantPlacesPanel.tsx",
       "src/components/GrantsScreen.tsx",
+      "src/hooks/useFondPaymentEvents.ts",
+      "src/lib/fond-proxy.ts",
       "src/lib/payout-goal.ts",
       "src/lib/wallet/fond-deposits.ts",
       "src/lib/wallet/fond-payouts.ts"

@@ -9199,6 +9199,16 @@
     "es": "La misma página del Fondo cuando la primera página de pagos responde con 503. En la sección Pagos aparecen No se pudieron cargar los pagos del Fondo. Inténtalo de nuevo. y el botón Intentar de nuevo.",
     "fil": "Parehong pahina ng Fond kapag nagbalik ng 503 ang unang pahina ng mga bayad. Sa seksyong Mga bayad ay may Hindi ma-load ang mga bayad ng Fond. Subukan ulit. at ang button na Subukan ulit."
   },
+  "/fonds/[username]:payments-checking": {
+    "de": "Dieselbe Fond-Seite, während die Api die Zahlungen mit ihrer Quelle abgleicht. Die geladenen Zahlungen sind sichtbar; darüber steht Es wird nach neuen Zahlungen gesucht…",
+    "es": "La misma página del Fondo mientras la api compara los pagos con su origen. Los pagos cargados se ven; encima aparece Buscando pagos nuevos…",
+    "fil": "Parehong pahina ng Fond habang inihahambing ng api ang mga bayad sa pinagmulan nito. Nakikita ang mga na-load na bayad; sa itaas ay may Tinitingnan kung may bagong bayad…"
+  },
+  "/fonds/[username]:payments-check-failed": {
+    "de": "Dieselbe Fond-Seite, wenn der Abgleich mit der Quelle nicht möglich war. Über den geladenen Zahlungen stehen Neue Zahlungen konnten nicht abgefragt werden. Die Liste ist vielleicht nicht aktuell. und die Schaltfläche Erneut prüfen.",
+    "es": "La misma página del Fondo cuando no se pudo comparar con el origen. Encima de los pagos cargados aparecen No se pudo comprobar si hay pagos nuevos. Es posible que la lista no esté al día. y el botón Comprobar de nuevo.",
+    "fil": "Parehong pahina ng Fond kapag hindi naihambing ang mga bayad sa pinagmulan. Sa itaas ng mga na-load na bayad ay may Hindi matingnan kung may bagong bayad. Maaaring hindi na bago ang listahan. at ang button na Tingnan ulit."
+  },
   "/fonds/[username]:payments-load-more-expanded": {
     "de": "Dieselbe Fond-Seite nach einem Tippen auf Mehr anzeigen. Die zweite Zahlungsseite wird angehängt; die neue Zeile erscheint unter den bereits geladenen Zahlungen, und die Schaltfläche Mehr anzeigen ist verschwunden, weil kein weiterer Cursor mehr vorliegt.",
     "es": "La misma página del Fondo tras pulsar Mostrar más. Se añade la segunda página de pagos; la nueva fila aparece bajo los pagos ya cargados y el botón Mostrar más desaparece porque ya no hay otro cursor.",

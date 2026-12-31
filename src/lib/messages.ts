@@ -1243,6 +1243,9 @@ const en = {
   'fond.missing': 'This Fond could not be found.',
   'fond.error': 'Could not load the Fond. Please try again.',
   'fond.private': 'Private',
+  'fond.paymentsChecking': 'Checking for new payments…',
+  'fond.paymentsCheckFailed': 'Could not check for new payments. The list may be out of date.',
+  'fond.paymentsCheckAgain': 'Check again',
   'fond.paymentsError': 'Could not load the Fond payments. Please try again.',
   'forum.laws1': '21.gifts is a donation platform: gifts are free, and nobody pays for a promise.',
   'forum.laws2': 'Donors are rare — no begging, no drama, no pressure.',
@@ -3179,6 +3182,10 @@ const de = {
   'fond.missing': 'Dieser Fond konnte nicht gefunden werden.',
   'fond.error': 'Fond konnte nicht geladen werden. Bitte versuchen Sie es erneut.',
   'fond.private': 'Privat',
+  'fond.paymentsChecking': 'Es wird nach neuen Zahlungen gesucht…',
+  'fond.paymentsCheckFailed':
+    'Neue Zahlungen konnten nicht abgefragt werden. Die Liste ist vielleicht nicht aktuell.',
+  'fond.paymentsCheckAgain': 'Erneut prüfen',
   'fond.paymentsError':
     'Fond-Zahlungen konnten nicht geladen werden. Bitte versuchen Sie es erneut.',
   'forum.laws1':
@@ -5126,6 +5133,10 @@ const es = {
   'fond.missing': 'No se pudo encontrar este Fondo.',
   'fond.error': 'No se pudo cargar el Fondo. Inténtalo de nuevo.',
   'fond.private': 'Privado',
+  'fond.paymentsChecking': 'Buscando pagos nuevos…',
+  'fond.paymentsCheckFailed':
+    'No se pudo comprobar si hay pagos nuevos. Es posible que la lista no esté al día.',
+  'fond.paymentsCheckAgain': 'Comprobar de nuevo',
   'fond.paymentsError': 'No se pudieron cargar los pagos del Fondo. Inténtalo de nuevo.',
   'forum.laws1':
     '21.gifts es una plataforma de donaciones: los regalos son libres y nadie paga por una promesa.',
@@ -7053,6 +7064,10 @@ const fil = {
   'fond.missing': 'Hindi mahanap ang Fond na ito.',
   'fond.error': 'Hindi ma-load ang Fond. Subukan ulit.',
   'fond.private': 'Pribado',
+  'fond.paymentsChecking': 'Tinitingnan kung may bagong bayad…',
+  'fond.paymentsCheckFailed':
+    'Hindi matingnan kung may bagong bayad. Maaaring hindi na bago ang listahan.',
+  'fond.paymentsCheckAgain': 'Tingnan ulit',
   'fond.paymentsError': 'Hindi ma-load ang mga bayad ng Fond. Subukan ulit.',
   'forum.laws1':
     'Donation platform ang 21.gifts: libre ang mga regalo, at walang nagbabayad para sa pangako.',

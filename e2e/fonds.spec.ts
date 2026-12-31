@@ -71,6 +71,7 @@ test('e2e:check dynamic path token for /fonds/[username]', async ({ page, reques
   // The mock api has no Fond named `[username]`, so the proxy answers 404.
   expect((await request.get('/fonds/[username]/summary')).status()).toBe(404);
   expect((await request.get('/fonds/[username]/payments')).status()).toBe(404);
+  expect((await request.get('/fonds/[username]/payments/events')).status()).toBe(404);
 });
 
 test('Function: FondPage — public page shows the Fond totals', async ({ page }) => {
@@ -290,8 +291,10 @@ test('Function: FondPaymentsError — a refused next page with 400 reloads the l
   await page.goto(`/fonds/${FOND_USERNAME}`);
   const payments = page.getByRole('region', { name: 'Payments' });
   await expect(payments.getByRole('listitem')).toHaveCount(3);
+  await expect(payments.getByText('Checking for new payments…')).toHaveCount(0);
+  const read = firstPageRequests;
   await page.getByRole('button', { name: 'Show more' }).click();
-  await expect.poll(() => firstPageRequests).toBe(2);
+  await expect.poll(() => firstPageRequests).toBe(read + 1);
   await expect(payments.getByRole('listitem')).toHaveCount(3);
   await expect(payments.getByRole('alert')).toHaveCount(0);
 });
@@ -336,4 +339,87 @@ test('Function: proxyFondPaymentsGet — GET /fonds/tondo-fond/payments is reach
   request,
 }) => {
   expect((await request.get(`/fonds/${FOND_USERNAME}/payments`)).status()).toBe(200);
+});
+
+test('Function: proxyFondPaymentEventsGet — the events of the api reach the page while the stream stays open', async ({
+  page,
+}) => {
+  await page.goto('/fonds/other-fond');
+  const compared = await page.evaluate(
+    (url) =>
+      new Promise((resolve) => {
+        const events = new EventSource(url);
+        events.addEventListener('compared', (event) => {
+          resolve([event.data, events.readyState === EventSource.OPEN]);
+          events.close();
+        });
+      }),
+    `/fonds/${FOND_USERNAME}/payments/events`,
+  );
+  expect(compared).toEqual(['{"ok":true}', true]);
+});
+
+test('Function: refuseOtherFond — another handle gets neither payments nor their events', async ({
+  request,
+}) => {
+  for (const path of ['payments', 'payments/events']) {
+    const response = await request.get(`/fonds/other-fond/${path}`);
+    expect(response.status()).toBe(404);
+    expect(await response.json()).toEqual({ error: 'Not found' });
+  }
+});
+
+test('Function: useFondPaymentEvents — a reported payment and its totals appear without a reload', async ({
+  page,
+}) => {
+  await fulfillSpot(page);
+  let isPaid = false;
+  await page.route(`**/fonds/${FOND_USERNAME}/payments`, async (route) => {
+    const paid = { ...PAYMENTS.payments[0], id: 'new-payment', amountSats: 42_000 };
+    const payments = isPaid ? [paid, ...PAYMENTS.payments] : PAYMENTS.payments;
+    await route.fulfill({ json: { ...PAYMENTS, payments } });
+  });
+  await page.route(`**/fonds/${FOND_USERNAME}/summary`, async (route) => {
+    await route.fulfill({ json: { ...SUMMARY, receivedSats: isPaid ? 252_000 : 210_000 } });
+  });
+  let report = (): void => undefined;
+  const reported = new Promise<void>((resolve) => (report = resolve));
+  await page.route(`**/fonds/${FOND_USERNAME}/payments/events`, async (route) => {
+    await reported;
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'event: payments\ndata: {}\n\n',
+    });
+  });
+  await page.goto(`/fonds/${FOND_USERNAME}`);
+  const payments = page.getByRole('region', { name: 'Payments' });
+  await expect(payments.getByRole('listitem')).toHaveCount(3);
+  await expect(payments.getByText('Checking for new payments…')).toBeVisible();
+  isPaid = true;
+  report();
+  await expect(payments.getByRole('listitem')).toHaveCount(4);
+  await expect(payments.getByRole('listitem').first()).toContainText("₿42'000");
+  await expect(page.getByText("₿252'000")).toBeVisible();
+});
+
+test('Function: useFondPaymentEvents — a failed comparison says so and Check again repeats it', async ({
+  page,
+}) => {
+  await fulfillSpot(page);
+  let isReachable = false;
+  await page.route(`**/fonds/${FOND_USERNAME}/payments/events`, async (route) => {
+    if (isReachable) await route.continue();
+    else await route.fulfill({ status: 503, json: { error: 'Fond payments are unavailable' } });
+  });
+  await page.goto(`/fonds/${FOND_USERNAME}`);
+  const payments = page.getByRole('region', { name: 'Payments' });
+  const failed = payments.getByText(
+    'Could not check for new payments. The list may be out of date.',
+  );
+  await expect(failed).toBeVisible();
+  await expect(payments.getByRole('listitem')).toHaveCount(3);
+  isReachable = true;
+  await payments.getByRole('button', { name: 'Check again' }).click();
+  await expect(failed).toHaveCount(0);
+  await expect(payments.getByText('Checking for new payments…')).toHaveCount(0);
 });

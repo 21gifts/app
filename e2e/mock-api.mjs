@@ -4785,6 +4785,16 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (method === 'GET' && pathName === '/fond/payments/events') {
+    // Stays open; the comparison with the source is done at once and finds nothing new.
+    res.writeHead(200, {
+      'cache-control': 'no-store',
+      'content-type': 'text/event-stream; charset=utf-8',
+    });
+    res.write('retry: 1000\n\nevent: compared\ndata: {"ok":true}\n\n');
+    return;
+  }
+
   if (method === 'GET' && pathName === '/fond/payouts') {
     const token = bearer(req);
     if (token === null) {

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FondSummaryLoader } from '@/components/FondSummaryLoader';
 import type { FondSummary } from '@/lib/api-types';
@@ -11,10 +11,19 @@ vi.mock('@/hooks/useSpotRate', () => ({
   useSpotRate: (): FiatRateDay | null => spot.value,
 }));
 
+const list = vi.hoisted(() => ({ refresh: (): Promise<void> => Promise.resolve() }));
+
 vi.mock('@/components/FondPaymentList', () => ({
-  FondPaymentList: ({ username }: { username: string }) => (
-    <div data-testid="fond-payment-list">{username}</div>
-  ),
+  FondPaymentList: ({
+    username,
+    onRefresh,
+  }: {
+    username: string;
+    onRefresh: () => Promise<void>;
+  }) => {
+    list.refresh = onRefresh;
+    return <div data-testid="fond-payment-list">{username}</div>;
+  },
 }));
 
 vi.mock('@/lib/api', async (importOriginal) => {
@@ -203,5 +212,38 @@ describe('FondSummaryLoader', () => {
     rejectSummary?.(new Error('503'));
     await Promise.resolve();
     expect(fetchFondSummary).toHaveBeenCalled();
+  });
+
+  it('reads the totals again with the payments and keeps the shown ones until then', async () => {
+    const answers: ((summary: FondSummary | null) => void)[] = [];
+    vi.mocked(fetchFondSummary)
+      .mockResolvedValueOnce(SUMMARY)
+      .mockImplementation(() => new Promise((resolve) => void answers.push(resolve)));
+    renderWithLocale(<FondSummaryLoader username="tondo-fond" />);
+    await screen.findByText("₿210'000");
+    const older = list.refresh();
+    const newer = list.refresh();
+    expect(screen.getByText("₿210'000")).toBeTruthy();
+    await act(async () => {
+      answers[1]?.({ ...SUMMARY, receivedSats: 252_000 });
+      await newer;
+      answers[0]?.({ ...SUMMARY, receivedSats: 231_000 });
+      await older;
+    });
+    expect(screen.getByText("₿252'000")).toBeTruthy();
+    await act(async () => {
+      const missing = list.refresh();
+      answers[2]?.(null);
+      await missing;
+    });
+    expect(screen.getByText("₿252'000")).toBeTruthy();
+  });
+
+  it('tells the payment list when the totals cannot be read again', async () => {
+    vi.mocked(fetchFondSummary).mockResolvedValueOnce(SUMMARY).mockRejectedValue(new Error('503'));
+    renderWithLocale(<FondSummaryLoader username="tondo-fond" />);
+    await screen.findByText("₿210'000");
+    await expect(list.refresh()).rejects.toThrow('503');
+    expect(screen.getByText("₿210'000")).toBeTruthy();
   });
 });

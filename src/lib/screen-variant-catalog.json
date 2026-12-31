@@ -11094,6 +11094,18 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/fonds/[username]:payments-checking",
+    "label": "/fonds/[username] payments-checking",
+    "visual": "state-fonds-payments-checking",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/fonds/[username]:payments-check-failed",
+    "label": "/fonds/[username] payments-check-failed",
+    "visual": "state-fonds-payments-check-failed",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/fonds/[username]:payments-load-more-expanded",
     "label": "/fonds/[username] payments-load-more-expanded",
     "visual": "state-fonds-payments-load-more-expanded",

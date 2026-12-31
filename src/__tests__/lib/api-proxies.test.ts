@@ -33,6 +33,7 @@ import {
   proxyFondPayoutInvoicePost,
   proxyFondDepositAddressPut,
   proxyFondPayoutsGet,
+  proxyFondPaymentEventsGet,
   proxyFondPaymentsGet,
   proxyFondSummaryGet,
   proxyMePreviousWalletDelete,
@@ -482,6 +483,19 @@ describe('api proxy wrappers', () => {
     expect(url.pathname).toBe('/fond/summary');
     expect(init.method).toBe('GET');
     expect(new Headers(init.headers).get('authorization')).toBeNull();
+  });
+
+  it('proxyFondPaymentEventsGet opens GET /fond/payments/events for as long as the visitor stays', async () => {
+    const fetchMock = stubApi();
+    const visitor = new AbortController();
+    const response = await proxyFondPaymentEventsGet(
+      new Request('http://localhost/fonds/tondo-fond/payments/events', { signal: visitor.signal }),
+    );
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe('/fond/payments/events');
+    expect(response.headers.get('cache-control')).toBe('no-store, no-transform');
+    visitor.abort();
+    expect(init.signal?.aborted).toBe(true);
   });
 
   it('proxyFondPaymentsGet forwards GET /fond/payments and its before cursor', async () => {

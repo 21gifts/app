@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useFiatPreference } from '@/components/FiatPreferenceProvider';
 import { FondPaymentList } from '@/components/FondPaymentList';
 import { ForumRoleHint, ForumRoleTag } from '@/components/ForumRoleTag';
@@ -58,7 +58,8 @@ function FiatLine({
  * existing Fond role pill, three KPI tiles in the `StatsDashboard` card style
  * (₿ over the visitor's preferred fiat from the current spot; the spot is
  * read, never written), the {@link FondDeposit} block, and the paid
- * grant-payout line with the stored USD figure from the api.
+ * grant-payout line with the stored USD figure from the api. When the payment
+ * list below hears of a change, the totals are read again with it.
  *
  * A new component rather than `StatsDashboard`, which is the ink marketing
  * stats page with charts and a fiat picker, and rather than
@@ -76,9 +77,11 @@ export function FondSummaryLoader({ username }: { username: string }): ReactElem
   const [summary, setSummary] = useState<FondSummary | null>(null);
   const [roleHintOpen, setRoleHintOpen] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const latestLoad = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
+    latestLoad.current += 1;
     setStatus('loading');
     setSummary(null);
     setRoleHintOpen(false);
@@ -106,6 +109,16 @@ export function FondSummaryLoader({ username }: { username: string }): ReactElem
       cancelled = true;
     };
   }, [username, attempt]);
+
+  // The totals change with the payments; the shown ones stay until the new ones are there.
+  const refreshSummary = useCallback(async (): Promise<void> => {
+    latestLoad.current += 1;
+    const load = latestLoad.current;
+    const next = await fetchFondSummary(username);
+    if (next !== null && latestLoad.current === load) {
+      setSummary(next);
+    }
+  }, [username]);
 
   if (status === 'loading') {
     return <p className="text-center text-sm text-app-muted">{t('forum.loading')}</p>;
@@ -214,7 +227,7 @@ export function FondSummaryLoader({ username }: { username: string }): ReactElem
       <p className="text-center text-sm text-app-muted">
         {t('fond.payoutsPaid', { count: ready.payoutsPaid, usd: `${ready.payoutsPaidUsd} USD` })}
       </p>
-      <FondPaymentList username={ready.username} />
+      <FondPaymentList username={ready.username} onRefresh={refreshSummary} />
     </Card>
   );
 }

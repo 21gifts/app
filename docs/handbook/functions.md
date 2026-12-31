@@ -8145,6 +8145,20 @@ The class exists so the composer can tell a refused free first post from any oth
 - **Returns / side effects:** Upstream `Response`, or 502 when this proxy cannot reach the api.
 - **Used by:** Route GET `/fonds/[username]/payments`, after that route has checked the handle against `GET /fond/summary`.
 
+## Function: proxyFondPaymentEventsGet
+
+- **Purpose:** Passes the public event stream `GET /fond/payments/events` of the api on to the Fond page as it comes. `Cache-Control: no-store, no-transform` keeps a compression on the way from holding events back.
+- **Inputs:** Incoming `Request` (no auth required). Its abort signal goes upstream, so the api's stream ends when the visitor leaves.
+- **Returns / side effects:** The upstream event stream, its refusal, or 502 when this proxy cannot reach the api.
+- **Used by:** Route GET `/fonds/[username]/payments/events`, after `refuseOtherFond`.
+
+## Function: refuseOtherFond
+
+- **Purpose:** Refuses a request below `/fonds/[username]` that is not for the one Fond the api answers for. It reads the public summary first and compares its `username` with the path handle.
+- **Inputs:** The incoming `Request` and the `username` of the path.
+- **Returns / side effects:** `null` when the handle is the Fond's; otherwise the answer to send: 404 `{ error: "Not found" }` for another handle or the api's summary 404, 502 for a malformed summary, or the summary's own failure unchanged.
+- **Used by:** Routes GET `/fonds/[username]/payments` and GET `/fonds/[username]/payments/events`.
+
 ## Function: fetchFondSummary
 
 - **Purpose:** Reads the same-origin `GET /fonds/:username/summary` proxy and validates the body with `fondSummarySchema`. A body without `onchainAddress` (an api that does not send it yet) reads as `onchainAddress: null`.
@@ -8175,7 +8189,7 @@ The class exists so the composer can tell a refused free first post from any oth
 
 ## Function: FondSummaryLoader
 
-- **Purpose:** Client loader for the public Fond card. A new component because `StatsDashboard` is the ink marketing stats page with charts and a fiat picker, and `ViewProfileScreen` renders a member profile with gift charts; neither shows Fond totals. The payments list below the totals is the separate `FondPaymentList`.
+- **Purpose:** Client loader for the public Fond card. A new component because `StatsDashboard` is the ink marketing stats page with charts and a fiat picker, and `ViewProfileScreen` renders a member profile with gift charts; neither shows Fond totals. The payments list below the totals is the separate `FondPaymentList`; when it hears of a change, the totals are read again and replace the shown ones once they are there.
 - **Inputs:** `username`. Fetches `fetchFondSummary(username)` on mount and after **Try again**.
 - **Returns / side effects:** Loading (`forum.loading`), not-found (`fond.missing`), error (`fond.error` with **Try again**), or the card: the handle with the **Fond** `ForumRoleTag` and hint, three KPI tiles (`fond.received`, `fond.paidOut` + `fond.fees`, `fond.balance` + `fond.balanceAsOf` / `fond.balanceNotReported`), `FondDeposit` with the handle and the summary's `onchainAddress`, `fond.payoutsPaid`, and `FondPaymentList`. Every KPI amount uses `formatBitcoin` with the preferred fiat from the current spot (`useFiatPreference` + `useSpotRate` + `formatFiatDisplay`) under it; the spot is not stored.
 - **Used by:** `FondPage`.
@@ -8183,9 +8197,16 @@ The class exists so the composer can tell a refused free first post from any oth
 ## Function: FondPaymentList
 
 - **Purpose:** Read-only completed-payment list below the public Fond totals. A new component rather than `WalletHistory`, whose job is the connected member's wallet with payment detail links and gift/loan/shop labels; this list is public, has no detail route, and names the counterparty. It reuses the wallet row shell, direction icons, `formatBitcoin` + `preferredFiatSuffix`, and `formatForumTime`; a row with `storedFiat` shows that stored USD amount exactly as stored. Rows carry no fee.
-- **Inputs:** `username`. Fetches `fetchFondPayments(username)` on mount and after **Try again**; **Show more** fetches the same function with the current `next` cursor.
-- **Returns / side effects:** The **Payments** (`wallet.historyHeading`) section. Each row shows `wallet.received` / `wallet.sent`, the signed amount with fiat, its date/time, and the counterparty; rows carry no fee. A set `storedFiat` is rendered by `formatStoredFiat` exactly as stored, without parsing or padding: `"1"` → `$1`, `"2.5"` → `$2.5`, `"3.00"` → `$3.00`. A null `storedFiat` uses `preferredFiatSuffix` with the current spot for the amount. A direct member-transfer counterparty links `/members/<accountId>` with the `name`, else `@username`; every other category shows `fond.private`. `shops.showMore` appends the next page, `wallet.historyEmpty` covers an empty list, and `fond.paymentsError` with `view.retry` covers a failed first or next page. A 400 from a next-page request discards the invalid cursor and loaded rows and reloads the first page with the normal loading state; other next-page failures keep the rows and retry the same cursor. First-page and next-page results are scoped to the current `username`; changing the handle resets the paging lock and drops a stale result or rejection.
+- **Inputs:** `username`, and `onRefresh`, which reads what else changes with the payments. Fetches `fetchFondPayments(username)` on mount, after **Try again**, and whenever `useFondPaymentEvents` reports a change or the end of a comparison; **Show more** fetches the same function with the current `next` cursor.
+- **Returns / side effects:** The **Payments** (`wallet.historyHeading`) section. Each row shows `wallet.received` / `wallet.sent`, the signed amount with fiat, its date/time, and the counterparty; rows carry no fee. A set `storedFiat` is rendered by `formatStoredFiat` exactly as stored, without parsing or padding: `"1"` → `$1`, `"2.5"` → `$2.5`, `"3.00"` → `$3.00`. A null `storedFiat` uses `preferredFiatSuffix` with the current spot for the amount. A direct member-transfer counterparty links `/members/<accountId>` with the `name`, else `@username`; every other category shows `fond.private`. `shops.showMore` appends the next page, `wallet.historyEmpty` covers an empty list, and `fond.paymentsError` with `view.retry` covers a failed first or next page. A 400 from a next-page request discards the invalid cursor and loaded rows and reloads the first page with the normal loading state; other next-page failures keep the rows and retry the same cursor. First-page and next-page results are scoped to the current `username`; changing the handle resets the paging lock and drops a stale result or rejection. A first page read after an event is laid over the shown rows and keeps the later pages, or replaces them when it shares no payment with them; of two such reads the newer one counts. While the api compares the payments with their source the section shows `fond.paymentsChecking`; when that or the read after an event failed it keeps the rows and shows `fond.paymentsCheckFailed` with `fond.paymentsCheckAgain`.
 - **Used by:** `FondSummaryLoader` on `/fonds/[username]`.
+
+## Function: useFondPaymentEvents
+
+- **Purpose:** Keeps one server-sent event connection to `GET /fonds/:username/payments/events` open while the Fond page is shown, so a new payment appears without a timer or a reload.
+- **Inputs:** `username`, and `refresh`, which reads the shown data again and rejects when that fails.
+- **Returns / side effects:** `{ freshness, check }`. `freshness` is `checking` while the api compares the payments with their source, `current` once they match it, and `failed` when the comparison, the read after it, or the connection failed. Every connection starts a comparison, so a new one also brings what was missed while the old one was broken. `refresh` runs for each `payments` event and after each `compared` event. The browser reconnects after a break by itself; a connection it gave up is opened again after 1 s, doubling to 30 s at most. `check` reconnects at once. Unmount closes the connection.
+- **Used by:** `FondPaymentList`.
 
 ## Function: fondPaymentSchema
 

@@ -38,10 +38,11 @@ This rule binds every change in this repository. Nothing is exempt from it witho
 **What this means in this repository.** This repository is the web app. It does not meet the rule everywhere today, and
 each place where it does not is a defect under point 8; the handbook marks the main ones with a **Defect** line.
 
-- **The 21.gifts API.** It offers the app no event stream yet; it only holds some payment and message requests open.
+- **The 21.gifts API.** It offers the app one event stream so far, for the payments of the public Fond
+  (`GET /fond/payments/events`, server-sent events); beyond that it only holds some payment and message requests open.
   The app therefore reads new posts, messages, loan states and other changes by timer, or only once when a screen
   opens. That is a defect. The API must push these events to the app through a connection that stays open, as points 2
-  and 5 demand. The kind of connection is not decided yet. An event that is missing has to be added in
+  and 5 demand. The kind of connection for them is not decided yet. An event that is missing has to be added in
   [`21gifts/api`](https://github.com/21gifts/api); neither a timer in the app nor a stream from another service is a
   substitute.
 - **Held requests.** A request the API holds open counts as an event path only when the event itself releases it. A
@@ -1045,10 +1046,8 @@ in a new browser profile against the mock api and takes the largest contentful p
 of the navigation. The first asked handler and the first asked page go once unmeasured before, so no
 value carries the start of the server or of the browser. The time of the network and of the real api
 is not in the values. A page or handler that needs more than a signed-in member and an empty JSON
-body gets its entry in `scripts/response-times/visits.mjs`. An event stream has no whole answer, so this
-measurement does not fit it. That is no reason to leave the stream out
-([hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)): the
-pull request that adds the first one must also teach the scripts how to measure it.
+body gets its entry in `scripts/response-times/visits.mjs`. An event stream has no whole answer: its time
+ends with its first event, which the stand-in sends at once (`events` in the entry).
 
 Both checks take `--due` to print only the names of the due rows. After a new or removed page or
 handler run `node scripts/response-times/update.mjs`, after one of the runs
@@ -1104,7 +1103,8 @@ credential.
   starts with it. Anything else is stopped before it leaves and fails the test:
   another host, a write, an unlisted path, a WebSocket.
 - **Left out on purpose** (`leftOut` in `e2e/fixtures/test-environments.ts`): the
-  map libraries of other hosts and `POST /monitoring`. They are aborted and logged
+  map libraries of other hosts, `POST /monitoring`, and the event stream of the
+  Fond's payments (see **Event streams**). They are aborted and logged
   and fail no test, in the suite as well. `POST /diagnostics` stays refused: a page
   sends it only after an uncaught error, and that fails the test.
 - **`live-topics.json`** lists the areas and groups. Every shared test names its
@@ -1133,14 +1133,14 @@ credential.
   npubs, UUIDs, and short codes are replaced with `[removed]`.
 - **Exit code:** `0` passed, `1` failed, `3` nothing is switched on for the
   environment, so no test ran.
-- **Event streams:** two limits meet them here, and both bind the live check, not the
-  app. The request guard stops every WebSocket, and a server-sent event stream as
-  long as its path is not in `allowed-requests.json`. The wait for `networkidle`
-  may not end while an HTTP response stays open; an open WebSocket does not hold
-  it up. Neither is a reason to leave events out of a public page
+- **Event streams:** the shared tests run without them. The request guard hands on
+  whole answers only, which a stream never has, and `networkidle` does not come
+  while an HTTP response stays open. So a server-sent event stream of a public
+  page belongs in `leftOut`, as that of the Fond's payments does; the page then
+  says that it could not check for news. The specs of the suite outside
+  `e2e/shared/` test the stream itself. The guard stops every WebSocket. None of
+  this is a reason to leave events out of a public page
   ([hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)).
-  No page opens a stream of the api today. The pull request that opens the first
-  one there has to adapt what its kind of connection meets.
 
 `e2e/environment-run.spec.ts` proves the run mode and its request guard without a
 running system; `src/__tests__/e2e/live-check.test.ts` checks the versioned files.
@@ -1525,10 +1525,9 @@ Rules:
   fresh), so a spec fails when the policy blocks something the app needs.
   `e2e/csp.spec.ts` fails on any violation a public route reports; a new
   public route belongs in its `PUBLIC_PAGES`. It waits for `networkidle`, which
-  an HTTP response that stays open (server-sent events or a held `fetch`) can
-  keep from being reached and an open WebSocket does not. The pull request that
-  opens the first such HTTP stream on a public page has to check that wait and
-  adapt it where it no longer ends.
+  an HTTP response that stays open (server-sent events or a held `fetch`) keeps
+  from being reached and an open WebSocket does not. A page with such a stream
+  waits for what the stream brings instead, as `/fonds/tondo-fond` does.
 - A CDN or proxy feature that adds a script to the HTML (such as email
   address obfuscation) stays off; that script has no nonce
   ([`docs/csp.md`](docs/csp.md)).

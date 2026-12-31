@@ -214,13 +214,14 @@ describe('the run', () => {
 });
 
 describe('a request of a page', () => {
-  it('is left out only when it loads a map library or reports an error', () => {
+  it('is left out only when it loads a map library, reports an error or opens the event stream', () => {
     const reason = (method: string, url: string) => leftOut('https://a.test', method, url);
     expect(reason('GET', 'https://unpkg.com/x/y.js')).toContain('map library');
     expect(reason('GET', 'https://maps.googleapis.com/maps/api/js')).toContain(
       'map of a shop page',
     );
     expect(reason('POST', 'https://a.test/monitoring')).toContain('report');
+    expect(reason('GET', 'https://a.test/fonds/x/payments/events')).toContain('event stream');
     for (const [method, url] of [
       ['POST', 'https://unpkg.com/x'],
       ['GET', 'http://unpkg.com/x'],
@@ -229,6 +230,8 @@ describe('a request of a page', () => {
       ['POST', 'https://a.test/monitoring/csp'],
       ['POST', 'https://a.test/diagnostics'],
       ['POST', 'https://b.test/monitoring'],
+      ['GET', 'https://a.test/fonds/x/payments'],
+      ['GET', 'https://b.test/fonds/x/payments/events'],
       ['GET', 'nonsense'],
     ] as const)
       expect(reason(method, url), `${method} ${url}`).toBeNull();

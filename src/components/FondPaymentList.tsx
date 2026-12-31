@@ -2,12 +2,13 @@
 
 import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useFiatPreference } from '@/components/FiatPreferenceProvider';
 import { useTranslations } from '@/components/LocaleProvider';
 import { useNumberFormat } from '@/components/NumberFormatProvider';
 import { preferredFiatSuffix } from '@/components/PreferredFiatSuffix';
 import { Button } from '@/components/ui';
+import { useFondPaymentEvents } from '@/hooks/useFondPaymentEvents';
 import { useSpotRate } from '@/hooks/useSpotRate';
 import { fetchFondPayments, FondPaymentsError } from '@/lib/api';
 import type { FondPayment } from '@/lib/api-types';
@@ -36,6 +37,34 @@ function appendPayments(current: FondPayment[], page: FondPayment[]): FondPaymen
   return [...current, ...page.filter((payment) => !seen.has(payment.id))];
 }
 
+/** The payments shown so far and the cursor of the page after them. */
+interface ShownPayments {
+  payments: FondPayment[];
+  next: string | null;
+}
+
+/** Nothing loaded yet. */
+const NO_PAYMENTS: ShownPayments = { payments: [], next: null };
+
+/**
+ * Puts a newly read first page over the shown list and keeps the later pages.
+ *
+ * @param shown - Payments already loaded.
+ * @param page - The first page as the API returns it now.
+ * @returns The page followed by the shown payments behind it; only the page
+ * when it is the whole list or shares no payment with the shown ones, because
+ * payments between the two would be missing.
+ */
+function withFirstPage(shown: ShownPayments, page: ShownPayments): ShownPayments {
+  const fresh = new Set(page.payments.map((payment) => payment.id));
+  const last = shown.payments.findLastIndex((payment) => fresh.has(payment.id));
+  if (page.next === null || last === -1) {
+    return page;
+  }
+  const later = shown.payments.slice(last + 1);
+  return later.length === 0 ? page : { payments: [...page.payments, ...later], next: shown.next };
+}
+
 /**
  * Read-only payment list of the public Fond.
  *
@@ -47,24 +76,35 @@ function appendPayments(current: FondPayment[], page: FondPayment[]): FondPaymen
  * as the wallet history. A stored fiat figure uses `formatStoredFiat` so its
  * decimal string is unchanged. The rows carry no fee.
  *
- * @param props - The Fond handle from the validated summary.
+ * New payments arrive over {@link useFondPaymentEvents}: the first page is read
+ * again at once and laid over the shown list. While the api compares the list
+ * with its source a line says so, and a comparison that failed offers a retry.
+ *
+ * @param props - The Fond handle from the validated summary, and the refresh around it.
  * @param props.username - Fond handle whose payments are listed.
+ * @param props.onRefresh - Reads what else changes with the payments; rejects when that fails.
  * @returns The payments section with loading, empty, error, rows, and paging.
  */
-export function FondPaymentList({ username }: { username: string }): ReactElement {
+export function FondPaymentList({
+  username,
+  onRefresh,
+}: {
+  username: string;
+  onRefresh?: () => Promise<void>;
+}): ReactElement {
   const { t, locale } = useTranslations();
   const { numberFormat } = useNumberFormat();
   const { fiat } = useFiatPreference();
   const rateDay = useSpotRate();
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [payments, setPayments] = useState<FondPayment[]>([]);
-  const [next, setNext] = useState<string | null>(null);
+  const [{ payments, next }, setShown] = useState<ShownPayments>(NO_PAYMENTS);
   const [attempt, setAttempt] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   const mounted = useRef(true);
   const busy = useRef(false);
   const generation = useRef(0);
+  const firstPageReads = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -77,26 +117,27 @@ export function FondPaymentList({ username }: { username: string }): ReactElemen
     let cancelled = false;
     generation.current += 1;
     busy.current = false;
+    firstPageReads.current += 1;
+    const read = firstPageReads.current;
     setStatus('loading');
-    setPayments([]);
-    setNext(null);
+    setShown(NO_PAYMENTS);
     setLoadingMore(false);
     setLoadMoreFailed(false);
     void fetchFondPayments(username).then(
       (page) => {
-        if (cancelled) {
+        // A read that an event started later is newer than this one.
+        if (cancelled || firstPageReads.current !== read) {
           return;
         }
         if (page === null) {
           setStatus('error');
           return;
         }
-        setPayments(page.payments);
-        setNext(page.next);
+        setShown(page);
         setStatus('ready');
       },
       () => {
-        if (cancelled) {
+        if (cancelled || firstPageReads.current !== read) {
           return;
         }
         setStatus('error');
@@ -106,6 +147,29 @@ export function FondPaymentList({ username }: { username: string }): ReactElemen
       cancelled = true;
     };
   }, [attempt, username]);
+
+  const refresh = useCallback(async (): Promise<void> => {
+    firstPageReads.current += 1;
+    const read = firstPageReads.current;
+    const isLatest = (): boolean => mounted.current && firstPageReads.current === read;
+    try {
+      const [page] = await Promise.all([fetchFondPayments(username), onRefresh?.()]);
+      if (page === null) {
+        throw new FondPaymentsError(404);
+      }
+      if (isLatest()) {
+        setShown((shown) => withFirstPage(shown, page));
+        setStatus('ready');
+      }
+    } catch (error) {
+      if (isLatest()) {
+        // This read replaced the first one, so nobody else ends the loading line.
+        setStatus((current) => (current === 'loading' ? 'error' : current));
+      }
+      throw error;
+    }
+  }, [onRefresh, username]);
+  const { freshness, check } = useFondPaymentEvents(username, refresh);
 
   const loadMore = (): void => {
     if (busy.current) {
@@ -127,8 +191,10 @@ export function FondPaymentList({ username }: { username: string }): ReactElemen
           return;
         }
         setLoadMoreFailed(false);
-        setPayments((current) => appendPayments(current, page.payments));
-        setNext(page.next);
+        setShown((shown) => ({
+          payments: appendPayments(shown.payments, page.payments),
+          next: page.next,
+        }));
       },
       (error) => {
         if (!mounted.current || generation.current !== requestGeneration) {
@@ -138,8 +204,7 @@ export function FondPaymentList({ username }: { username: string }): ReactElemen
         setLoadingMore(false);
         if (error instanceof FondPaymentsError && error.status === 400) {
           setStatus('loading');
-          setPayments([]);
-          setNext(null);
+          setShown(NO_PAYMENTS);
           setLoadMoreFailed(false);
           setAttempt((n) => n + 1);
           return;
@@ -172,6 +237,21 @@ export function FondPaymentList({ username }: { username: string }): ReactElemen
   } else {
     body = (
       <>
+        {freshness === 'checking' ? (
+          <p role="status" className="text-center text-sm text-app-muted">
+            {t('fond.paymentsChecking')}
+          </p>
+        ) : null}
+        {freshness === 'failed' ? (
+          <div className="flex flex-col items-center gap-3">
+            <p role="alert" className="text-center text-sm text-app-danger">
+              {t('fond.paymentsCheckFailed')}
+            </p>
+            <Button type="button" variant="secondary" onClick={check}>
+              {t('fond.paymentsCheckAgain')}
+            </Button>
+          </div>
+        ) : null}
         {payments.length === 0 && next === null ? (
           <p className="text-center text-sm text-app-muted">{t('wallet.historyEmpty')}</p>
         ) : (

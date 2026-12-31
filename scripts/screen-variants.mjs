@@ -13021,6 +13021,20 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/fonds/[username]',
+    id: 'payments-checking',
+    image: 'fonds-payments-checking.png',
+    visual: 'state-fonds-payments-checking',
+    needle: 'state /fonds/[username] payments-checking',
+  },
+  {
+    route: '/fonds/[username]',
+    id: 'payments-check-failed',
+    image: 'fonds-payments-check-failed.png',
+    visual: 'state-fonds-payments-check-failed',
+    needle: 'Could not check for new payments. The list may be out of date.',
+  },
+  {
+    route: '/fonds/[username]',
     id: 'payments-load-more-expanded',
     image: 'fonds-payments-load-more-expanded.png',
     visual: 'state-fonds-payments-load-more-expanded',
