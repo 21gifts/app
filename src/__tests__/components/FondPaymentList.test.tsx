@@ -554,7 +554,9 @@ describe('FondPaymentList', () => {
       .mockResolvedValueOnce({ payments: [ALICE], next: 'cursor-2' })
       .mockResolvedValueOnce({ payments: [BOB], next: null })
       .mockResolvedValueOnce({ payments: [PRIVATE, ALICE], next: 'cursor-1' });
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" onRefresh={onRefresh} />);
+    renderWithLocale(
+      <FondPaymentList rateDay={null} username="tondo-fond" onRefresh={onRefresh} />,
+    );
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
     await screen.findByText('@bob');
     expect(onRefresh).not.toHaveBeenCalled();
