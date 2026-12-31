@@ -7298,6 +7298,58 @@ describe('ForumLoader', () => {
     expect(screen.getByText('50%')).toBeTruthy();
   });
 
+  it('copies the funding and close times of a loan when the payable poll brings them', async () => {
+    vi.useFakeTimers();
+    const collecting: ForumMessage = {
+      id: 'm-loan',
+      name: 'Ada',
+      text: 'A loan for the stall',
+      createdAt: '2026-08-28T14:00:00.000Z',
+      sats: 21_000,
+      goalSats: 21_000,
+      goalRepayable: true,
+      goalTermDays: 30,
+      payable: false,
+      hasPhoto: false,
+      photoCount: 0,
+      hasVideo: false,
+      videoContentType: null,
+      role: 'basis',
+      replyCount: 0,
+      heartCount: 0,
+      hearted: false,
+    };
+    const closed: ForumMessage = {
+      ...collecting,
+      goalFundedAt: '2026-09-01T10:00:00.000Z',
+      goalClosedAt: '2026-09-01T10:00:00.000Z',
+    };
+    const funded: ForumMessage = { ...collecting, goalFundedAt: '2026-09-01T10:00:00.000Z' };
+    fetchMock
+      .mockResolvedValueOnce(forumPage([collecting]))
+      .mockResolvedValueOnce(forumPage([funded]))
+      .mockResolvedValue(forumPage([closed]));
+    const state = (): string | null =>
+      screen.getByRole('region', { name: 'Loan request' }).getAttribute('data-loan-block');
+
+    renderWithLocale(<ForumLoader />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(state()).toBe('collecting');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(state()).toBe('funded');
+
+    // The same funding time, now with the close at that instant: only `goalClosedAt` differs.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(state()).toBe('collecting');
+  });
+
   it('enables Send Bitcoin after payable poll upgrades an unsigned post', async () => {
     vi.useFakeTimers();
     const unsigned: ForumMessage = {
@@ -12750,6 +12802,7 @@ function fundedCredit(): ReturnType<typeof forumPage> {
       goalSats: 21000,
       goalRepayable: true,
       goalTermDays: 30,
+      goalFundedAt: '2026-09-26T10:00:00.000Z',
     },
   ]);
 }

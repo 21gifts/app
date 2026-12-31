@@ -47,9 +47,6 @@ export function forumGoalPercent(sats: number, goalSats: number): number {
 const COLLECTED_FIAT_RE = /^\d+\.\d{2}$/;
 const GOAL_AMOUNT_RE = /^\d+(\.\d{1,8})?$/;
 const SCALE_8 = 100000000n;
-/** One cent at 8 decimal places, and half of it, for rounding a goal to cents. */
-const CENT_8 = 1000000n;
-const CENT_HALF_8 = 500000n;
 
 /**
  * Scale a decimal string to 8 fraction digits as a BigInt.
@@ -143,48 +140,27 @@ export function forumAskPercent(note: ForumAskProgress): number {
 }
 
 /**
- * Whether a note's Ask has reached its goal, in the unit it was defined in.
+ * Whether the loan of a forum note reached its goal, as the api recorded it.
  *
- * A fiat Ask (USD, CHF, EUR, or PHP with a usable `goalAmount`) is reached when
- * the payment snapshot in that code is at least the defined amount rounded to
- * cents, like the api's `ROUND(goal_amount, 2)`: a half cent rounds up (half
- * away from zero, as Postgres rounds numeric), so `20.124` is `20.12` and
- * `20.125` is `20.13`. The comparison is exact in BigInt cents. A goal that
- * rounds to `0.00` is never reached. The sats do not decide it: a fiat
- * loan whose bitcoin passed `goalSats` while its currency is still short is not
- * funded, and one whose currency reached the goal is funded even with fewer
- * sats. A missing or unusable snapshot is not reached. Every other Ask is
- * reached when `sats >= goalSats` with a positive finite goal. This is the same
- * rule the api uses to set a loan's `fundedAt` (21gifts/api#632). Use it only
- * where no `fundedAt` is sent (forum notes); a `MyLoan` from `GET /me/loans`
- * carries the api's `fundedAt`, which wins.
+ * The api stamps `goalFundedAt` once, when the goal is first reached, and never
+ * moves it. The collected amounts are not counted again here: a loan the api
+ * holds as funded stays funded, whatever its amounts say today. Ending the
+ * collection early stamps `goalFundedAt` and `goalClosedAt` with the same
+ * instant; that loan is closed below its goal and is not funded.
  *
- * @param note - Collected sats, goal, definition, and payment snapshots.
- * @returns True once the goal is reached.
+ * @param note - `goalFundedAt` and `goalClosedAt` of the note, as the api sends them.
+ * @returns True once the goal was reached.
  */
-export function forumAskFunded(note: ForumAskProgress): boolean {
-  const code = note.goalCurrency;
-  if (
-    (code === 'USD' || code === 'CHF' || code === 'EUR' || code === 'PHP') &&
-    typeof note.goalAmount === 'string' &&
-    GOAL_AMOUNT_RE.test(note.goalAmount)
-  ) {
-    const collected = note[COLLECTED_BY_CODE[code]];
-    if (collected === null || collected === undefined || !COLLECTED_FIAT_RE.test(collected)) {
-      return false;
-    }
-    // Both strings match GOAL_AMOUNT_RE here, so neither scale is null. The collected
-    // snapshot has exactly two decimals, so its division to cents is exact; the goal
-    // rounds half up to cents like the api's ROUND(goal_amount, 2) (never negative).
-    const goalCents = (scaleDecimalTo8(note.goalAmount)! + CENT_HALF_8) / CENT_8;
-    const collectedCents = scaleDecimalTo8(collected)! / CENT_8;
-    return goalCents > 0n && collectedCents >= goalCents;
+export function forumAskFunded(note: {
+  goalFundedAt?: string | undefined;
+  goalClosedAt?: string | undefined;
+}): boolean {
+  if (note.goalFundedAt === undefined) {
+    return false;
   }
   return (
-    Number.isFinite(note.goalSats) &&
-    note.goalSats > 0 &&
-    Number.isFinite(note.sats) &&
-    note.sats >= note.goalSats
+    note.goalClosedAt === undefined ||
+    Date.parse(note.goalFundedAt) !== Date.parse(note.goalClosedAt)
   );
 }
 

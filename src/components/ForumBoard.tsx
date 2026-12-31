@@ -1578,9 +1578,8 @@ export function ForumBoard({
               ? {
                   name: message.name,
                   days: message.goalTermDays,
-                  // Funded as the api counts it (forumAskFunded), the same rule as the
-                  // loan block's status and Lend: a fiat loan in its own currency.
-                  full: forumAskFunded({ ...message, goalSats: message.goalSats }),
+                  // Funded as the api recorded it, like the loan block's status and Lend.
+                  full: forumAskFunded(message),
                 }
               : null;
           const loanClosed = message.goalRepayable === true && message.goalClosedAt !== undefined;
@@ -1842,6 +1841,7 @@ export function ForumBoard({
                   amountEur={message.amountEur}
                   amountPhp={message.amountPhp}
                   goalRepayable={message.goalRepayable}
+                  goalFundedAt={message.goalFundedAt}
                   goalClosedAt={message.goalClosedAt}
                   goalTermDays={message.goalTermDays}
                   messageId={message.id}
@@ -1956,9 +1956,7 @@ export function ForumBoard({
                     >
                       {t(
                         isCollecting({
-                          fundedAt: forumAskFunded({ ...message, goalSats: message.goalSats })
-                            ? 'funded'
-                            : null,
+                          fundedAt: message.goalFundedAt ?? null,
                           ...(message.goalClosedAt === undefined
                             ? {}
                             : { closedAt: message.goalClosedAt }),

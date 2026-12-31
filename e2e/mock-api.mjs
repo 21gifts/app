@@ -17,7 +17,7 @@ const byToken = new Map();
 const byPasskey = new Map();
 /** @type {Map<string, object>} */
 const byPasskeyCredential = new Map();
-/** @type {Array<{ id: string, accountId?: string, name: string, text: string, createdAt: string, sats: number, payable: boolean, hasPhoto: boolean, role: string, goalSats?: number, goalRepayable?: true, goalClosedAt?: string, deletedAt?: string, inReplyTo?: string, parent?: string }>} */
+/** @type {Array<{ id: string, accountId?: string, name: string, text: string, createdAt: string, sats: number, payable: boolean, hasPhoto: boolean, role: string, goalSats?: number, goalRepayable?: true, goalFundedAt?: string, goalClosedAt?: string, deletedAt?: string, inReplyTo?: string, parent?: string }>} */
 const forumMessages = [];
 /** @type {Array<{ id: string, name: string, text: string, createdAt: string }>} */
 const contactMessages = [];
@@ -96,11 +96,15 @@ const repaymentLoans = new Map([
   ],
 ]);
 
-/** Keep a public credit fixture's authoritative close stamp in step with its repayment fixture. */
+/**
+ * Keep a public credit fixture's authoritative stamps in step with its repayment fixture. Like the
+ * api, a close below the goal also stamps `goalFundedAt`, with the same instant.
+ */
 function syncForumLoanClosedAt(messageId, closedAt) {
   if (closedAt === null) return;
   const message = forumMessages.find((row) => row.id === messageId && row.goalRepayable === true);
   if (message !== undefined) {
+    message.goalFundedAt ??= closedAt;
     message.goalClosedAt = closedAt;
   }
 }

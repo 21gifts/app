@@ -85,7 +85,12 @@ test('Function: LoanBlock — a feed loan shows what is lent and reads no repaym
   });
   await feedOf(page, [
     COLLECTING,
-    { ...COLLECTING, id: '6c2f8d3b-4a5e-4f9b-8d7c-3e8a9b2f5d41', sats: 21_000 },
+    {
+      ...COLLECTING,
+      id: '6c2f8d3b-4a5e-4f9b-8d7c-3e8a9b2f5d41',
+      sats: 21_000,
+      goalFundedAt: '2026-08-29T12:00:00.000Z',
+    },
   ]);
   await openAll(page);
   const blocks = page.getByRole('region', { name: 'Loan request' });
@@ -114,7 +119,14 @@ test('a closed below-goal loan hides every contribution action on its initial ca
       ledgerReads.push(request.url());
     }
   });
-  await feedOf(page, [{ ...COLLECTING, goalClosedAt: '2026-10-03T10:00:00.000Z' }]);
+  // The api stamps an early close with the same instant in both fields.
+  await feedOf(page, [
+    {
+      ...COLLECTING,
+      goalFundedAt: '2026-10-03T10:00:00.000Z',
+      goalClosedAt: '2026-10-03T10:00:00.000Z',
+    },
+  ]);
   await openAll(page);
   const block = page.getByRole('region', { name: 'Loan request' });
   await expect(block).toHaveAttribute('data-loan-block', 'collecting');
@@ -146,14 +158,19 @@ test('Function: forumAskPercent — a fiat loan shows its own percent, not the p
   await expect(page.getByLabel('Amount to lend')).toBeFocused();
 });
 
-test('Function: forumAskFunded — a fiat loan is funded once its own currency reaches the goal', async ({
+test('Function: forumAskFunded — a fiat loan is funded once the api stamped goalFundedAt', async ({
   page,
 }) => {
   await signIn(page);
   await fulfillSpot(page);
   const fiatLoan = { ...COLLECTING, goalCurrency: 'USD', goalAmount: '20' };
   await feedOf(page, [
-    { ...fiatLoan, sats: 15_000, amountUsd: '20.00' },
+    {
+      ...fiatLoan,
+      sats: 15_000,
+      amountUsd: '20.00',
+      goalFundedAt: '2026-08-29T12:00:00.000Z',
+    },
     { ...fiatLoan, id: '8e4b0f5d-6c7a-4b1d-8f9e-5a0c1d4b7f63', sats: 21_000, amountUsd: '19.99' },
   ]);
   await openAll(page);
@@ -218,7 +235,11 @@ test('the open note shows Paid back once every share is paid', async ({ page }) 
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ ...COLLECTING, sats: 21_000 }),
+      body: JSON.stringify({
+        ...COLLECTING,
+        sats: 21_000,
+        goalFundedAt: '2026-09-01T12:00:00.000Z',
+      }),
     });
   });
   await page.route(`**/public-messages/${LOAN_ID}/replies`, async (route) => {

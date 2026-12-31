@@ -4183,13 +4183,14 @@ describe('ForumBoard', () => {
   });
 
   it("shows funded and collecting repayment links only for the viewer's own live credit", () => {
-    const funded = {
+    const collecting = {
       ...SAMPLE,
       accountId: 'acc-ada',
       sats: 21000,
       goalSats: 21000,
       goalRepayable: true as const,
     };
+    const funded = { ...collecting, goalFundedAt: '2026-10-03T10:00:00.000Z' };
     const onToggleExpand = vi.fn();
     const board = (message: ForumMessage, showRepayLink = true) => (
       <ForumBoard
@@ -4219,17 +4220,15 @@ describe('ForumBoard', () => {
     expect(screen.queryByRole('link', { name: 'Repay your loan' })).toBeNull();
     rerender(board({ ...funded, accountId: 'acc-bob' }));
     expect(screen.queryByRole('link', { name: 'Repay your loan' })).toBeNull();
-    rerender(board({ ...funded, sats: 20999 }));
+    // Without the api's funding time the loan collects, whatever its amounts.
+    rerender(board(collecting));
     expect(screen.getByRole('link', { name: 'Pay early or end collecting' })).toBeTruthy();
     rerender(board({ ...funded, sats: 20999, goalClosedAt: '2026-10-03T10:00:00.000Z' }));
     expect(screen.getByRole('link', { name: 'Repay your loan' })).toBeTruthy();
-    // A fiat loan follows its own currency, not the sats.
     rerender(
-      board({ ...funded, sats: 100, goalCurrency: 'CHF', goalAmount: '20', amountChf: '20.00' }),
+      board({ ...funded, sats: 100, goalCurrency: 'CHF', goalAmount: '20', amountChf: '19.40' }),
     );
     expect(screen.getByRole('link', { name: 'Repay your loan' })).toBeTruthy();
-    rerender(board({ ...funded, goalCurrency: 'CHF', goalAmount: '20', amountChf: '19.99' }));
-    expect(screen.getByRole('link', { name: 'Pay early or end collecting' })).toBeTruthy();
     rerender(board({ ...funded, deletedAt: '2026-08-29T15:00:00.000Z' }));
     expect(screen.queryByRole('link', { name: 'Repay your loan' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Pay early or end collecting' })).toBeNull();
@@ -10953,13 +10952,17 @@ describe('ForumBoard loan block', () => {
 
   it('keeps the plain amount label on a loan that is already full', () => {
     renderWithLocale(
-      board({ messages: [{ ...LOAN, sats: 21_000 }], expandedId: 'loan1', replies: [] }),
+      board({
+        messages: [{ ...LOAN, sats: 21_000, goalFundedAt: '2026-09-01T10:00:00.000Z' }],
+        expandedId: 'loan1',
+        replies: [],
+      }),
     );
     expect(screen.getByLabelText('Amount')).toBe(document.getElementById('forum-reply-amount'));
     expect(screen.queryByLabelText('Amount to lend')).toBeNull();
   });
 
-  it('lets the loan currency, not the sats, decide between lending and a gift on a fiat loan', () => {
+  it('lets the funding time of the api decide between lending and a gift on a fiat loan', () => {
     const fiatLoan = {
       ...LOAN,
       goalCurrency: 'USD' as const,
@@ -10994,16 +10997,7 @@ describe('ForumBoard loan block', () => {
       }),
     );
     expectLending();
-    // One cent below the goal still collects.
-    view.rerender(
-      board({
-        messages: [{ ...fiatLoan, sats: 30_000, amountUsd: '19.99' }],
-        expandedId: 'loan1',
-        replies: [],
-      }),
-    );
-    expectLending();
-    // Exactly at the goal in dollars, with few sats: full.
+    // Full dollars without the funding time: the app does not decide it on its own.
     view.rerender(
       board({
         messages: [{ ...fiatLoan, sats: 5_000, amountUsd: '20.00' }],
@@ -11011,11 +11005,34 @@ describe('ForumBoard loan block', () => {
         replies: [],
       }),
     );
-    expectGift();
-    // Past the goal in dollars, with few sats: full.
+    expectLending();
+    // Funded by the api, with few sats: full.
     view.rerender(
       board({
-        messages: [{ ...fiatLoan, sats: 5_000, amountUsd: '25.00' }],
+        messages: [
+          {
+            ...fiatLoan,
+            sats: 5_000,
+            amountUsd: '20.00',
+            goalFundedAt: '2026-09-01T10:00:00.000Z',
+          },
+        ],
+        expandedId: 'loan1',
+        replies: [],
+      }),
+    );
+    expectGift();
+    // Funded under the earlier sats rule, with short dollars: stays full.
+    view.rerender(
+      board({
+        messages: [
+          {
+            ...fiatLoan,
+            sats: 21_000,
+            amountUsd: '19.40',
+            goalFundedAt: '2026-09-01T10:00:00.000Z',
+          },
+        ],
         expandedId: 'loan1',
         replies: [],
       }),
@@ -11100,7 +11117,7 @@ describe('ForumBoard loan block', () => {
   it('words the note page pay sheet of a full loan as a gift', () => {
     renderWithLocale(
       board({
-        messages: [{ ...LOAN, sats: 21_000 }],
+        messages: [{ ...LOAN, sats: 21_000, goalFundedAt: '2026-09-01T10:00:00.000Z' }],
         expandedId: 'loan1',
         replies: [],
         payMessageId: 'loan1',

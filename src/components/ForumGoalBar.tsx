@@ -107,8 +107,7 @@ function fiatSuffixMarkup(text: string): ReactElement {
  * renders {@link LoanBlock} instead of these lines. The open note passes the
  * ledger that {@link CreditLedger} loads into that block; a feed card loads
  * no ledger. Whether that block shows the loan as funded is
- * {@link forumAskFunded}: a fiat loan is funded once the collected amount in
- * its own currency reaches the goal, not when its sats do.
+ * {@link forumAskFunded}: the api's `goalFundedAt`, not a count of the amounts.
  *
  * @param sats - Collected sats on the note.
  * @param goalSats - Whole-sat goal; `<= 0` → `null`.
@@ -127,6 +126,7 @@ function fiatSuffixMarkup(text: string): ReactElement {
  * @param preview - Wizard unsent preview. A bitcoin preview uses the same spot
  *   suffix as a posted bitcoin ask.
  * @param goalRepayable - Credit ask. The loan tag sits beside the author, not in this bar.
+ * @param goalFundedAt - ISO time the posted credit first reached its goal, when it did.
  * @param goalClosedAt - ISO time the posted credit stopped collecting, when closed.
  * @param goalTermDays - Repayment days. With `goalRepayable`, also shows the daily plan.
  * @param messageId - Posted credit id. Omitted in the wizard, so the ledger stays off.
@@ -151,6 +151,7 @@ export function ForumGoalBar({
   amountPhp,
   preview = false,
   goalRepayable,
+  goalFundedAt,
   goalClosedAt,
   goalTermDays,
   messageId,
@@ -173,6 +174,7 @@ export function ForumGoalBar({
   amountPhp?: string | null | undefined;
   preview?: boolean | undefined;
   goalRepayable?: true | undefined;
+  goalFundedAt?: string | undefined;
   goalClosedAt?: string | undefined;
   goalTermDays?: number | undefined;
   /** Set on a posted credit so the public ledger can load. Omitted in the wizard. */
@@ -305,13 +307,7 @@ export function ForumGoalBar({
           collected={collected}
           goal={goalText}
           percent={percent}
-          funded={forumAskFunded({
-            sats,
-            goalSats,
-            goalCurrency,
-            goalAmount,
-            ...collectedByCode,
-          })}
+          funded={forumAskFunded({ goalFundedAt, goalClosedAt })}
           ledger={loaded !== null && loaded.messageId === messageId ? loaded.ledger : null}
           goalClosedAt={goalClosedAt}
           ledgerLink={ledgerCollapsed}

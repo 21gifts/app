@@ -50,10 +50,7 @@ function paidBackPercent(ledger: RepaymentLedger): number {
  * Loan block of a posted loan note: what is asked, how far it is, and the
  * **Lend** action while it collects.
  *
- * Collecting and funded follow the api (`forumAskFunded`): a bitcoin loan is
- * funded once its collected sats reach the asked sats, a fiat loan once the
- * collected amount in its own currency reaches the asked amount, like its
- * percent label. The paid-back share includes `paidSats` and
+ * Collecting and funded follow the api's `goalFundedAt` (`forumAskFunded`). The paid-back share includes `paidSats` and
  * `paidAmount` from partial rows. It and **Paid back** need the public ledger
  * with its funding date, which only the open note passes;
  * without it a full loan reads **Fully funded**.
@@ -61,7 +58,7 @@ function paidBackPercent(ledger: RepaymentLedger): number {
  * @param props - `messageId` (loan note id); `ask` (ask amount markup: defined
  *   fiat, bitcoin, visitor fiat); `collected` and `goal` (amounts with their
  *   fiat for the status line); `percent` (collected percent for the label,
- *   uncapped); `funded` (the ask reached its goal in the unit it was defined in);
+ *   uncapped); `funded` (the api recorded that the goal was reached);
  *   `ledger` (public ledger, or `null` when it is not loaded here);
  *   `goalClosedAt` (the message's authoritative close time, which hides
  *   giving before a ledger is loaded);
