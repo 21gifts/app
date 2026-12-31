@@ -33,7 +33,9 @@ describe('SUNDAY_BOOTSTRAP_SCRIPT', () => {
     expect(SUNDAY_BOOTSTRAP_SCRIPT.startsWith('(function(){')).toBe(true);
     expect(SUNDAY_BOOTSTRAP_SCRIPT).toContain('localSunday');
     expect(SUNDAY_BOOTSTRAP_SCRIPT).toContain('e2e-now');
-    expect(SUNDAY_BOOTSTRAP_SCRIPT).toContain('weekday');
+    expect(SUNDAY_BOOTSTRAP_SCRIPT).toContain('getDay');
+    // Loading the date formats would hold back the first paint of every page.
+    expect(SUNDAY_BOOTSTRAP_SCRIPT).not.toContain('Intl');
     expect(SUNDAY_BOOTSTRAP_SCRIPT).toContain('visibilitychange');
     expect(SUNDAY_BOOTSTRAP_SCRIPT).toContain('DOMContentLoaded');
     expect(SUNDAY_BOOTSTRAP_SCRIPT).toContain('setHours');
@@ -78,6 +80,10 @@ describe('SUNDAY_BOOTSTRAP_SCRIPT', () => {
 
     it('falls back to the e2e-now meta in a Playwright build', () => {
       expect(runAt(null, '2026-09-27T12:00:00')).toBe('1');
+    });
+
+    it('is no Sunday for an instant that is no date', () => {
+      expect(runAt(null, 'no date')).toBe('0');
     });
   });
 });
