@@ -48864,6 +48864,17 @@ async function fondPaymentsChecked(page: Page): Promise<void> {
   await expect(payments.getByText('Checking for new payments…')).toHaveCount(0);
 }
 
+/**
+ * Scrolls the Fond's payments into the picture: they stand below the top-up panel, outside the first window.
+ *
+ * @param page - Page under test.
+ */
+async function showFondPayments(page: Page): Promise<void> {
+  const payments = page.getByRole('region', { name: 'Payments' });
+  await payments.evaluate((node) => node.scrollIntoView({ block: 'center', inline: 'nearest' }));
+  await expect(payments.getByRole('heading', { name: 'Payments' })).toBeInViewport();
+}
+
 test.describe('fonds screen', () => {
   test('screen /fonds/[username] default', async ({ page }) => {
     await fulfillSpot(page);
@@ -48970,6 +48981,7 @@ test.describe('fonds screen', () => {
     await page.goto('/fonds/tondo-fond');
     await fondPaymentsChecked(page);
     await expect(page.getByText('No payments yet.')).toBeVisible();
+    await showFondPayments(page);
     await shotScreen(page, 'state-fonds-payments-empty');
   });
 
@@ -48992,6 +49004,7 @@ test.describe('fonds screen', () => {
     const payments = page.getByRole('region', { name: 'Payments' });
     await expect(payments.getByText('No payments yet.')).toHaveCount(0);
     await expect(payments.getByRole('button', { name: 'Show more' })).toBeVisible();
+    await showFondPayments(page);
     await shotScreen(page, 'state-fonds-payments-empty-cursor');
   });
 
@@ -49017,6 +49030,7 @@ test.describe('fonds screen', () => {
     await expect(payments.getByRole('button', { name: 'Show more' })).toBeDisabled();
     await expect(payments.getByRole('listitem')).toHaveCount(0);
     await expect(payments.getByText('No payments yet.')).toHaveCount(0);
+    await showFondPayments(page);
     await shotScreen(page, 'state-fonds-payments-empty-cursor-loading');
   });
 
@@ -49028,6 +49042,7 @@ test.describe('fonds screen', () => {
     await page.goto('/fonds/tondo-fond');
     const payments = page.getByRole('region', { name: 'Payments' });
     await expect(payments.getByText('Loading…')).toBeVisible();
+    await showFondPayments(page);
     await shotScreen(page, 'state-fonds-payments-loading');
   });
 
@@ -49046,6 +49061,7 @@ test.describe('fonds screen', () => {
       payments.getByText('Could not load the Fond payments. Please try again.'),
     ).toBeVisible();
     await expect(payments.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await showFondPayments(page);
     await shotScreen(page, 'state-fonds-payments-error');
   });
 
@@ -49058,6 +49074,7 @@ test.describe('fonds screen', () => {
     const payments = page.getByRole('region', { name: 'Payments' });
     await expect(payments.getByText('Checking for new payments…')).toBeVisible();
     await expect(payments.getByRole('listitem')).toHaveCount(3);
+    await showFondPayments(page);
     await shotScreen(page, 'state-fonds-payments-checking');
   });
 
@@ -49073,6 +49090,7 @@ test.describe('fonds screen', () => {
     ).toBeVisible();
     await expect(payments.getByRole('button', { name: 'Check again' })).toBeVisible();
     await expect(payments.getByRole('listitem')).toHaveCount(3);
+    await showFondPayments(page);
     await shotScreen(page, 'state-fonds-payments-check-failed');
   });
 
@@ -49083,7 +49101,7 @@ test.describe('fonds screen', () => {
     await page.getByRole('button', { name: 'Show more' }).click();
     await expect(page.getByRole('button', { name: 'Show more' })).toHaveCount(0);
     await expect(page.getByText("₿1'000")).toBeVisible();
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await showFondPayments(page);
     await shotScreen(page, 'state-fonds-payments-load-more-expanded');
   });
 
@@ -49121,7 +49139,7 @@ test.describe('fonds screen', () => {
     await expect(payments.getByRole('listitem')).toHaveCount(4);
     await expect(payments.getByText("₿1'000")).toBeVisible();
     await expect(payments.getByRole('button', { name: 'Show more' })).toBeEnabled();
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await showFondPayments(page);
     await shotScreen(page, 'state-fonds-payments-load-more-continues');
   });
 
@@ -49143,6 +49161,7 @@ test.describe('fonds screen', () => {
     await expect(payments.getByRole('button', { name: 'Show more' })).toBeDisabled();
     await expect(payments.getByRole('listitem')).toHaveCount(3);
     await expect(payments.getByText('Alice')).toBeVisible();
+    await showFondPayments(page);
     await shotScreen(page, 'state-fonds-payments-load-more-loading');
   });
 
@@ -49171,6 +49190,7 @@ test.describe('fonds screen', () => {
       payments.getByText('Could not load the Fond payments. Please try again.'),
     ).toBeVisible();
     await expect(payments.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await showFondPayments(page);
     await shotScreen(page, 'state-fonds-payments-load-more-error');
   });
 
@@ -49202,6 +49222,7 @@ test.describe('fonds screen', () => {
       payments.getByText('Could not load the Fond payments. Please try again.'),
     ).toBeVisible();
     await expect(payments.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await showFondPayments(page);
     await shotScreen(page, 'state-fonds-payments-empty-cursor-error');
   });
 
