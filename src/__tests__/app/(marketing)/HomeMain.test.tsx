@@ -83,9 +83,9 @@ describe('HomeMain', () => {
     second.scrollIntoView = vi.fn();
     expect(second.scrollIntoView).not.toHaveBeenCalled();
     nextFrame();
+    expect(second.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
     nextFrame();
     expect(second.scrollIntoView).toHaveBeenCalledOnce();
-    expect(second.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
   });
 
   it('waits for no frame after the page is gone', () => {
