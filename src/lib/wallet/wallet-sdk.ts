@@ -6,6 +6,7 @@
  * check for addresses: the account's own username is the only one registered.
  */
 import { derSignatureHex, lnurlRecoverMessage } from '@/lib/recovery-lookup';
+import { errorCause, type CauseKind } from '@/lib/wallet/error-cause';
 
 /**
  * IndexedDB directory name the SDK uses for this app's wallet state. The SDK
@@ -41,15 +42,79 @@ async function startSdk(): Promise<SdkModule> {
   return sdk;
 }
 
+/** Pause before each further try of a broken download; their number is the number of further tries. */
+const LOAD_RETRY_PAUSES_MS: readonly number[] = [1_000, 3_000];
+
+/**
+ * Causes that loading again can fix: a script chunk or the wasm that did not
+ * arrive, or broke off on the way. `aborted` is how Firefox names a wasm
+ * transfer that broke off; nothing here aborts a load itself. A wasm that does
+ * not compile, runs out of memory, or fails for an unknown reason is not in it.
+ */
+const LOAD_RETRY_CAUSES: ReadonlySet<CauseKind> = new Set<CauseKind>([
+  'chunk_load_failed',
+  'fetch_failed',
+  'wasm_download_failed',
+  'aborted',
+]);
+
+/**
+ * Waits until the browser is online.
+ *
+ * @returns Resolves at once when it is, otherwise with the next `online` event.
+ */
+function whenOnline(): Promise<void> {
+  return new Promise((resolve) => {
+    if (navigator.onLine) {
+      resolve();
+      return;
+    }
+    window.addEventListener('online', () => resolve(), { once: true });
+  });
+}
+
+/**
+ * Starts the SDK and quietly loads it again when the download broke
+ * ({@link LOAD_RETRY_CAUSES}), after each pause of
+ * {@link LOAD_RETRY_PAUSES_MS}. A download that failed while the browser is
+ * offline uses up no try, and none starts until it is online again.
+ *
+ * @returns The initialised SDK module.
+ * @throws The last error once the tries are used up, or at once an error that
+ *   loading again cannot fix.
+ */
+async function startSdkWithRetries(): Promise<SdkModule> {
+  let retries = 0;
+  for (;;) {
+    try {
+      return await startSdk();
+    } catch (error) {
+      if (!LOAD_RETRY_CAUSES.has(errorCause(error).causeKind)) {
+        throw error;
+      }
+      if (navigator.onLine) {
+        const pause = LOAD_RETRY_PAUSES_MS[retries];
+        if (pause === undefined) {
+          throw error;
+        }
+        retries += 1;
+        await new Promise((resolve) => setTimeout(resolve, pause));
+      }
+    }
+    await whenOnline();
+  }
+}
+
 /**
  * The shared SDK start: every caller waits on the same download while it
- * runs, and a failed one is dropped so the next call starts again.
+ * runs, its quiet retries included, and a failed one is dropped so the next
+ * call starts again.
  *
  * @returns The initialised SDK module.
  */
 function sharedSdkStart(): Promise<SdkModule> {
   if (sdkStart === null) {
-    const start = startSdk();
+    const start = startSdkWithRetries();
     sdkStart = start;
     start.catch(() => {
       sdkStart = null;
@@ -1098,14 +1163,16 @@ async function withSparkSigner<T>(
 /**
  * Downloads and initialises the Breez Spark SDK once per page, and returns a
  * narrow {@link WalletSdk} wrapper. The only module that names the package.
- * Calls while the download runs share it; after a failed download or
- * initialisation the next call starts it again in the same page, so no page
- * reload is needed.
+ * Calls while the download runs share it. A download that breaks is tried
+ * again quietly, at most two more times, and waits while the browser is
+ * offline. After a failed download or initialisation the next call starts it
+ * again in the same page, so no page reload is needed.
  *
  * @returns A {@link WalletSdk} whose `connect` opens a mainnet wallet and whose
  * `getInfo` can wait for synchronized state, and whose `identityPubkey` and
  * `signAddressLookup` work from words offline.
- * @throws When the SDK module cannot be imported or its initialisation fails.
+ * @throws When the SDK module cannot be imported or its initialisation fails,
+ *   after the quiet retries of a broken download.
  */
 export async function loadWalletSdk(): Promise<WalletSdk> {
   const sdk = await sharedSdkStart();

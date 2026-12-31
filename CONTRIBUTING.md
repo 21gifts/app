@@ -1585,7 +1585,10 @@ failures. It never carries the viewer key, wallet identity, address, SDK error
 text, or thrown value.
 A wallet that did not open is opened again automatically, in the same page:
 a failed download of the wallet code is downloaded again, and the download
-itself is not cut off by the connect deadline. Only the first
+itself is not cut off by the connect deadline. Before that, a wallet code
+download that breaks is tried again quietly, at most two more times and never
+while the browser is offline: the screen stays at **Downloading wallet…**, and
+nothing is reported unless the last try fails too. Only the first
 failure sends `wallet_open_failed` and `Wallet did not open`, and nothing more
 goes out until the wallet has been ready again or was disconnected.
 Member state (too little balance, an amount below the minimum, no wallet
