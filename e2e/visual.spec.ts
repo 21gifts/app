@@ -26923,7 +26923,11 @@ test.describe('onboarding screens', () => {
     await page.goto(`/view/${carolViewKey}?visual=balance-ready`);
     await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible();
     await expect(page.getByText('carol@21.gifts')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Send from your wallet' })).toBeVisible();
+    // The address stands below the charts, outside the first window.
+    const send = page.getByRole('link', { name: 'Send from your wallet' });
+    await expect(send).toBeVisible();
+    await send.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await expect(send).toBeInViewport();
     await shotScreen(page, 'state-view-send-from-wallet');
   });
 
