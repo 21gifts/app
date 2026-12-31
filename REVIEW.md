@@ -36,6 +36,29 @@ A missed reuse is a defect unless the pull request names the element and the dif
 
 Read `CONTRIBUTING.md` and this file first. Reject the pull request when any item below fails.
 
+## Events in under one second
+
+Ask of every diff: how does the user learn of each change this code shows, and does anything on that way ask on a
+schedule instead of being told? If something does, that is a **blocking defect**: reject the pull request. In this
+repository look for `setInterval`, a `setTimeout` that arms itself again, a repeated read with a pause between two
+reads, and a screen that reads once and never hears of a change. A request the api holds open counts as being told only
+when the event itself releases it; a loop that re-reads a store at an interval behind it is polling in the sense of
+point 3.
+
+Reject it as well when code the diff adds or changes:
+
+- opens a stream that stays closed after a break, or that loses what happened during the break (point 5);
+- reloads from stored data alone, or without visible progress (point 4);
+- relies on a periodic comparison to deliver an event, or keeps quiet about a lost event it found (point 6);
+- uses a source without events, and the pull request lacks the evidence, the alternative it chose or the owner's
+  decision (point 7).
+
+A clock that only redraws a countdown, a debounce, a deadline of one request and an animation carry no event and are no
+finding. The app still brings many events by timer today, and the 21.gifts API offers it no event stream yet. Both are
+defects and justify no further one. Code the diff does not touch is no finding against it. The points are those of
+CONTRIBUTING.md
+[“Hard rule: every event reaches the user in under one second, event-based”](CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
+
 ## i18n catalogs
 
 Every visitor-facing UI string that is not a documented exception must be

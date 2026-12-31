@@ -9,6 +9,55 @@ documentation (concept, architecture, decisions) lives in
 [`21gifts/api`](https://github.com/21gifts/api) —
 [`CONCEPT.md`](https://github.com/21gifts/api/blob/develop/CONCEPT.md).
 
+## Hard rule: every event reaches the user in under one second, event-based
+
+This rule binds every change in this repository. Nothing is exempt from it without the decision that point 7 describes.
+
+1. **Instant experience.** The user never waits for news. A new transaction, a changed status, a balance, a message,
+   an approval: anything that alters what the user sees appears in the open app within one second of the moment our
+   systems are able to know of it.
+2. **Events from end to end.** Every link of the chain pushes. The source announces the event (a subscription, a
+   stream, a webhook, a database notification), the service forwards it immediately, and the app takes it from a
+   connection it keeps open (server-sent events or a WebSocket, for example) and displays it.
+3. **No timer as the path.** Real events, such as a new transaction or a status change, must not arrive in the system
+   or at the user through a cron job, a timer or a polling loop. Checking once a minute does not meet the rule, and
+   checking more often does not either where the source can send an event.
+4. **Reload compares for real.** The user may request the current state whenever they want. A reload starts a fresh
+   comparison with the source immediately instead of merely returning the last stored state, and the app shows that
+   the comparison is in progress until its result has arrived.
+5. **Reconnect and catch up.** When the open connection breaks, it is re-established without any action of the user,
+   and everything missed in between is delivered immediately.
+6. **Periodic comparison only as a safety net.** A periodic comparison is allowed solely as an extra that detects lost
+   events. It is no substitute for the event path, no user may depend on it, and each event it detects is logged as a
+   defect of the event path.
+7. **No silent exception for a source without events.** If a source provably provides no events, the pull request
+   states the source, the evidence and the fastest way that remains, and the owner decides before the merge.
+8. **Violations are defects, old and new.** Code that already breaks this rule is a defect awaiting repair and
+   justifies nothing. A path that is added or changed and breaks the rule is a blocking defect in every review.
+
+**What this means in this repository.** This repository is the web app. It does not meet the rule everywhere today, and
+each place where it does not is a defect under point 8; the handbook marks the main ones with a **Defect** line.
+
+- **The 21.gifts API.** It offers the app no event stream yet; it only holds some payment and message requests open.
+  The app therefore reads new posts, messages, loan states and other changes by timer, or only once when a screen
+  opens. That is a defect. The API must push these events to the app through a connection that stays open, as points 2
+  and 5 demand. The kind of connection is not decided yet. An event that is missing has to be added in
+  [`21gifts/api`](https://github.com/21gifts/api); neither a timer in the app nor a stream from another service is a
+  substitute.
+- **Held requests.** A request the API holds open counts as an event path only when the event itself releases it. A
+  loop behind it that re-reads a store at an interval is polling in the sense of point 3. The API's held requests work
+  that way today, so they are a defect too.
+- **The in-app wallet.** Its SDK reports syncs, received payments and deposits to the app in the browser, and the
+  balance and the payment list follow these reports today. Some waits still read the balance by timer, for example in
+  the pay sheet when the balance is too low. That is a defect: they must act on the reports. The `synced` report is no
+  pure event either: the SDK also syncs by a timer of its own, about once a minute. What only such a sync finds arrives
+  by timer, and that is a defect too.
+- **Reload.** Pulling down the forum does not meet point 4 today: it reads the list the API has stored and shows no
+  visible progress. That is a defect.
+- **Other rules stay in force.** A new external origin needs its entry in the policy
+  ([Content-Security-Policy](#content-security-policy)), and pages and route handlers keep their bound
+  ([Heavy test runs and response times](#heavy-test-runs-and-response-times)).
+
 ## Quick start
 
 ```bash
@@ -996,7 +1045,10 @@ in a new browser profile against the mock api and takes the largest contentful p
 of the navigation. The first asked handler and the first asked page go once unmeasured before, so no
 value carries the start of the server or of the browser. The time of the network and of the real api
 is not in the values. A page or handler that needs more than a signed-in member and an empty JSON
-body gets its entry in `scripts/response-times/visits.mjs`.
+body gets its entry in `scripts/response-times/visits.mjs`. An event stream has no whole answer, so this
+measurement does not fit it. That is no reason to leave the stream out
+([hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)): the
+pull request that adds the first one must also teach the scripts how to measure it.
 
 Both checks take `--due` to print only the names of the due rows. After a new or removed page or
 handler run `node scripts/response-times/update.mjs`, after one of the runs
@@ -1081,6 +1133,14 @@ credential.
   npubs, UUIDs, and short codes are replaced with `[removed]`.
 - **Exit code:** `0` passed, `1` failed, `3` nothing is switched on for the
   environment, so no test ran.
+- **Event streams:** two limits meet them here, and both bind the live check, not the
+  app. The request guard stops every WebSocket, and a server-sent event stream as
+  long as its path is not in `allowed-requests.json`. The wait for `networkidle`
+  may not end while an HTTP response stays open; an open WebSocket does not hold
+  it up. Neither is a reason to leave events out of a public page
+  ([hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)).
+  No page opens a stream of the api today. The pull request that opens the first
+  one there has to adapt what its kind of connection meets.
 
 `e2e/environment-run.spec.ts` proves the run mode and its request guard without a
 running system; `src/__tests__/e2e/live-check.test.ts` checks the versioned files.
@@ -1464,7 +1524,11 @@ Rules:
 - The Playwright server starts with `CSP_MODE=enforce` (CI always starts it
   fresh), so a spec fails when the policy blocks something the app needs.
   `e2e/csp.spec.ts` fails on any violation a public route reports; a new
-  public route belongs in its `PUBLIC_PAGES`.
+  public route belongs in its `PUBLIC_PAGES`. It waits for `networkidle`, which
+  an HTTP response that stays open (server-sent events or a held `fetch`) can
+  keep from being reached and an open WebSocket does not. The pull request that
+  opens the first such HTTP stream on a public page has to check that wait and
+  adapt it where it no longer ends.
 - A CDN or proxy feature that adds a script to the HTML (such as email
   address obfuscation) stays off; that script has no nonce
   ([`docs/csp.md`](docs/csp.md)).
@@ -1479,7 +1543,10 @@ only for a signed-in member and both through same-origin proxies:
   every successful wallet read while signed in (login, each sync, after a
   payment) and every five minutes while the app is open, the balance and
   every payment the api has not acknowledged yet, in requests of at most 200
-  payments. The acknowledged cursor lives in tab memory only.
+  payments. The acknowledged cursor lives in tab memory only. The five-minute
+  read is only a safety net behind the wallet's own events
+  ([hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based));
+  that it does not log a payment those events missed is a defect.
 - **Interaction log** (`logInteraction`, `POST /me/events`): named events
   (`screen_view`, `post_created`, `gift_sent`, `payment_sent`, `search`, …)
   with the path without query and a small flat `props` object, sent in
