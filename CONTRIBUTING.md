@@ -9,6 +9,55 @@ documentation (concept, architecture, decisions) lives in
 [`21gifts/api`](https://github.com/21gifts/api) —
 [`CONCEPT.md`](https://github.com/21gifts/api/blob/develop/CONCEPT.md).
 
+## Hard rule: every event reaches the user in under one second, event-based
+
+This rule binds every change in this repository. Nothing is exempt from it without the decision that point 7 describes.
+
+1. **Instant experience.** The user never waits for news. A new transaction, a changed status, a balance, a message,
+   an approval: anything that alters what the user sees appears in the open app within one second of the moment our
+   systems are able to know of it.
+2. **Events from end to end.** Every link of the chain pushes. The source announces the event (a subscription, a
+   stream, a webhook, a database notification), the service forwards it immediately, and the app takes it from a
+   connection it keeps open (server-sent events or a WebSocket, for example) and displays it.
+3. **No timer as the path.** Real events, such as a new transaction or a status change, must not arrive in the system
+   or at the user through a cron job, a timer or a polling loop. Checking once a minute does not meet the rule, and
+   checking more often does not either where the source can send an event.
+4. **Reload compares for real.** The user may request the current state whenever they want. A reload starts a fresh
+   comparison with the source immediately instead of merely returning the last stored state, and the app shows that
+   the comparison is in progress until its result has arrived.
+5. **Reconnect and catch up.** When the open connection breaks, it is re-established without any action of the user,
+   and everything missed in between is delivered immediately.
+6. **Periodic comparison only as a safety net.** A periodic comparison is allowed solely as an extra that detects lost
+   events. It is no substitute for the event path, no user may depend on it, and each event it detects is logged as a
+   defect of the event path.
+7. **No silent exception for a source without events.** If a source provably provides no events, the pull request
+   states the source, the evidence and the fastest way that remains, and the owner decides before the merge.
+8. **Violations are defects, old and new.** Code that already breaks this rule is a defect awaiting repair and
+   justifies nothing. A path that is added or changed and breaks the rule is a blocking defect in every review.
+
+**What this means in this repository.** This repository is the web app. It does not meet the rule everywhere today, and
+each place where it does not is a defect under point 8; the handbook marks the main ones with a **Defect** line.
+
+- **The 21.gifts API.** It offers the app no event stream yet; it only holds some payment and message requests open.
+  The app therefore reads new posts, messages, loan states and other changes by timer, or only once when a screen
+  opens. That is a defect. The API must push these events to the app through a connection that stays open, as points 2
+  and 5 demand. The kind of connection is not decided yet. An event that is missing has to be added in
+  [`21gifts/api`](https://github.com/21gifts/api); neither a timer in the app nor a stream from another service is a
+  substitute.
+- **Held requests.** A request the API holds open counts as an event path only when the event itself releases it. A
+  loop behind it that re-reads a store at an interval is polling in the sense of point 3. The API's held requests work
+  that way today, so they are a defect too.
+- **The in-app wallet.** Its SDK reports syncs, received payments and deposits to the app in the browser, and the
+  balance and the payment list follow these reports today. Some waits still read the balance by timer, for example in
+  the pay sheet when the balance is too low. That is a defect: they must act on the reports. The `synced` report is no
+  pure event either: the SDK also syncs by a timer of its own, about once a minute. What only such a sync finds arrives
+  by timer, and that is a defect too.
+- **Reload.** Pulling down the forum does not meet point 4 today: it reads the list the API has stored and shows no
+  visible progress. That is a defect.
+- **Other rules stay in force.** A new external origin needs its entry in the policy
+  ([Content-Security-Policy](#content-security-policy)), and pages and route handlers keep their bound
+  ([Heavy test runs and response times](#heavy-test-runs-and-response-times)).
+
 ## Quick start
 
 ```bash
@@ -43,6 +92,7 @@ npm run dev    # → http://localhost:3000
 | `npm run e2e:behavior`         | Playwright chromium project only (behavioral specs; ignores `visual.spec.ts`)                                                                 |
 | `npm run e2e:visual`           | Playwright `e2e/visual.spec.ts` (pass `--project=<combo>` to run one visual combo)                                                            |
 | `npm run e2e:update-snapshots` | Rewrite Linux Chromium visual baselines                                                                                                       |
+| `npm run e2e:environment`      | Playwright `e2e/shared/` against the running system named in `E2E_RUN_ENVIRONMENT` (see Live check)                                           |
 | `npm run e2e:check`            | Fail if a screen lacks `page.goto`, a variant lacks its e2e needle, an endpoint lacks `request.<verb>`, or an export lacks `Function: <Name>` |
 | `npm run handbook:images`      | Copy Playwright Linux visual baselines into `public/handbook-images/`                                                                         |
 | `npm run screenshot:check`     | Fail on a missing or unexpected PNG, a variant with no shot in `e2e/visual.spec.ts`, or a baseline change the visual test does not need       |
@@ -149,6 +199,7 @@ app/
 │   │   │   ├── messages/
 │   │   │   │   ├── route.ts     # GET/POST /forum/messages same-origin proxy
 │   │   │   │   ├── places/route.ts  # GET /forum/messages/places
+│   │   │   │   ├── shops/public/route.ts  # GET /forum/messages/shops/public (public shop list for the homepage)
 │   │   │   │   └── [id]/replies/route.ts  # GET /forum/messages/[id]/replies
 │   │   │   └── members/
 │   │   │       └── [accountId]/
@@ -245,7 +296,7 @@ app/
 │   │   ├── fx/
 │   │   │   └── spot/route.ts    # GET /fx/spot — current spot rate
 │   │   └── healthz/
-│   │       └── route.ts         # GET /healthz — container liveness probe
+│   │       └── route.ts         # GET /healthz — container liveness probe, running version and commit
 │   ├── components/
 │   │   ├── HandbookCopyLink.tsx # Copy absolute #id URL beside handbook headings
 │   │   ├── HandbookIntro.tsx    # Localized handbook title/intro/nav chrome
@@ -449,7 +500,7 @@ app/
 │   │   ├── note-language.ts     # Small deterministic forum-note language detector
 │   │   ├── note-translate.ts    # Browser translation availability cache + POST helper
 │   │   ├── note-links.ts        # splitNoteLinks + isInternalAppUrl for note bodies
-│   │   ├── payment-link.ts      # Generic lightning: link + smartphone detection (public pay link)
+│   │   ├── payment-link.ts      # Generic lightning: link + smartphone detection (public pay link, move-funds)
 │   │   ├── project-donate.ts    # Donation address: platform account username @ app host
 │   │   ├── utc-day.ts           # UTC YYYY-MM-DD calendar check
 │   │   ├── visual-pin.ts        # The one ?visual= screenshot pin reader (Playwright builds only)
@@ -481,9 +532,12 @@ app/
 │       │   ├── layout.test.tsx
 │       │   ├── page.test.tsx
 │       │   └── healthz/route.test.ts
+│       ├── e2e/live-check.test.ts  # Live check: versioned files, request rules, result lines, lint rules
 │       └── lib/config.test.ts
 ├── docs/
 │   ├── ui.md                    # Visual design system (tokens, type, chrome, control grammar)
+│   ├── test-results.csv         # Last result of every heavy test run (scripts/heavy-runs/)
+│   ├── response-times.csv       # Last load time of every page and response time of every route handler
 │   ├── csp.md                   # Content-Security-Policy: mode, reports, every source and why it is needed
 │   └── handbook/                # Mandatory: every screen + exported function + endpoint
 │       ├── README.md
@@ -492,6 +546,9 @@ app/
 │       ├── endpoints.md
 │       └── images/              # Markdown still references images/<file>.png; PNGs are not committed
 ├── scripts/
+│   ├── heavy-runs/              # The heavy test runs: definition (runs.json), run, enter, check
+│   ├── response-times/          # The list of the response times: measure, update, check
+│   ├── lists/                   # ignored_until of both lists, and the tests of the scripts
 │   ├── check-handbook.mjs       # CI gate: missing heading (screen, function, or endpoint) → exit 1
 │   ├── check-scrollports.mjs    # CI gate: a second layout scrollport → exit 1; detector self-test first
 │   ├── check-one-back.mjs       # CI gate: a second back control → exit 1
@@ -525,7 +582,12 @@ app/
 │   ├── fond-deposits.spec.ts    # /fond/deposit-address proxy, client call, Fond address registration and claims
 │   ├── proxy.spec.ts            # Same-origin api proxy round-trips against the stub
 │   ├── view.spec.ts             # /view/[viewKey] public profile
+│   ├── app-env.json             # The environment the app is built and started with for Playwright
 │   ├── mock-api.mjs             # Local 21.gifts api protocol stub for proxies
+│   ├── shared/                  # Read-only specs of the public pages; also run by the live check
+│   ├── fixtures/environment*.ts # Live check: request guard, pace, reporter (with test-environments.ts, topics.ts, csp-listener.ts)
+│   ├── environment-run.spec.ts  # Proves the live check against the app of the suite and a local server
+│   ├── environment-checks/      # What the request guard must stop, one check each (run by environment-run.spec.ts)
 │   ├── visual.spec.ts           # Linux Chromium screenshot baselines (single source for handbook images)
 │   └── visual.spec.ts-snapshots/
 ├── public/                      # Static assets served from /
@@ -534,6 +596,10 @@ app/
 ├── next.config.ts               # output: 'standalone'; withSentryConfig (no upload, no token)
 ├── vitest.config.ts             # 100% coverage threshold
 ├── playwright.config.ts         # chromium; mock api :3001 + standalone :3000
+├── playwright.environments.config.ts # Live check: the shared specs against a running system
+├── test-environments.json       # Live check: one switch per shared spec and environment
+├── allowed-requests.json        # Live check: the only requests it sends
+├── live-topics.json             # Live check: areas and groups of the shared tests
 ├── eslint.config.mjs            # Flat config (next/core-web-vitals + next/typescript)
 ├── Dockerfile                   # Multi-stage build + entrypoint.sh env substitution
 ├── entrypoint.sh
@@ -550,13 +616,13 @@ app/
 
 | Branch    | Purpose                                                          | Deploy target |
 | --------- | ---------------------------------------------------------------- | ------------- |
-| `develop` | Default branch, active development                               | DEV           |
-| `staging` | Experimental testing (branch currently absent, no pull requests) | staging       |
+| `develop` | Default branch, active development                               | none          |
+| `staging` | Experimental testing (branch currently absent, no pull requests) | none          |
 | `main`    | Production releases                                              | PRD           |
 
 - Open feature work through a **feature branch and a pull request**. Feature pull requests target `develop`; they must not target `main` or `staging`.
-- `main` is protected. The only pull request that may target `main` is the automatic release (`Release: develop -> main`). Production still deploys when `main` itself is pushed.
-- **Hard requirement:** `staging` is the environment for experimental testing. It publishes `21gifts/app:staging`. No pull request targets `staging` at present. The product owner decides whether pull requests may target `staging` again and how experimental changes reach it; this section is updated before that changes. When the `staging` branch exists, its changes reach `develop` only through a release pull request (`Release: staging -> develop`); that release is the explicit request to target `develop`. `main` receives changes only through `Release: develop -> main`. `staging` is never released directly to `main`. An open release pull request is left unchanged. The staging release is not opened when the three-dot diff against `develop` has no file changes.
+- `main` is protected. The only pull request that may target `main` is the automatic release (`Release: develop -> main`). A push to `main` deploys nothing by itself; production runs a pinned commit of `main` ([CI / CD](#ci--cd)).
+- **Hard requirement:** `staging` is the environment for experimental testing. No pull request targets `staging` at present. The product owner decides whether pull requests may target `staging` again and how experimental changes reach it; this section is updated before that changes. When the `staging` branch exists, its changes reach `develop` only through a release pull request (`Release: staging -> develop`); that release is the explicit request to target `develop`. `main` receives changes only through `Release: develop -> main`. `staging` is never released directly to `main`. An open release pull request is left unchanged. The staging release is not opened when the three-dot diff against `develop` has no file changes.
 - Never force-push, never amend published commits, except publishing a rebase of `staging` onto `develop` with `git push --force-with-lease` to `staging` only.
 
 ### Commit messages
@@ -730,9 +796,9 @@ every locale shows the catalog label.
 The labeled vs icon-only table in `docs/ui.md` (control grammar) is the
 **binding** rule. New work follows that table, not “everything new is an icon”.
 
-| Labeled (`Button` / `ButtonLink` / inline `Link`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Icon-only (`IconButton`, required `aria-label`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Consent (**I agree to these rules**), **Continue**, **Skip** (onboarding name), Ask-preview labeled **Post**, **Log in**, **Log in with existing account**, **Open a new account**, **Log out**, **Try again**, pay-sheet **Send {amount}** (on the posting fee **Pay {amount} and post**, on a loan that still collects **Lend {amount}**), pay-sheet **Add Bitcoin** (a secondary full-width button when the balance is too low), wallet send **Continue**, **Send**, **Done**, the confirm step's **Cancel** (a small text button under **Send**), and the base-chain confirm step's speed rows **Fast** / **Medium** / **Slow** (each with its fee), wallet **Receive** and **Send** on `/wallet` and the forum home (Receive on the left), the wallet Send camera's floating **Paste** and **Enter manually** (`Button variant="overlay"` while the picture shows, `variant="secondary" tone="dark"` until the preview plays or the picture is not showing) and its **Try again** under an alert (`variant="primary" tone="dark"`, because the camera is off), the Menu account header's balance link, the header balance link (`HeaderBalance`, ₿ and fiat to `/wallet`), the received-money banner's text link to `/wallet`, the wallet tour's **Next** / **Got it** and **Skip** (a small underlined text button), the Receive view's **Move Bitcoin from another wallet** (a small underlined text button), the `/grants` grant card's **Withdraw my application** / **Leave the grant** (a small underlined text button under the status text; its question is the shared `InlineConfirm`, whose confirm and **Cancel** stay icon-only like every delete confirm), the move-funds flow's **Start**, **Copy my address** / **Copied**, **I sent it**, and **Done**, the Menu account header's profile link (photo or initial with the name and @username, to `/profile`), `/security` **Recovery phrase** and **Add recovery phrase**, wallet Receive **Copy** / **Copied** (the main action of that view, not an action inside a card), the wallet setup note's **Try again** (a secondary `Button`), **Activate**, **Reload** on the new-version notice (`login.reload`, `LoginBlockedNotice`), pay-link **Pay** (`forum.payOpenWallet` / aria `forum.payOpenWalletAria` “Pay with a Bitcoin wallet app”; a `Button` that sets `location.href` to a generic `lightning:` link, not a `ButtonLink`), pay-slot **Try again** (`wallet.payRetry`), requirements **Open your wallet** (`requirements.walletOpen`, a `ButtonLink` to `/wallet`), sentence-length empty-state CTA (**Write your About me**), wide-image confirm (**Use this crop**), **Message** (member profile DM CTA), member profile **Shop sticker** and the sticker overlay's **Download**, sentence-length links (**Open the forum**, **Open the app** (inline `text-accent` `Link` on `/legal`, not `ButtonLink`), **Ask for help**, **Send help**), marketing-shell primary, donate **Open the forum**, settings **Log in at DFX** (`settings.dfxLogin`, a `Button` in the Wallet section of `/settings`) | Actions **inside** a card: edit, delete, attach, **take a photo** (Camera icon, `camera.takePhoto` “Take a photo”, before every photo attach; `CameraPhotoButton`), send/post (forum Post-path + contact + inbox composers), copy, dismiss, **translate** (Languages icon in the footer icon row, `forum.translate`), **heart** (Heart icon, `forum.heart` “Send ₿1”) on those cards, **react** (Reply icon, `forum.react` “React”) on posts, **pay** (Gift icon, `forum.pay` “Send Bitcoin”) on payable replies, Menu **row** icons, and the signed-in Menu _trigger_ (lucide `Menu`, `aria.menu` “Menu”). The forum home **+** that opens the writer is icon-only (`IconButton size="xl"`, `forum.writerOpen` “Write a post”, lucide `Plus`). The one top-left back arrow (profile, rules-setup, and an ask-wizard step) stays icon-only. Pay-sheet dismiss is `X` with `forum.payClose` (“Close”), not a back arrow. The received-money banner's dismiss is the same ghost `X` with `wallet.receivedClose`, and the move-funds sheet's Close the same `X` with `moveFunds.close`. The wallet send amount step Close is the same `X` with `wallet.sendCancel` (“Cancel”); the wallet send confirm step has no `X` and shows **Cancel** as a labeled text button instead. The wallet Send manual-entry sheet's Close is the same `X` with `wallet.sendCancel`. Copy on a payment screen value is icon-only (`wallet.payment.copyValue`). |
+| Labeled (`Button` / `ButtonLink` / inline `Link`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Icon-only (`IconButton`, required `aria-label`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Consent (**I agree to these rules**), **Continue**, **Skip** (onboarding name), Ask-preview labeled **Post**, **Log in**, **Log in with existing account**, **Open a new account**, **Log out**, **Try again**, pay-sheet **Send {amount}** (on the posting fee **Pay {amount} and post**, on a loan that still collects **Lend {amount}**), pay-sheet **Add Bitcoin** (a secondary full-width button when the balance is too low), wallet send **Continue**, **Send**, **Done**, the confirm step's **Cancel** (a small text button under **Send**), and the base-chain confirm step's speed rows **Fast** / **Medium** / **Slow** (each with its fee), wallet **Receive** and **Send** on `/wallet` and the forum home (Receive on the left), the wallet Send camera's floating **Paste** and **Enter manually** (`Button variant="overlay"` while the picture shows, `variant="secondary" tone="dark"` until the preview plays or the picture is not showing) and its **Try again** under an alert (`variant="primary" tone="dark"`, because the camera is off), the Menu account header's balance link, the header balance link (`HeaderBalance`, ₿ and fiat to `/wallet`), the received-money banner's text link to `/wallet`, the wallet tour's **Next** / **Got it** and **Skip** (a small underlined text button), the Receive view's **Move Bitcoin from another wallet** (a small underlined text button), the `/grants` grant card's **Withdraw my application** / **Leave the grant** (a small underlined text button under the status text; its question is the shared `InlineConfirm`, whose confirm and **Cancel** stay icon-only like every delete confirm), the move-funds flow's **Start**, **Open my other wallet** (on a smartphone; a `Button` that sets `location.href` to a generic `lightning:` link) and its **Try again** after a failed request, **Copy my address** / **Copied**, **I sent it**, and **Done**, the Menu account header's profile link (photo or initial with the name and @username, to `/profile`), `/security` **Recovery phrase** and **Add recovery phrase**, wallet Receive **Copy** / **Copied** (the main action of that view, not an action inside a card), the wallet setup note's **Try again** (a secondary `Button`), **Activate**, **Reload** on the new-version notice (`login.reload`, `LoginBlockedNotice`), pay-link **Pay** (`forum.payOpenWallet` / aria `forum.payOpenWalletAria` “Pay with a Bitcoin wallet app”; a `Button` that sets `location.href` to a generic `lightning:` link, not a `ButtonLink`), pay-slot **Try again** (`wallet.payRetry`), requirements **Open your wallet** (`requirements.walletOpen`, a `ButtonLink` to `/wallet`), sentence-length empty-state CTA (**Write your About me**), wide-image confirm (**Use this crop**), **Message** (member profile DM CTA), member profile **Shop sticker** and the sticker overlay's **Download**, sentence-length links (**Open the forum**, **Open the app** (inline `text-accent` `Link` on `/legal`, not `ButtonLink`), **Ask for help**, **Send help**), marketing-shell primary, donate **Open the forum**, settings **Log in at DFX** (`settings.dfxLogin`, a `Button` in the Wallet section of `/settings`) | Actions **inside** a card: edit, delete, attach, **take a photo** (Camera icon, `camera.takePhoto` “Take a photo”, before every photo attach; `CameraPhotoButton`), send/post (forum Post-path + contact + inbox composers), copy, dismiss, **translate** (Languages icon in the footer icon row, `forum.translate`), **heart** (Heart icon, `forum.heart` “Send ₿1”) on those cards, **react** (Reply icon, `forum.react` “React”) on posts, **pay** (Gift icon, `forum.pay` “Send Bitcoin”) on payable replies, Menu **row** icons, and the signed-in Menu _trigger_ (lucide `Menu`, `aria.menu` “Menu”). The forum home **+** that opens the writer is icon-only (`IconButton size="xl"`, `forum.writerOpen` “Write a post”, lucide `Plus`). The one top-left back arrow (profile, rules-setup, and an ask-wizard step) stays icon-only. Pay-sheet dismiss is `X` with `forum.payClose` (“Close”), not a back arrow. The received-money banner's dismiss is the same ghost `X` with `wallet.receivedClose`, and the move-funds sheet's Close the same `X` with `moveFunds.close`. The wallet send amount step Close is the same `X` with `wallet.sendCancel` (“Cancel”); the wallet send confirm step has no `X` and shows **Cancel** as a labeled text button instead. The wallet Send manual-entry sheet's Close is the same `X` with `wallet.sendCancel`. Copy on a payment screen value is icon-only (`wallet.payment.copyValue`). |
 
 Content translation **Translate** is icon-only (`IconButton` + Languages, `aria-label` = `forum.translate`). Signed forum cards (`ForumBoard`) place it in the footer icon row with the heart after Translate and before react / pay / copy. Surfaces without that row — unsigned public cards, About me, inbox, funding, and hidden notes — stack the control under the body. **Show original** / **Show translation** stay the same Languages icon. The accessible name is the only label; no visible text.
 
@@ -792,9 +858,10 @@ the Fond's `<username>@<app host>`. The api publishes it as `onchainAddress`
 after the Fond's signed-in app registered it. No other screen shows it: not a
 profile, a member or public view, the wallet, Receive, the point of sale, or
 anywhere else. For every member, and for the Fond on every other screen, the
-only address stays `<username>@<app host>`. Nothing else in this section is
-relaxed: no screen names, links to, or opens another wallet app on a member's
-behalf, and members cannot link an external address.
+only address stays `<username>@<app host>`. The Fond exception relaxes
+nothing else: it names, links to, or opens no other wallet app, and members
+cannot link an external address. The one member screen that opens another
+wallet app is the move-funds sheet (below).
 
 A smartphone shows the same payment QR as a desktop for the profile,
 member, public view, and point of sale. The Shop sticker is
@@ -821,6 +888,19 @@ Bitcoin wallet app with a generic `lightning:` link (`lightningHref`) on
 **Pay**. Desktop and iPad also show that invoice QR. A smartphone does not
 mount it.
 
+The move-funds sheet (`MoveFundsSheet`) is the one exception on a member
+screen, by owner decision: on a smartphone its address step offers **Open my
+other wallet**. Each time that step opens, the sheet mints ahead a Lightning
+invoice with no amount to the member's own in-app wallet
+(`receiveWalletInvoice`) with the localized note **Transfer to your 21.gifts
+account**; the button loads until it is in. A tap hands it to the device's
+Bitcoin wallet app at once, with no await before the navigation, through the
+same generic `lightning:` link (`lightningHref`). An invoice close to expiry
+is not handed over: the tap mints a fresh one, and the member taps again. It
+names no wallet app, keeps **Copy my address** as the fallback, and on a
+desktop shows the address QR and copy only. No other member screen gets a
+`lightning:` link or a button to another wallet app.
+
 Detect smartphones with `isSmartphoneUserAgent` on `navigator.userAgent`
 (iPhone, iPod, or Android **with** `Mobile`). Do **not** use viewport
 width: a narrow MacBook window is still a desktop. iPad is not a
@@ -831,8 +911,10 @@ balance is too low) is the member's own profile QR and follows the profile
 rule. The pay slot itself shows no address and no QR.
 
 Mounting an invoice QR on a member pay sheet, mounting the public pay-link
-invoice QR on a smartphone UA, or adding a link or button to a named wallet
-app is an undeclared deviation and is rejected. Hiding a profile, member,
+invoice QR on a smartphone UA, adding a link or button to a named wallet
+app, or adding a `lightning:` link or another-wallet button to a member
+screen other than the move-funds sheet is an undeclared deviation and is
+rejected. Hiding a profile, member,
 public view, or point of sale QR on a smartphone UA is also rejected.
 Reviewers follow `REVIEW.md`.
 
@@ -874,6 +956,108 @@ undeclared deviation and is rejected.
   are free (`lsof -nP -iTCP:3000 -iTCP:3001 -sTCP:LISTEN`) and wait until they
   are. Never end server processes you did not start (no `pkill -f next-server`).
 
+### Heavy test runs and response times
+
+Two lists hold the last real result of everything that is too slow to repeat for every change:
+
+- `docs/test-results.csv`: one row per heavy test run. Heavy are the Playwright tests in `e2e/`;
+  every other check is light. The runs are cut by topic in `scripts/heavy-runs/runs.json`: per topic
+  one for the behavior and one for the screens (all four visual combos). The live loan
+  (`npm run e2e:loan`) uses a deployed environment and is no run of the list.
+- `docs/response-times.csv`: one row per page (`/shops`) with its load time and one per route
+  handler (`GET /shops/list`) with its response time. The bound of both is 100 ms.
+
+A row of zeros has no result yet. Values come only from a real run, through the scripts, never by
+hand and never estimated. For these lists nothing is run or measured against production, a real
+provider, a real wallet or a real payment.
+
+**A pull request** renews every row it touches, on its finished state, and no other row:
+
+- It touches a run when it changes one of its tests, with the helpers of the test file it uses, a
+  baseline the test compares, or a file of its topic. It touches a page or a handler when it changes
+  that code, a function that code calls itself or a component it renders itself.
+- A shared file (`central` in `runs.json`, dependencies, test helpers) and a component or function more
+  than three pages use touch no row by themselves. The report of a release names the runs that ran
+  before the last change of a shared file; that is a note and makes none due.
+- A touched run has to be green. A time over the bound is entered as it is and named in the pull
+  request.
+- Never run a whole suite for a pull request. One run at a time.
+- CI starts no heavy test. It is red until every touched row is renewed, after the last change of
+  what it covers.
+
+**A release** into `main` is `Release: develop -> main`, always with `develop` itself as its head.
+No other branch is released, and none is made for a release. It needs every row of both lists green,
+within the bound and at most 72 hours old.
+
+- The results are in `develop` before the release: each pull request brings those of the runs it
+  touches. So a merge into `develop` makes no run due, and nobody holds one back for a release.
+- Nothing renews a row by itself. One that no pull request renewed within 72 hours is run or measured
+  again (`--due` names them), one at a time, and brought into `develop` with a pull request that
+  changes nothing but the lists. It stays valid while `develop` moves on.
+- When such a pull request has a conflict in `docs/test-results.csv`, take the list of `develop` and
+  enter the logs again: `enter.mjs` refuses a run whose tests or topic changed meanwhile.
+- `auto-release-pr.yaml` opens the release when none is open and starts `ci.yaml` for it. CI
+  judges it again whenever `develop` moves. When the last run of the job is older than an hour,
+  or `main` moved since, whoever releases re-runs it right before the merge: that judges the age of
+  the rows and the merge into `main` again. A manual start of `ci.yaml` is always judged as a release.
+  On any other branch than `develop` it is red, and so is a pull request of any other branch into
+  `main`.
+- Merge a release with a merge commit, never a squash: only so a later rollback on `main` stays
+  visible to CI.
+- When `main` has a change that `develop` lacks, a rollback included, CI refuses the release: the
+  merge would not give the files that were judged. Merge `main` into `develop` first, with a pull
+  request and a merge commit, and keep the two lists of `develop`.
+
+**`ignored_until`**, the last column of both lists, takes a row out of this until a time at most 30
+days ahead. The row keeps its value and every report names it. Ignore a row only for a red result, a
+time over the bound or a missing measurement the pull request did not cause, and name the row and its
+cause in the pull request. A green result, or a time within the bound, empties the column.
+
+```bash
+node scripts/heavy-runs/run.mjs                          # names the runs and their tests
+node scripts/heavy-runs/run.mjs '<name>' | tee run.log   # one run; needs Docker
+node scripts/heavy-runs/enter.mjs run.log                # enters its result
+node scripts/heavy-runs/check.mjs --base origin/develop  # the runs a change touches
+node scripts/heavy-runs/check.mjs                        # what a release finds due
+
+node scripts/response-times/measure.mjs --base origin/develop # measures and enters what a change touches
+node scripts/response-times/measure.mjs '<endpoint>' ...      # these; without a name every row
+node scripts/response-times/check.mjs --base origin/develop   # the pages and handlers a change touches
+node scripts/response-times/check.mjs                         # what a release finds due
+
+node scripts/heavy-runs/enter.mjs --ignore 2027-01-10T00:00:00Z '<name>'         # or --unignore
+node scripts/response-times/update.mjs --ignore 2027-01-10T00:00:00Z '<endpoint>'
+```
+
+A run and a measurement build the app in a container of the Playwright image, take the network away
+and start the app there. A run tests it against the mock api; after a red run its output is in
+`test-results/`.
+
+The baselines are of linux/amd64. On a machine of another kind a screens run takes its browser from
+a second container of linux/amd64, emulated; everything else stays native. Such a machine needs the
+emulation once: `docker run --privileged --rm tonistiigi/binfmt --install amd64`. A screen must not
+depend on how fast the machine is: a test captures a state that lasts, never one that passes by, and
+waits for it by its cause, never for a fixed time.
+
+A measurement sends the request of every asked handler once, against a stand-in for the api that
+answers at once, and takes the time until the whole answer is there. It opens every asked page once
+in a new browser profile against the mock api and takes the largest contentful paint, from the start
+of the navigation. The first asked handler and the first asked page go once unmeasured before, so no
+value carries the start of the server or of the browser. The time of the network and of the real api
+is not in the values. A page or handler that needs more than a signed-in member and an empty JSON
+body gets its entry in `scripts/response-times/visits.mjs`. An event stream has no whole answer, so this
+measurement does not fit it. That is no reason to leave the stream out
+([hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)): the
+pull request that adds the first one must also teach the scripts how to measure it.
+
+Both checks take `--due` to print only the names of the due rows. After a new or removed page or
+handler run `node scripts/response-times/update.mjs`, after one of the runs
+`node scripts/heavy-runs/enter.mjs --sync`: they add the new rows and remove the old ones. A new
+file of `src/` needs an entry in `runs.json`: in a topic, or in `central` when several topics share
+it. A new test file goes into `files` of its run. A test in `functions.spec.ts` or `visual.spec.ts`
+belongs to the topic of the function, endpoint, page or state its title names; any other title needs
+its first words in `words`.
+
 ### E2E (hard requirement)
 
 Every UI screen **must** have at least one Playwright test that `page.goto`s that
@@ -890,14 +1074,78 @@ and **fails the PR** if a screen has no matching `goto`, a variant has no
 no `test('Function: <Name> …')` title. Adding a `page.tsx`, `route.ts`, or other `src/` export without an e2e
 spec (`page.goto` / `request.<verb>` / `Function: <Name>`) in the **same PR**
 is an undeclared deviation and is rejected. CI runs `e2e:check` in the Check
-job, behavioral specs in three parallel shard jobs (`chromium` project,
-`--shard=1/3` to `3/3`), and pixel compare in sixteen parallel visual shard jobs
-(each of the four visual combos in four shards, `--shard=1/4` to `4/4`). The
-E2E (behavior) job and the four Visual (<combo>) jobs run no tests. E2E
-(behavior) is green only when every behavior shard is green, and each Visual
-(<combo>) job only when all sixteen visual shards are green.
-`npm run e2e:behavior` and `npm run e2e:visual` still run the whole suite
-locally.
+job and no Playwright test: the E2E (behavior) job checks that the results of
+the touched heavy test runs and the touched response times are entered
+([Heavy test runs and response times](#heavy-test-runs-and-response-times)), and
+each Visual (<combo>) job is green only when that job is. While you work on one
+test, start it alone: `npx playwright test --project=<project> <file>:<line>`.
+
+### Live check
+
+The specs in `e2e/shared/` see what a visitor without an account sees, and only
+read. They run in the suite like every other spec, and the live check runs them
+in a browser against a running system:
+
+```bash
+E2E_RUN_ENVIRONMENT=prd npx playwright test -c playwright.environments.config.ts
+```
+
+There is no default environment. The run starts no server and needs no
+credential.
+
+- **`test-environments.json`** has one line per shared spec, sorted by name, with
+  the switches `ci`, `dev`, `stg`, and `prd`. `ci` is always `true`. A new spec
+  starts with `prd` on only when its pull request names a green run against
+  `prd`; otherwise all three others are `false`. Only `prd` has a public address
+  (`https://21.gifts`), so a switch for `dev` or `stg` is an error until
+  `REAL_ENVIRONMENTS` in `e2e/fixtures/test-environments.ts` names one.
+- **`allowed-requests.json`** names every request a run may send: `GET` or `HEAD`
+  of the system's own origin. A path that ends in `*` covers everything that
+  starts with it. Anything else is stopped before it leaves and fails the test:
+  another host, a write, an unlisted path, a WebSocket.
+- **Left out on purpose** (`leftOut` in `e2e/fixtures/test-environments.ts`): the
+  map libraries of other hosts and `POST /monitoring`. They are aborted and logged
+  and fail no test, in the suite as well. `POST /diagnostics` stays refused: a page
+  sends it only after an uncaught error, and that fails the test.
+- **`live-topics.json`** lists the areas and groups. Every shared test names its
+  group and a short label in plain words with `topic(...)`.
+- **Rules of a shared spec:** it imports only `../fixtures/environment`, sends no
+  form, signs nobody in, and writes no name, address, or id of a shop or member
+  into a title or an assertion. A test that opens a page ends with a wait for
+  `networkidle`, so what the page loads ahead is judged before the test ends.
+  `src/__tests__/e2e/live-check.test.ts` lints the import and what would go
+  around the request guard; the rest is for the review.
+- **Connections:** the request guard sends every read of the browser through
+  Node (`e2e/fixtures/environment-client.ts`) and connects as a browser does. It
+  leaves out IPv6 addresses the machine cannot reach, gives the first address
+  2 s and the last one the rest of the 30 s of a read, and keeps up to six
+  connections open. It sends no read twice.
+- **Limits:** one worker, no retry, 15 s per expectation, 40 s per step, 60 s per
+  test, 180 s for the whole run, at most 120 reads of lists and figures a
+  minute. No trace, video, or screenshot is kept, and no call log of Playwright,
+  which can quote the page.
+- **A red test names its reason:** its `error` holds every error of the test and
+  the requests without an answer, each with its reason, for example
+  `no answer within 30000 ms from <address> | <address> (no connection, after 30000 ms)`.
+- **Result:** JSON lines on stdout, the `run` line last. It names the running
+  build from `GET /healthz` as `app_version`; `api_version` is always `null`,
+  because no public path names the build of the api. Tokens, mail addresses,
+  npubs, UUIDs, and short codes are replaced with `[removed]`.
+- **Exit code:** `0` passed, `1` failed, `3` nothing is switched on for the
+  environment, so no test ran.
+- **Event streams:** two limits meet them here, and both bind the live check, not the
+  app. The request guard stops every WebSocket, and a server-sent event stream as
+  long as its path is not in `allowed-requests.json`. The wait for `networkidle`
+  may not end while an HTTP response stays open; an open WebSocket does not hold
+  it up. Neither is a reason to leave events out of a public page
+  ([hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)).
+  No page opens a stream of the api today. The pull request that opens the first
+  one there has to adapt what its kind of connection meets.
+
+`e2e/environment-run.spec.ts` proves the run mode and its request guard without a
+running system; `src/__tests__/e2e/live-check.test.ts` checks the versioned files.
+This spec and `e2e/shared/` are the heavy test run `live check: behavior`; a run
+against a running system has no row in the lists.
 
 ### Screenshot baselines (hard requirement)
 
@@ -961,7 +1209,7 @@ A screenshot pin (`?visual=…`, the `e2e-now` session value, or any other
 switch that makes a screen show fixture data or a forced state) is honoured
 **only in a Playwright build**: check `getE2eNow()` (`NEXT_PUBLIC_E2E_NOW`,
 unset in every deployed build) before reading the pin. `visualPin` does that
-for `useWallet` (including `?visual=balance-reopening`), `useWalletPay`, `useWalletSetup`, `useWalletSend`, `useWalletPanel`, `useWalletPayment`, `useRecoveryFlow`, `useSocialRecoverySetup`, `useRemainingBalance`, `useIncomingPayment`, `useLoanRepay`, the login card's
+for `useWallet` (including `?visual=balance-reopening` and `?visual=balance-refreshing`), `useWalletPay`, `useWalletSetup`, `useWalletSend`, `useWalletPanel`, `useWalletPayment`, `useRecoveryFlow`, `useSocialRecoverySetup`, `useRemainingBalance`, `useIncomingPayment`, `useLoanRepay`, the login card's
 wallet gate, `sendHeartTip`, `useHeartTip`, `useHeartContext`, `usePaymentCounterparty`, `PosScreen`, `MoveFundsSheet`, the settings **Log in at DFX** row (`SettingsScreen`), `payment-display`, and `wallet-open`; `useWalletHistory`, `useWalletPhrase`, and
 `PasskeyRenewNotice` check `getE2eNow()` themselves. Inline scripts that run before
 React check for the `e2e-now` meta tag, which only a Playwright build renders.
@@ -976,9 +1224,9 @@ unexpected PNG sits under `e2e/visual.spec.ts-snapshots/` (not a screen or
 `SCREEN_VARIANTS` combo). Exported functions need a handbook
 `## Function: <Name>` section and an e2e `Function: <Name>` needle, not a
 screenshot of that markdown.
-`screenshot:check` runs as its own CI job (`Screenshot baselines`, 10 minutes), so the Check job can spend its 15 minutes on coverage. The Check job keeps its name, which the guard on the base branch requires. CI also runs the four visual
-combo projects in sixteen parallel shard jobs on every PR (each with a 10-minute budget) so
-pixel compare remains a gate.
+`screenshot:check` runs as its own CI job (`Screenshot baselines`, 10 minutes), so the Check job can spend its 15 minutes on coverage. The Check job keeps its name, which the guard on the base branch requires. Pixel compare
+remains a gate through the heavy test runs: a changed baseline touches the screens run of its topic,
+which compares it in all four combos.
 
 A PR's snapshot diff must contain only screens whose intended appearance
 changed. Do not commit a baseline whose pixels moved only as an incidental
@@ -1021,9 +1269,11 @@ npm run lint
 npm run handbook:check
 npm run e2e:check
 npm run screenshot:check
+node --test scripts/lists/lists.test.mjs
 npm run test:coverage
 npm run build
-npm run e2e
+node scripts/heavy-runs/check.mjs --base origin/develop
+node scripts/response-times/check.mjs --base origin/develop
 ```
 
 CI will fail on the same conditions; catching them locally is faster.
@@ -1037,13 +1287,14 @@ at commit `b421c4a7c957738187aa620a44e2f115dd939bd1`. Repo job selection:
 `.github/pr-guard.json`. `dfx pr guard` is
 [wired in](https://github.com/DFXswiss/agent/blob/b421c4a7c957738187aa620a44e2f115dd939bd1/docs/a38-guard.md#how-fork-github-actions-are-meant-to-work).
 
-This is a **public** repository. GitHub-hosted runners execute the heavy suite
+This is a **public** repository. GitHub-hosted runners execute the light checks
 (typecheck, handbook completeness, e2e completeness, screenshot baselines,
-Vitest with the coverage gate, the production build, Playwright behavior, and
-the sixteen visual shard jobs). A38 does not replace those GitHub checks. The author
-report only covers the light local job in `.github/a38.json` (`npm run lint`
-on Node 22). Do not run Vitest, the production build, or Playwright locally
-for A38.
+Vitest with the coverage gate, the production build, and the check of the
+entered results of the touched heavy test runs and response times). A38 does not
+replace those GitHub checks. The author report only covers the light local job
+in `.github/a38.json` (`npm run lint` and the script test
+`scripts/lists/lists.test.mjs`, on Node 22). Do not run Vitest, the production
+build, or Playwright locally for A38.
 
 Draft pull requests run the GitHub CI jobs. GitHub holds fork runs from
 external contributors as `action_required`. Ready does not start CI. After a
@@ -1072,10 +1323,10 @@ The app ships as a Next.js standalone server on `node:22-alpine`:
 
 ```bash
 docker build -t 21gifts/app:dev .
-docker run -p 3000:3000 -e NEXT_PUBLIC_API_URL=https://dev-api.21.gifts 21gifts/app:dev
+docker run -p 3000:3000 -e NEXT_PUBLIC_API_URL=https://api.21.gifts 21gifts/app:dev
 ```
 
-**One image per environment**: each deploy workflow builds its own image,
+**One image per environment**: each environment builds its own image,
 because the Breez API key (`NEXT_PUBLIC_BREEZ_API_KEY`) and the build id
 (`NEXT_PUBLIC_BUILD_ID`) are baked in at `next build` (below). An image built
 for one environment is not deployed to another. `NEXT_PUBLIC_APP_VERSION` is
@@ -1105,14 +1356,14 @@ its container environment.
 `NEXT_PUBLIC_API_URL` is the **upstream api**. The browser calls same-origin
 paths (`/auth/passkey/…`, `/me`, …) which the App Router proxies to that URL.
 
-`APP_VERSION` is a Docker **build-arg** (default `dev`), passed by the deploy
-workflows as `github.run_number`. It is inlined at `next build` as
+`APP_VERSION` is a Docker **build-arg** (default `dev`), passed by the
+production build as the commit SHA. It is inlined at `next build` as
 `NEXT_PUBLIC_APP_VERSION` and shown in the signed-in Menu via `getAppVersion()`.
 It is not substituted at container start and is not an `entrypoint.sh`
 placeholder. Local and Playwright builds without the arg show `dev`.
 
 `NEXT_PUBLIC_BUILD_ID` is a Docker **build-arg** (default `dev`), passed by
-every deploy as the commit SHA (see CI / CD). `next.config.ts` inlines it at
+the production build as the commit SHA (see CI / CD). `next.config.ts` inlines it at
 `next build` (unset or empty → `dev`), and `getBuildId()` reads it. Passkey
 begin and finish send it as `X-App-Build`; the same-origin proxy passes the
 browser's value through and never sets it. When the api has
@@ -1121,11 +1372,11 @@ login card shows **A new version is ready** with **Reload**. It is not an
 `entrypoint.sh` placeholder.
 
 `NEXT_PUBLIC_BREEZ_API_KEY` is a second Docker **build-arg** (no default),
-passed by every deploy from that environment's secret (see
+passed by the production build (see
 [Breez SDK Spark](#breez-sdk-spark)). It is inlined at `next build` and is not
-an `entrypoint.sh` placeholder. An unset or empty value still builds a local or
-DEV/staging image with the wallet off; `deploy-prd.yaml` fails before the build
-when `BREEZ_API_KEY_PRD` is empty.
+an `entrypoint.sh` placeholder. An unset or empty value still builds an image,
+with the wallet off; the production build stops before `docker build` when the
+key is missing.
 
 `NEXT_PUBLIC_PLATFORM_USERNAME` is an optional `entrypoint.sh` placeholder,
 set per deployment and read through `getPlatformUsername()`. It is the
@@ -1172,8 +1423,11 @@ What a trace holds:
   or `unknown`) and `load_trigger` (`app` when App Router fell back to a full
   page load during a client-side navigation, otherwise `other`;
   `src/lib/page-load.ts`). That lets passkey prompts be counted per page load,
-  cause, and display; there is no member id on any span. The browser never creates a
-  receive invoice; the api issues it, and that request is a fetch span.
+  cause, and display; there is no member id on any span. A receive invoice for
+  a `<username>@host` payment comes from the api, and that request is a fetch
+  span. The only invoice the browser creates is the move-funds sheet's
+  amountless one (`receiveWalletInvoice`), which is not a traced step, like
+  `receiveWalletSparkAddress`.
 - Wallet steps start their own transaction in the page's trace, so a slow
   connect does not stretch the page load, and all steps of a page share its
   sampling decision.
@@ -1270,7 +1524,11 @@ Rules:
 - The Playwright server starts with `CSP_MODE=enforce` (CI always starts it
   fresh), so a spec fails when the policy blocks something the app needs.
   `e2e/csp.spec.ts` fails on any violation a public route reports; a new
-  public route belongs in its `PUBLIC_PAGES`.
+  public route belongs in its `PUBLIC_PAGES`. It waits for `networkidle`, which
+  an HTTP response that stays open (server-sent events or a held `fetch`) can
+  keep from being reached and an open WebSocket does not. The pull request that
+  opens the first such HTTP stream on a public page has to check that wait and
+  adapt it where it no longer ends.
 - A CDN or proxy feature that adds a script to the HTML (such as email
   address obfuscation) stays off; that script has no nonce
   ([`docs/csp.md`](docs/csp.md)).
@@ -1285,7 +1543,10 @@ only for a signed-in member and both through same-origin proxies:
   every successful wallet read while signed in (login, each sync, after a
   payment) and every five minutes while the app is open, the balance and
   every payment the api has not acknowledged yet, in requests of at most 200
-  payments. The acknowledged cursor lives in tab memory only.
+  payments. The acknowledged cursor lives in tab memory only. The five-minute
+  read is only a safety net behind the wallet's own events
+  ([hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based));
+  that it does not log a payment those events missed is a defect.
 - **Interaction log** (`logInteraction`, `POST /me/events`): named events
   (`screen_view`, `post_created`, `gift_sent`, `payment_sent`, `search`, …)
   with the path without query and a small flat `props` object, sent in
@@ -1295,11 +1556,23 @@ only for a signed-in member and both through same-origin proxies:
   `payment_failed` (every wallet payment that did not go out: `stage`,
   `reason`, `method`, `flow`, `amountSats`) and `wallet_open_failed`
   (`reason` `timeout` or `error`, `stage`, `errorName`, `errorCode`,
-  `causeKind`, `elapsedMs`, `online`, `visibility`) go out in batches of their own, and so do
+  `causeKind`, `elapsedMs`, `connectMs`, `online`, `visibility`, `hidden`) go out in batches of their own, and so do
   the wallet tour and move-funds events (`wallet_tour_*`, `wallet_move_*`) as
-  a group of their own, and `recovery_done` (the sign-in that ends a social
-  recovery) as another, so an api that does not accept those names yet cannot
-  drop another event with them.
+  a group of their own, `recovery_done` (the sign-in that ends a social
+  recovery) as another, and `wallet_opened` as another, so an api that does
+  not accept those names yet cannot drop another event with them.
+  `wallet_opened` is sent once each time the wallet becomes ready after an
+  open: `elapsedMs` over all automatic retries and `attempts`; `loadMs`,
+  `connectMs`, and `syncMs` of the attempt that worked, and `keptMs` until its
+  kept balance showed (`null` when it did not); `sinceLastSyncMs` from the last
+  finished sync of this wallet in this browser to the start of that attempt;
+  `receivedCount`, the received, completed payments created after that sync
+  among the newest 100 payments, with `receivedCapped` when that list was full
+  (`false` also when the list is not known); `hidden` when the
+  page was hidden at any time during the open; and `online`. A duration or
+  count that is not known is `null`. It waits until the wallet is ready and the
+  payment list the app reads for each open anyway is in or failed, at most 30
+  seconds after ready, and is not sent when the wallet closes before.
 
 A payment that did not go out, and a wallet that did not open, are also sent
 to error reporting (`Payment failed`, one issue per stage and reason, and
@@ -1325,8 +1598,10 @@ addresses, or keys. A wallet that did not open also sends where it stopped
 `src/lib/wallet/error-cause.ts`, such as `fetch_failed` or
 `wasm_out_of_memory`, chosen on the device by matching the error's name, code,
 and message against it, `unknown` when no row matches; the matched text itself
-is never sent), the time since the attempt started, and whether the browser
-was online and the page visible.
+is never sent), the time since the attempt started, how long the SDK's connect
+call took (`connectMs`, `null` when it had not returned), whether the browser was
+online and the page visible, and whether the page was hidden at any time during
+the open (`hidden`).
 
 **Hard requirement:** neither report, nor any other request, log, or error
 report, ever carries the recovery phrase, the seed, PRF output, a preimage, or
@@ -1343,40 +1618,20 @@ performance traces, both through its scrubber.
 
 ## CI / CD
 
-| Workflow                | Trigger                                                                           | Action                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ----------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yaml`               | PR (including drafts); `workflow_dispatch`                                        | Lint (`npm run lint` on Node 22) + Check (typecheck, handbook, e2e-check, test (100% coverage), build on Node 22) + Screenshot baselines (`npm run screenshot:check`, 10 minutes) + three behavior shard jobs (`E2E (behavior, shard 1/3)` to `3/3`) + E2E (behavior), green only when all three shards are green, + sixteen visual shard jobs (`Visual (<combo>, shard 1/4)` to `4/4`) + four Visual (<combo>) jobs, green only when all sixteen visual shards are green; Check **15 minutes**, every other job **10 minutes**; Playwright `v1.61.1-noble` |
-| `deploy-dev.yaml`       | push to `develop`                                                                 | Docker build (`NEXT_PUBLIC_BREEZ_API_KEY` from `BREEZ_API_KEY_DEV`) → push `21gifts/app:beta` and `21gifts/app:beta-<sha>` → notify → wait for deploy                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `deploy-staging.yaml`   | push to `staging`                                                                 | Docker build (`NEXT_PUBLIC_BREEZ_API_KEY` from `BREEZ_API_KEY_STAGING`) → push `21gifts/app:staging` and `21gifts/app:staging-<sha>` → notify → wait for deploy                                                                                                                                                                                                                                                                                                                                                                                             |
-| `deploy-prd.yaml`       | push to `main`                                                                    | Fail when `BREEZ_API_KEY_PRD` is empty → Docker build (`NEXT_PUBLIC_BREEZ_API_KEY` from `BREEZ_API_KEY_PRD`) → push `21gifts/app:latest` and `21gifts/app:latest-<sha>` → notify → wait for deploy                                                                                                                                                                                                                                                                                                                                                          |
-| `auto-release-pr.yaml`  | push to `develop` or `staging`                                                    | Open a missing release only (`staging → develop`, and `develop → main`). Leave an open release unchanged. Skip `staging → develop` when that diff has no file changes.                                                                                                                                                                                                                                                                                                                                                                                      |
-| `a38-guard.yml`         | `pull_request_target`; PR comments; `workflow_run`; schedule; `workflow_dispatch` | `dfx pr guard` verifies the A38 report, releases held fork runs of `ci.yaml`, and sets ready; never checks out the PR code                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `visual-baselines.yaml` | `workflow_dispatch`, and a push that changes this file                            | Regenerate Linux Chromium baselines, upload the artifact, and do not gate a pull request                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Workflow                | Trigger                                                                           | Action                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yaml`               | PR (including drafts); `workflow_dispatch`                                        | Lint (`npm run lint` + script tests on Node 22) + Check (typecheck, handbook, e2e-check, test (100% coverage), build on Node 22) + Screenshot baselines (`npm run screenshot:check`, 10 minutes) + E2E (behavior): results of the touched heavy runs and response times (to `main`: all) + four Visual (<combo>) jobs, green only when E2E (behavior) is; Check **15 minutes**, every other job **10 minutes** |
+| `auto-release-pr.yaml`  | push to `develop` or `staging`; `workflow_dispatch`                               | Open a missing release only (`staging → develop`, and `develop → main` with its checks). Leave an open release unchanged. Skip `staging → develop` when that diff has no file changes.                                                                                                                                                                                                                         |
+| `a38-guard.yml`         | `pull_request_target`; PR comments; `workflow_run`; schedule; `workflow_dispatch` | `dfx pr guard` verifies the A38 report, releases held fork runs of `ci.yaml`, and sets ready; never checks out the PR code                                                                                                                                                                                                                                                                                     |
+| `visual-baselines.yaml` | `workflow_dispatch`, and a push that changes this file                            | Regenerate Linux Chromium baselines, upload the artifact, and do not gate a pull request                                                                                                                                                                                                                                                                                                                       |
 
-Images target `linux/arm64`. Every deploy passes the build-arg
-`NEXT_PUBLIC_BUILD_ID` as the full commit SHA (`github.sha`), read by the
-Dockerfile's `ARG NEXT_PUBLIC_BUILD_ID`. Every deploy also pushes the image as
-`21gifts/app:<tag>-<sha>`, where `<tag>` is that workflow's moving tag
-(`beta`, `staging`, or `latest`) and `<sha>` is the full 40-character
-`github.sha`, for example `21gifts/app:latest-<sha>`. The image bakes
-environment-specific build-args, so the tag names the environment as well as
-the commit; no later commit writes it. A re-run for the same commit pushes the
-same tag again. The moving tags and the deploy dispatch are unchanged.
-
-Deploy workflows require these GitHub Actions secrets:
-
-| Secret              | Purpose                                                                    |
-| ------------------- | -------------------------------------------------------------------------- |
-| `DOCKER_USERNAME`   | Docker Hub username for image push                                         |
-| `DOCKER_PASSWORD`   | Docker Hub token for image push                                            |
-| `DISPATCH_TOKEN`    | PAT to dispatch `image-published` and read that run                        |
-| `DISPATCH_REPO`     | Target `owner/repo` that receives `image-published`                        |
-| `BREEZ_API_KEY_PRD` | Breez API key baked into the PRD image; `deploy-prd.yaml` fails without it |
-
-If `DISPATCH_TOKEN` or `DISPATCH_REPO` is missing, deploy fails loud (the image
-may already be on Hub). After `image-published`, the job waits for the
-infrastructure run whose title is `image-published 21gifts/app:<tag> <sha>`
-and fails if that run does not succeed. The wait is what makes a failed DEV deploy visible on the develop→main PR. A failed staging deploy fails that staging workflow, not the release pull request.
+No workflow of this repository builds or deploys an image, and none is pushed to
+a registry. The operator's separate infrastructure repository pins one full
+commit SHA of `main`; a rollout there builds the image for `linux/arm64` from
+this repository's `Dockerfile` at that commit and starts it. A merge into `main`
+therefore reaches production only with a new pin. That build passes the
+build-args `APP_VERSION` and `NEXT_PUBLIC_BUILD_ID` (both the pinned commit) and
+`NEXT_PUBLIC_BREEZ_API_KEY`. DEV and staging have no deployment at present.
 
 ## Breez SDK Spark
 
@@ -1385,32 +1640,13 @@ It is inlined at `next build`. Unset or empty disables the in-app wallet. It
 is the only wallet, so members then cannot pay from the app: the pay sheets say
 that the wallet is not available here. Local use:
 `NEXT_PUBLIC_BREEZ_API_KEY=<key> npm run dev`. Playwright and CI builds leave
-it unset. Every deploy passes its own environment's key (see below).
+it unset.
 
-This repository stores three GitHub Actions secrets for the Breez SDK (Spark).
-Each deploy passes its own secret as the Docker build-arg
-`NEXT_PUBLIC_BREEZ_API_KEY`, which `next build` bakes into the app:
-`deploy-dev.yaml` reads `BREEZ_API_KEY_DEV`, `deploy-staging.yaml` reads
-`BREEZ_API_KEY_STAGING`, and `deploy-prd.yaml` reads `BREEZ_API_KEY_PRD`. On
-DEV and staging an unset or empty secret still builds with the wallet off.
-`deploy-prd.yaml` fails before the build, with an error that names
-`BREEZ_API_KEY_PRD`, when that secret is unset, empty, or only whitespace.
-GitHub does not show the values again, and the values are not in git.
-
-| Secret                  | Use                                                            |
-| ----------------------- | -------------------------------------------------------------- |
-| `BREEZ_API_KEY_PRD`     | Breez SDK API key for production (`https://api.21.gifts`)      |
-| `BREEZ_API_KEY_DEV`     | Breez SDK API key for development (`https://dev-api.21.gifts`) |
-| `BREEZ_API_KEY_STAGING` | Breez SDK API key for staging (`https://staging-api.21.gifts`) |
-
-```yaml
-env:
-  BREEZ_API_KEY: ${{ secrets.BREEZ_API_KEY_DEV }}
-```
-
-Pass `BREEZ_API_KEY` to the SDK as `apiKey`. Use `BREEZ_API_KEY_PRD` only for
-production and `BREEZ_API_KEY_STAGING` only for staging. The same three secret
-names are set on [`21gifts/api`](https://github.com/21gifts/api).
+The production build passes the key as the Docker build-arg
+`NEXT_PUBLIC_BREEZ_API_KEY`, which `next build` bakes into the app. The key
+comes from the operator's deployment configuration, not from this repository,
+and that build stops when it is missing. Use the production key only for
+production. No workflow of this repository reads a Breez key.
 
 ## Related repos
 

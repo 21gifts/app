@@ -234,6 +234,17 @@ describe('RecoverScreen', () => {
     expect(screen.getByRole('alert').textContent).toBe(text);
   });
 
+  it('a wallet that was already used says so and offers Create new passkey again', () => {
+    show(found({ error: 'key_in_use' }));
+    expect(screen.getByRole('alert').textContent).toBe(
+      'This passkey belongs to a wallet that was already used. Delete old 21.gifts passkeys in your password manager or use another device. Then create the passkey again.',
+    );
+    expect(screen.queryByText(/did not go through/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create new passkey' }));
+    expect(flow.createPasskey).toHaveBeenCalled();
+  });
+
   it('transfer lists the three parts with a check for each part done', () => {
     show(moving({ done: { ...NONE, account: true } }));
     expect(screen.getByRole('heading', { level: 2, name: 'Move to this phone' })).toBeTruthy();

@@ -78,63 +78,15 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
-    "id": "/:shops-blockchain",
-    "label": "/ shops-blockchain",
-    "visual": "state-root-shops-blockchain",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-asset",
-    "label": "/ shops-asset",
-    "visual": "state-root-shops-asset",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-activity",
-    "label": "/ shops-activity",
-    "visual": "state-root-shops-activity",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
     "id": "/:shops-country-open",
     "label": "/ shops-country-open",
     "visual": "state-root-shops-country-open",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
-    "id": "/:shops-name-open",
-    "label": "/ shops-name-open",
-    "visual": "state-root-shops-name-open",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
     "id": "/:shops-country-selected",
     "label": "/ shops-country-selected",
     "visual": "state-root-shops-country-selected",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-name-selected",
-    "label": "/ shops-name-selected",
-    "visual": "state-root-shops-name-selected",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-blockchain-selected",
-    "label": "/ shops-blockchain-selected",
-    "visual": "state-root-shops-blockchain-selected",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-asset-selected",
-    "label": "/ shops-asset-selected",
-    "visual": "state-root-shops-asset-selected",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-activity-selected",
-    "label": "/ shops-activity-selected",
-    "visual": "state-root-shops-activity-selected",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -168,30 +120,6 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
-    "id": "/:shops-sorted-shop-asc",
-    "label": "/ shops-sorted-shop-asc",
-    "visual": "state-root-shops-sorted-shop-asc",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-sorted-shop-desc",
-    "label": "/ shops-sorted-shop-desc",
-    "visual": "state-root-shops-sorted-shop-desc",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-sorted-activity-asc",
-    "label": "/ shops-sorted-activity-asc",
-    "visual": "state-root-shops-sorted-activity-asc",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-sorted-activity-desc",
-    "label": "/ shops-sorted-activity-desc",
-    "visual": "state-root-shops-sorted-activity-desc",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
     "id": "/:shops-marker",
     "label": "/ shops-marker",
     "visual": "state-root-shops-marker",
@@ -219,12 +147,6 @@
     "id": "/:shops-attribution",
     "label": "/ shops-attribution",
     "visual": "state-root-shops-attribution",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-help",
-    "label": "/ shops-help",
-    "visual": "state-root-shops-help",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -579,6 +501,12 @@
     "id": "/wallet:balance-downloading",
     "label": "/wallet balance-downloading",
     "visual": "state-wallet-balance-downloading",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:balance-refreshing",
+    "label": "/wallet balance-refreshing",
+    "visual": "state-wallet-balance-refreshing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -1149,6 +1077,18 @@
     "id": "/wallet:move-address-copied",
     "label": "/wallet move-address-copied",
     "visual": "state-wallet-move-address-copied",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:move-address-minting",
+    "label": "/wallet move-address-minting",
+    "visual": "state-wallet-move-address-minting",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:move-address-error",
+    "label": "/wallet move-address-error",
+    "visual": "state-wallet-move-address-error",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -2232,6 +2172,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/settings/held-shares:list-current-older",
+    "label": "/settings/held-shares list-current-older",
+    "visual": "state-held-shares-list-current-older",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/settings/held-shares:locked",
     "label": "/settings/held-shares locked",
     "visual": "state-held-shares-locked",
@@ -2301,6 +2247,12 @@
     "id": "/settings/held-shares:qr",
     "label": "/settings/held-shares qr",
     "visual": "state-held-shares-qr",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/settings/held-shares:qr-older",
+    "label": "/settings/held-shares qr-older",
+    "visual": "state-held-shares-qr-older",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -2559,6 +2511,12 @@
     "id": "/recover:new-wallet-error",
     "label": "/recover new-wallet-error",
     "visual": "state-recover-new-wallet-error",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/recover:key-in-use",
+    "label": "/recover key-in-use",
+    "visual": "state-recover-key-in-use",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -4560,6 +4518,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/welcome:menu-header-refreshing",
+    "label": "/welcome menu-header-refreshing",
+    "visual": "state-welcome-menu-header-refreshing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/welcome:menu-header-photo",
     "label": "/welcome menu-header-photo",
     "visual": "state-welcome-menu-header-photo",
@@ -6534,6 +6498,24 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/grants:shop-payment-pending-below",
+    "label": "/grants shop-payment-pending-below",
+    "visual": "state-grants-shop-payment-pending-below",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/grants:shop-payment-pending-reached",
+    "label": "/grants shop-payment-pending-reached",
+    "visual": "state-grants-shop-payment-pending-reached",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/grants:shop-payment-pending-no-sums",
+    "label": "/grants shop-payment-pending-no-sums",
+    "visual": "state-grants-shop-payment-pending-no-sums",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/grants:no-applications",
     "label": "/grants no-applications",
     "visual": "state-grants-no-applications",
@@ -7719,6 +7701,30 @@
     "id": "/notifications:empty",
     "label": "/notifications empty",
     "visual": "state-notifications-empty",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/notifications:empty-living-room",
+    "label": "/notifications empty-living-room",
+    "visual": "state-notifications-empty-living-room",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/notifications:for-you-empty",
+    "label": "/notifications for-you-empty",
+    "visual": "state-notifications-for-you-empty",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/notifications:living-room",
+    "label": "/notifications living-room",
+    "visual": "state-notifications-living-room",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/notifications:living-room-empty",
+    "label": "/notifications living-room-empty",
+    "visual": "state-notifications-living-room-empty",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {

@@ -140,6 +140,7 @@ it('keeps stored funding and copies only its owner-only fields when both account
       payoutToday: { state: 'paid', reason: null },
       shopPaymentDue: true,
       shopPaymentSats: 200,
+      shopPaymentPendingSats: 150,
       shopPaymentRequiredSats: 500,
     },
   });
@@ -159,6 +160,7 @@ it('keeps stored funding and copies only its owner-only fields when both account
       payoutToday: { state: 'paid', reason: null },
       shopPaymentDue: true,
       shopPaymentSats: 200,
+      shopPaymentPendingSats: 150,
       shopPaymentRequiredSats: 500,
     },
   });
@@ -176,6 +178,7 @@ it('clears stored shop sums when the answer has none', async () => {
       payoutToday: { state: 'blocked', reason: 'shop_payment' },
       shopPaymentDue: true,
       shopPaymentSats: 200,
+      shopPaymentPendingSats: 150,
       shopPaymentRequiredSats: 500,
     },
   });
@@ -192,6 +195,7 @@ it('clears stored shop sums when the answer has none', async () => {
 
   const funding = useAuthStore.getState().account?.funding;
   expect(funding?.shopPaymentSats).toBeNull();
+  expect(funding?.shopPaymentPendingSats).toBeUndefined();
   expect(funding?.shopPaymentRequiredSats).toBeUndefined();
 });
 

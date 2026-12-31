@@ -186,6 +186,43 @@ test('Function: GrantsScreen — without the shop sums the payout names half the
   await expect(payout.locator('p')).toHaveText(sentence);
 });
 
+for (const { state, sums, text } of [
+  {
+    state: 'state-grants-shop-payment-pending-below',
+    sums: { shopPaymentSats: 100, shopPaymentPendingSats: 150, shopPaymentRequiredSats: 500 },
+    text: 'Your payments in 21.gifts shops yesterday and today must add up to at least ₿500 · $0.50, half of your daily gift. Spent so far: ₿100 · $0.10. ₿150 · $0.15 is paid and waiting for the shop to receive it. It counts as soon as it arrives. Once it has arrived, ₿250 · $0.25 is still missing.',
+  },
+  {
+    state: 'state-grants-shop-payment-pending-reached',
+    sums: { shopPaymentSats: 0, shopPaymentPendingSats: 500, shopPaymentRequiredSats: 500 },
+    text: 'Your payments in 21.gifts shops yesterday and today must add up to at least ₿500 · $0.50, half of your daily gift. Spent so far: ₿0 · $0.00. ₿500 · $0.50 is paid and waiting for the shop to receive it. It counts as soon as it arrives.',
+  },
+  {
+    state: 'state-grants-shop-payment-pending-no-sums',
+    sums: { shopPaymentSats: null, shopPaymentPendingSats: 500, shopPaymentRequiredSats: null },
+    text: 'Your payments in 21.gifts shops yesterday and today must add up to at least half of your daily gift. ₿500 · $0.50 is paid and waiting for the shop to receive it. It counts as soon as it arrives.',
+  },
+]) {
+  test(`Function: GrantsScreen — ${state} names the payment the shop has not received`, async ({
+    page,
+  }) => {
+    await fulfillSpot(page);
+    await seedAdaSession(page, 'verified', {
+      status: 'none',
+      trialUtcDate: null,
+      admittedAt: null,
+      reviewedByName: null,
+      shopPaymentDue: true,
+      ...sums,
+      payoutToday: { state: 'blocked', reason: 'shop_payment' },
+    });
+    await page.goto('/grants');
+    const payout = page.getByRole('group', { name: "Today's payout" });
+    await expect(payout.getByRole('link')).toHaveAttribute('href', '/shops');
+    await expect(payout.locator('p')).toHaveText(text);
+  });
+}
+
 test('Function: GrantGoalsPage — signed-in goals page explains the shop target', async ({
   page,
 }) => {

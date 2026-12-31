@@ -1,5 +1,6 @@
 'use client';
 
+import { Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement } from 'react';
 import { useFiatPreference } from '@/components/FiatPreferenceProvider';
@@ -20,8 +21,10 @@ const HEADER_BALANCE_BUMP_MS = 2400;
  * small right-aligned two-line text block, the ₿ figure (`text-sm`
  * semibold) over the default fiat (`text-[10px]` muted; left out only
  * without a usable rate), as one `next/link` to `/wallet` with a rounded
- * hover background and at least 36 px of height. While the balance is on its
- * way (the wallet is connecting, is ready without a balance yet, or failed to
+ * hover background and at least 36 px of height. While the wallet still syncs
+ * and this browser kept its last balance, that figure shows with a small
+ * spinner left of it (read out as **Updating…**). While the balance is on its
+ * way (the wallet is connecting without a kept balance, is ready without a balance yet, or failed to
  * open and is opened again in the background), a skeleton stands in its
  * place: the same box with two bars as tall as the two text lines
  * (`aria-hidden`, not a link: the screens that need the wallet announce its
@@ -40,11 +43,16 @@ export function HeaderBalance(): ReactElement | null {
   const { numberFormat } = useNumberFormat();
   const { fiat } = useFiatPreference();
   const wallet = useWallet();
-  const ready = wallet.status === 'ready' && wallet.balanceSats !== null;
-  const rateDay = useSpotRate(ready);
+  const refreshing = wallet.status === 'connecting' && wallet.keptBalanceSats !== null;
+  const shownSats = refreshing
+    ? wallet.keptBalanceSats
+    : wallet.status === 'ready'
+      ? wallet.balanceSats
+      : null;
+  const rateDay = useSpotRate(shownSats !== null);
   const { payment } = useIncomingPayment(HEADER_BALANCE_BUMP_MS);
 
-  if (!ready || wallet.balanceSats === null) {
+  if (shownSats === null) {
     const loading = wallet.status === 'connecting' || wallet.status === 'ready' || wallet.retrying;
     return loading ? (
       <div
@@ -61,7 +69,7 @@ export function HeaderBalance(): ReactElement | null {
       </div>
     ) : null;
   }
-  const fiatAmount = satsToFiatAmount(wallet.balanceSats, rateDay, fiat);
+  const fiatAmount = satsToFiatAmount(shownSats, rateDay, fiat);
   return (
     <Link
       href="/wallet"
@@ -69,14 +77,18 @@ export function HeaderBalance(): ReactElement | null {
       className={`relative mr-1 flex min-h-9 shrink-0 flex-col items-end justify-center whitespace-nowrap rounded-lg px-2 leading-tight no-underline transition hover:bg-app-hover ${payment === null ? 'text-app-fg' : 'text-app-success'}`}
     >
       <span className="sr-only">{t('wallet.balanceHeading')}</span>
-      <span className="text-sm font-semibold tabular-nums lining-nums">
-        {formatBitcoin(wallet.balanceSats, numberFormat)}
+      <span className="flex items-center gap-1 text-sm font-semibold tabular-nums lining-nums">
+        {refreshing ? (
+          <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin text-app-subtle" />
+        ) : null}
+        {formatBitcoin(shownSats, numberFormat)}
       </span>
       {fiatAmount === null ? null : (
         <span className="text-[10px] tabular-nums lining-nums text-app-muted">
           {formatFiatDisplay(fiatAmount, fiat, numberFormat)}
         </span>
       )}
+      {refreshing ? <span className="sr-only">{t('wallet.refreshing')}</span> : null}
       {payment === null ? null : (
         <span
           aria-hidden="true"

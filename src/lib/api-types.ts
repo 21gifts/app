@@ -42,6 +42,14 @@ export const ownerFundingSchema = z.object({
    */
   shopPaymentSats: z.number().int().nonnegative().nullable().optional(),
   /**
+   * Whole sats of the member's shop payments on the same two UTC days that are
+   * sent but that the shop's wallet has not received yet. They are not part of
+   * `shopPaymentSats` and count only once they arrive. `null` when the member
+   * is not in the grant program today or the read failed. Optional so older
+   * payloads still parse; missing means `null`.
+   */
+  shopPaymentPendingSats: z.number().int().nonnegative().nullable().optional(),
+  /**
    * Whole sats those shop payments must reach: half the daily grant, rounded
    * up, at least 1. `null` when the member is not in the grant program, the
    * server has no usable stored BTC price, the daily roster decides a skip,
@@ -1163,6 +1171,49 @@ export const forumPlacesResponseSchema = z.object({
 export type ForumPlaceRow = z.infer<typeof forumPlaceRowSchema>;
 
 /**
+ * Runtime schema for one shop of the public `GET /forum/messages/shops/public`
+ * (api `GET /messages/shops/public`, no session). `photoUrl` is present only
+ * when the shop note has a photo.
+ */
+export const publicShopSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  description: z.string(),
+  lat: z.number().gte(-90).lte(90),
+  lng: z.number().gte(-180).lte(180),
+  street: z.string(),
+  houseNumber: z.string(),
+  postalCode: z.string(),
+  city: z.string(),
+  country: z.string(),
+  countryCode: z
+    .string()
+    .regex(/^[A-Z]{2}$/)
+    .nullable(),
+  shopNpub: z.string().regex(SHOP_NPUB_RE),
+  /** A null or empty photo URL means no photo; the shop itself is kept. */
+  photoUrl: z
+    .string()
+    .nullish()
+    .transform((value) =>
+      value === null || value === undefined || value === '' ? undefined : value,
+    ),
+});
+
+/**
+ * One listed 21.gifts shop from the public shop list.
+ */
+export type PublicShop = z.infer<typeof publicShopSchema>;
+
+/**
+ * Runtime schema for the body of `GET /forum/messages/shops/public`. Rows are
+ * checked one by one with {@link publicShopSchema}.
+ */
+export const publicShopsResponseSchema = z.object({
+  shops: z.array(z.unknown()),
+});
+
+/**
  * Runtime schema for one public forum message from `GET`/`POST /messages`.
  *
  * `sats` is the validated payment total for the note (always present, including 0).
@@ -1760,6 +1811,11 @@ export type ConversationInvoice = z.infer<typeof conversationInvoiceSchema>;
  * body. `parentId` / `replyId` are a forum note id except on
  * `moderator_appointed` and `moderator_proposal`, where they are the subject
  * account id. `readAt` is `null` until the session marks the row read.
+ * `personal` is true when the row concerns the member personally (a mention of
+ * the member, a heart, a moderator appointment or proposal, or a reply to or
+ * payment on the member's own note) and false for other members' posts,
+ * replies, and payments. An api that does not send the field yet parses as
+ * `false`.
  */
 export const notificationSchema = z.object({
   id: z.string().min(1),
@@ -1778,6 +1834,7 @@ export const notificationSchema = z.object({
   text: z.string(),
   createdAt: z.string().datetime({ offset: true }),
   readAt: z.string().datetime({ offset: true }).nullable(),
+  personal: z.boolean().default(false),
 });
 
 /**

@@ -19,6 +19,7 @@ const { walletState, useWalletMock } = vi.hoisted(() => {
     setupFailed: false,
     downloading: false,
     retrying: false,
+    keptBalanceSats: null,
   };
   return { walletState: state, useWalletMock: vi.fn((): UseWalletResult => state) };
 });

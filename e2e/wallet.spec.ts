@@ -788,6 +788,27 @@ test('wallet balance-downloading pin says the wallet code is still downloading',
   await expect(region.getByRole('button')).toHaveCount(0);
 });
 
+test('wallet balance-refreshing pin shows the kept balance marked as updating, and no payment list', async ({
+  page,
+}) => {
+  await signInWalletEligible(page);
+  await page.route('**/gifts/stats**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(WALLET_RATE_DAY_STATS),
+    });
+  });
+  await fulfillSpot(page, spotRatesFromStats(WALLET_RATE_DAY_STATS));
+  await page.goto('/wallet?visual=balance-refreshing');
+  const region = page.getByRole('region', { name: 'Balance' });
+  await expect(region.getByRole('status')).toHaveText('Updating…');
+  await expect(region.getByRole('button')).toContainText("₿21'000");
+  await expect(page.locator('[data-balance-skeleton]')).toHaveCount(0);
+  await expect(page.locator('[data-wallet-tour="balance"]')).toContainText('Updating…');
+  await expect(page.getByRole('heading', { name: 'Payments' })).toHaveCount(0);
+});
+
 test('wallet balance-ready pin shows bitcoin and fiat', async ({ page }) => {
   await signInWalletEligible(page);
   await page.route('**/gifts/stats**', async (route) => {

@@ -163,6 +163,26 @@ const ROLE_ORDER = [
   'founder',
 ];
 
+/**
+ * The note of the shop of `GET /shops`: a visitor without a session sees it alone and in the active list. Its text holds
+ * a short link (to itself), as posts do, so the page asks where the link leads.
+ */
+const SHOP_NOTE = {
+  id: '11111111-1111-4111-8111-111111111111',
+  accountId: 'acc-luna',
+  name: 'Cafe Luna',
+  text: 'Coffee, gifts, and moonlight. https://21.gifts/l/11111111',
+  createdAt: '2026-08-28T12:00:00.000Z',
+  sats: 21,
+  payable: true,
+  hasPhoto: false,
+  hasVideo: false,
+  videoContentType: null,
+  role: 'basis',
+  replyCount: 0,
+  shopNpub: null,
+};
+
 /** The one open payout each Fond fixture account sees today. */
 const FOND_PAYOUT_ROW = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -1069,6 +1089,11 @@ const server = http.createServer(async (req, res) => {
       json(res, 200, { kind: 'message', id: '77e0510d-03a8-4063-8716-75d61178e7f1' });
       return;
     }
+    // The note of the shop of `GET /shops`.
+    if (code === '11111111') {
+      json(res, 200, { kind: 'message', id: '11111111-1111-4111-8111-111111111111' });
+      return;
+    }
     if (code === 'd70c4763') {
       json(res, 200, { kind: 'member', id: 'd70c4763-3033-43da-817a-2c7de9938f27' });
       return;
@@ -1325,6 +1350,11 @@ const server = http.createServer(async (req, res) => {
   if (method === 'GET' && pathName === '/messages') {
     const token = bearer(req);
     const account = token === null ? undefined : byToken.get(token);
+    // a visitor without a session reads the active notes, as the api answers it
+    if (token === null && url.searchParams.get('mode') === 'active') {
+      json(res, 200, { messages: [SHOP_NOTE] });
+      return;
+    }
     if (!account) {
       json(res, 401, { error: 'Unauthorized' });
       return;
@@ -1636,6 +1666,32 @@ const server = http.createServer(async (req, res) => {
       amountSats: sats,
       ...(parsed?.heart === true ? { sparkInvoice: `sparkrt1heart${invoiceMatch[1]}` } : {}),
     });
+    return;
+  }
+
+  // The fund of 21.gifts: its pay link, and the payment address other wallets read.
+  if (method === 'GET' && pathName === '/pay/tondo-fond') {
+    json(res, 200, {
+      name: 'Tondo Fond',
+      username: 'tondo-fond',
+      minSats: 1,
+      maxSats: 4_000_000,
+      charge: null,
+    });
+    return;
+  }
+  if (method === 'GET' && pathName === '/.well-known/lnurlp/tondo-fond') {
+    json(res, 200, {
+      tag: 'payRequest',
+      callback: 'https://21.gifts/lnurlp/tondo-fond/invoice',
+      minSendable: 1_000,
+      maxSendable: 4_000_000_000,
+      metadata: '[["text/plain","Tondo Fond"]]',
+    });
+    return;
+  }
+  if (method === 'GET' && pathName === '/.well-known/nostr.json') {
+    json(res, 200, { names: { 'mock-shop': 'a'.repeat(64) } });
     return;
   }
 
@@ -2258,6 +2314,34 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (method === 'GET' && pathName === '/messages/shops/public') {
+    // Public list of listed shops (no session), as the api answers it.
+    json(
+      res,
+      200,
+      {
+        shops: [
+          {
+            id: '5d2c0a52-7f4e-4f0a-9d55-0f3c3f0b6a11',
+            name: 'Mock Shop',
+            description: 'Coffee and cake',
+            lat: 47.3769,
+            lng: 8.5417,
+            street: 'Bahnhofstrasse',
+            houseNumber: '1',
+            postalCode: '8001',
+            city: 'Zürich',
+            country: 'Switzerland',
+            countryCode: 'CH',
+            shopNpub: `npub1${'q'.repeat(58)}`,
+          },
+        ],
+      },
+      { 'Cache-Control': 'public, max-age=60' },
+    );
+    return;
+  }
+
   if (method === 'GET' && pathName === '/messages/places') {
     if (bearer(req) === null) {
       json(res, 401, { error: 'Unauthorized' });
@@ -2296,6 +2380,10 @@ const server = http.createServer(async (req, res) => {
       json(res, 200, { ...COMPOSE_TARGET, shopNpub: null });
       return;
     }
+    if (id === SHOP_NOTE.id) {
+      json(res, 200, SHOP_NOTE);
+      return;
+    }
     const row = forumMessages.find((message) => message.id === id);
     if (row === undefined || row.deletedAt !== undefined) {
       json(res, 404, { error: 'Not found' });
@@ -2309,6 +2397,10 @@ const server = http.createServer(async (req, res) => {
   if (method === 'GET' && repliesMatch) {
     const parentId = decodeURIComponent(repliesMatch[1]);
     const token = bearer(req);
+    if (token === null && parentId === SHOP_NOTE.id) {
+      json(res, 200, { messages: [], hearts: [] });
+      return;
+    }
     if (token === null || !byToken.has(token)) {
       json(res, 401, { error: 'Unauthorized' });
       return;
@@ -3410,6 +3502,46 @@ const server = http.createServer(async (req, res) => {
             ],
             payUsername: 'luna',
             nip05: 'luna@21.gifts',
+            createdAt: '2026-08-28T12:00:00.000Z',
+          },
+        },
+        { 'cache-control': 'public, max-age=60' },
+      );
+      return;
+    }
+    // The shop of `GET /messages/shops/public`.
+    const publicListNpub = `npub1${'q'.repeat(58)}`;
+    if (value === publicListNpub) {
+      json(
+        res,
+        200,
+        {
+          shop: {
+            npub: publicListNpub,
+            messageId: '5d2c0a52-7f4e-4f0a-9d55-0f3c3f0b6a11',
+            name: 'Mock Shop',
+            description: 'Coffee and cake',
+            place: {
+              lat: 47.3769,
+              lng: 8.5417,
+              label: 'Mock Shop',
+              address: {
+                street: 'Bahnhofstrasse',
+                houseNumber: '1',
+                postalCode: '8001',
+                city: 'Zürich',
+                country: 'CH',
+              },
+            },
+            photos: [
+              {
+                url: `http://${HOST}:${PORT}/messages/11111111-1111-4111-8111-111111111111/photo.jpg`,
+                width: 1,
+                height: 1,
+              },
+            ],
+            payUsername: 'mock-shop',
+            nip05: null,
             createdAt: '2026-08-28T12:00:00.000Z',
           },
         },

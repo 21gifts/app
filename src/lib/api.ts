@@ -19,6 +19,8 @@ import {
   forumMessageSchema,
   externalAuthorProfileSchema,
   forumPlacesResponseSchema,
+  publicShopSchema,
+  publicShopsResponseSchema,
   hiddenListSchema,
   lnurlInvoiceSchema,
   lnurlPayRequestSchema,
@@ -75,6 +77,7 @@ import {
   type ExternalAuthorProfile,
   type ForumPlacePin,
   type ForumPlaceRow,
+  type PublicShop,
   type HiddenMessage,
   type GiftDay,
   type GiftStats,
@@ -371,6 +374,9 @@ const RECOVERY_DONE_CODE = 'recovery_done';
 
 /** Api error `code` (HTTP 409) when recovery begin finds an account only an operator can recover. */
 const RECOVERY_OPERATOR_CODE = 'recovery_operator';
+
+/** Api error `code` (HTTP 409) when recovery finish gets a new wallet key that is already in use. */
+const RECOVERY_KEY_IN_USE_CODE = 'recovery_key_in_use';
 
 /**
  * Why a social recovery request did not succeed.
@@ -2608,6 +2614,46 @@ export async function fetchPlaces(sessionToken: string): Promise<ForumPlaceRow[]
 }
 
 /**
+ * Fetches the public list of listed 21.gifts shops, newest first.
+ *
+ * Hits same-origin `GET /forum/messages/shops/public` without a session. A
+ * row that does not match {@link publicShopSchema} is left out; the others
+ * are kept.
+ *
+ * @param signal - Optional abort signal of the caller.
+ * @returns The shops that match {@link publicShopSchema}.
+ * @throws Error with visitor-facing copy on a non-2xx status, a network
+ * failure, or a body without a `shops` array; the caller's abort is
+ * rethrown unchanged.
+ */
+export async function fetchPublicShops(signal?: AbortSignal): Promise<PublicShop[]> {
+  let body: unknown;
+  try {
+    const response = await fetch('/forum/messages/shops/public', {
+      credentials: 'omit',
+      ...(signal === undefined ? {} : { signal }),
+    });
+    if (!response.ok) {
+      throw new Error(PLACES_LOAD_ERROR);
+    }
+    body = await response.json();
+  } catch (error: unknown) {
+    if (signal?.aborted === true) throw error;
+    throw new Error(PLACES_LOAD_ERROR);
+  }
+  const parsed = publicShopsResponseSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new Error(PLACES_LOAD_ERROR);
+  }
+  const shops: PublicShop[] = [];
+  for (const row of parsed.data.shops) {
+    const shop = publicShopSchema.safeParse(row);
+    if (shop.success) shops.push(shop.data);
+  }
+  return shops;
+}
+
+/**
  * Signed-in single-note fetch (app path `/forum/messages/:id`).
  * Staff sessions receive soft-hidden rows; others get 404 → null.
  *
@@ -4665,8 +4711,10 @@ const RECOVERY_FINISH_ERRORS = new Map<string, { status: number; kind: RecoveryE
  * @throws {@link WrongAccountError} on 403 with the duplicate-account api string.
  * @throws {@link RecoveryError} `challenge` on 400 for an unknown, expired, or
  *   used challenge (the account did not move), `pending` or `key_in_use` on
- *   409 with that api string, `unavailable` on 5xx or 429, `invalid` on any
- *   other non-2xx.
+ *   409 with that api string, `key_in_use` also on 409 with `code`
+ *   `recovery_key_in_use` (the new passkey derived a wallet key the api
+ *   already knows; nothing was stored), `unavailable` on 5xx or 429, `invalid`
+ *   on any other non-2xx.
  */
 export async function finishPasskeyRecovery(body: {
   challengeId: string;
@@ -4688,6 +4736,9 @@ export async function finishPasskeyRecovery(body: {
   await throwIfWrongAccount(response);
   if (response.ok) {
     return;
+  }
+  if (response.status === 409 && (await readApiCode(response)) === RECOVERY_KEY_IN_USE_CODE) {
+    throw new RecoveryError('key_in_use');
   }
   const raw = await readApiError(response);
   const known = raw === null ? undefined : RECOVERY_FINISH_ERRORS.get(raw);

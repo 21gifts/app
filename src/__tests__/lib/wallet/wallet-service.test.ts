@@ -14,6 +14,7 @@ import {
   onPaymentReceived,
   parseWalletInput,
   payFromWallet,
+  receiveWalletInvoice,
   receiveWalletSparkAddress,
   receiveWalletBitcoinAddress,
   listWalletUnclaimedDeposits,
@@ -30,6 +31,9 @@ import {
   type WalletSdkLoader,
   WALLET_QUOTE_MARGIN_MS,
   WALLET_CONNECT_TIMEOUT_MS,
+  WALLET_OPENED_REPORT_WAIT_MS,
+  WALLET_RESYNC_WAIT_MS,
+  WALLET_SYNC_STALL_MS,
 } from '@/lib/wallet/wallet-service';
 import {
   type WalletConnection,
@@ -57,6 +61,12 @@ const MNEMONIC =
 const API_KEY = 'test-breez-api-key';
 const IDENTITY = `02${'a'.repeat(64)}`;
 const SPARK_ADDRESS = 'spark1qexampleaddress';
+const INVOICE = 'lnbc1pexampleinvoice';
+const MINTED = {
+  invoice: INVOICE,
+  createdAtMs: 1_800_000_000_000,
+  expiresAtMs: 1_800_003_600_000,
+};
 const SIGNATURE = 'cd'.repeat(32);
 
 /** The fake wallet's static Bitcoin deposit address. */
@@ -127,6 +137,7 @@ function createFakeSdk(overrides?: {
     getPayment: ReturnType<typeof vi.fn>;
     listReportPayments: ReturnType<typeof vi.fn>;
     receiveSparkAddress: ReturnType<typeof vi.fn>;
+    receiveLightningInvoice: ReturnType<typeof vi.fn>;
     receiveBitcoinAddress: ReturnType<typeof vi.fn>;
     listUnclaimedDeposits: ReturnType<typeof vi.fn>;
     claimDeposit: ReturnType<typeof vi.fn>;
@@ -165,6 +176,7 @@ function createFakeSdk(overrides?: {
     getPayment: vi.fn(),
     listReportPayments: vi.fn(async () => []),
     receiveSparkAddress: vi.fn(async () => SPARK_ADDRESS),
+    receiveLightningInvoice: vi.fn(async () => MINTED),
     receiveBitcoinAddress: vi.fn(async () => BITCOIN_ADDRESS),
     listUnclaimedDeposits: vi.fn(async () => [DEPOSIT]),
     claimDeposit: vi.fn(async () => undefined),
@@ -181,6 +193,7 @@ function createFakeSdk(overrides?: {
 beforeEach(() => {
   process.env.NEXT_PUBLIC_BREEZ_API_KEY = API_KEY;
   clearSessionPhrase();
+  window.localStorage.removeItem('21gifts.wallet-kept');
   useWalletStore.getState().reset();
   useAuthStore.setState({ session: null, account: null, wrongAccount: false });
   sdkImport.mockClear();
@@ -195,8 +208,10 @@ interface WalletOpenCause {
   errorCode: string | null;
   causeKind: string | null;
   elapsedMs: number;
+  connectMs: number | null;
   online: boolean;
   visibility: DocumentVisibilityState;
+  hidden: boolean;
 }
 
 /**
@@ -1897,6 +1912,472 @@ describe('connectWallet', () => {
   });
 });
 
+describe('kept balance while the wallet still syncs', () => {
+  const KEPT_KEY = '21gifts.wallet-kept';
+
+  /** Records that a wallet finished a sync in this browser before. */
+  function keep(identityPubkey: string, zero = false): void {
+    window.localStorage.setItem(KEPT_KEY, JSON.stringify({ identityPubkey, zero }));
+  }
+
+  /** A received, completed payment created at `timestamp`. */
+  function receivedPayment(id: string, timestamp: number): WalletPayment {
+    return {
+      id,
+      direction: 'received',
+      amountSats: 1,
+      feesSats: 0,
+      timestamp,
+      status: 'completed',
+      method: 'spark',
+      senderComment: null,
+      info: {},
+    } as unknown as WalletPayment;
+  }
+
+  /** A wallet that kept `keptSats` and whose first sync ends when the test says so. */
+  function syncingSdk(keptSats: number): ReturnType<typeof createFakeSdk> & {
+    finishSync: (sats: number) => void;
+    endSyncUnsynced: () => void;
+    failSync: (error: unknown) => void;
+  } {
+    let balanceSats = keptSats;
+    let answer!: () => void;
+    let fail!: (error: unknown) => void;
+    const synced = new Promise<{ balanceSats: number; identityPubkey: string }>(
+      (resolve, reject) => {
+        answer = () => {
+          resolve({ balanceSats, identityPubkey: IDENTITY });
+        };
+        fail = reject;
+      },
+    );
+    const fake = createFakeSdk({
+      getInfo: (options) =>
+        options?.ensureSynced === true
+          ? synced
+          : Promise.resolve({ balanceSats, identityPubkey: IDENTITY }),
+    });
+    return {
+      ...fake,
+      // Like the SDK: the event first, then the answer of the waiting read.
+      finishSync: (sats) => {
+        balanceSats = sats;
+        for (const listener of fake.listeners) {
+          listener({ type: 'synced' });
+        }
+        answer();
+      },
+      // A sync that failed inside the SDK: the waiting read answers with the kept balance, no event.
+      endSyncUnsynced: answer,
+      failSync: fail,
+    };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    rememberSessionPhrase(MNEMONIC);
+  });
+
+  it('shows the kept balance at once as connecting, then the synced one as ready', async () => {
+    keep(IDENTITY);
+    const { loadSdk, finishSync } = syncingSdk(21_000);
+    const pending = connectWallet(loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'connecting',
+      keptBalanceSats: 21_000,
+      balanceSats: null,
+      identityPubkey: null,
+    });
+    finishSync(25_000);
+    await pending;
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'ready',
+      balanceSats: 25_000,
+      keptBalanceSats: null,
+    });
+  });
+
+  it('shows a kept balance of 0 only when the last sync ended at 0', async () => {
+    keep(IDENTITY, true);
+    void connectWallet(syncingSdk(0).loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useWalletStore.getState().keptBalanceSats).toBe(0);
+    keep(IDENTITY, false);
+    void connectWallet(syncingSdk(0).loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'connecting',
+      keptBalanceSats: null,
+    });
+  });
+
+  it.each([
+    ['no record', null],
+    ['the record of another wallet', JSON.stringify({ identityPubkey: '03ff', zero: true })],
+    ['a record that is not JSON', '{'],
+    ['a record without an identity', JSON.stringify({ zero: true })],
+    ['a record without the zero mark', JSON.stringify({ identityPubkey: IDENTITY })],
+  ])('keeps the connecting state with %s', async (_case, record) => {
+    if (record !== null) {
+      window.localStorage.setItem(KEPT_KEY, record);
+    }
+    void connectWallet(syncingSdk(21_000).loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'connecting',
+      keptBalanceSats: null,
+    });
+    await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS);
+    expect(useWalletStore.getState().status).toBe('error');
+  });
+
+  it('records a wallet only from a read after a synced event, without its amount, also past a sign-out', async () => {
+    const { loadSdk, listeners } = createFakeSdk();
+    await connectWallet(loadSdk);
+    expect(window.localStorage.getItem(KEPT_KEY)).toBeNull();
+    const syncedAtMs = Date.now();
+    listeners[0]?.({ type: 'synced' });
+    await vi.advanceTimersByTimeAsync(0);
+    const record = JSON.stringify({ identityPubkey: IDENTITY, zero: false, syncedAtMs });
+    expect(window.localStorage.getItem(KEPT_KEY)).toBe(record);
+    // A read without a new sync keeps the time of the last one.
+    await vi.advanceTimersByTimeAsync(5_000);
+    await refreshWallet();
+    expect(window.localStorage.getItem(KEPT_KEY)).toBe(record);
+    await disconnectWallet();
+    expect(window.localStorage.getItem(KEPT_KEY)).toBe(record);
+  });
+
+  it('records a balance of 0 as 0', async () => {
+    const { loadSdk, listeners } = createFakeSdk({
+      getInfo: async () => ({ balanceSats: 0, identityPubkey: IDENTITY }),
+    });
+    await connectWallet(loadSdk);
+    listeners[0]?.({ type: 'synced' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(JSON.parse(window.localStorage.getItem(KEPT_KEY) ?? '')).toEqual({
+      identityPubkey: IDENTITY,
+      zero: true,
+      syncedAtMs: Date.now(),
+    });
+  });
+
+  it('opens as before when storage cannot be read or written', async () => {
+    const get = vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    const set = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    try {
+      const { loadSdk, listeners } = createFakeSdk();
+      await connectWallet(loadSdk);
+      listeners[0]?.({ type: 'synced' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(useWalletStore.getState().status).toBe('ready');
+    } finally {
+      get.mockRestore();
+      set.mockRestore();
+    }
+  });
+
+  it('keeps the kept balance past the deadline, without an error or a report', async () => {
+    keep(IDENTITY);
+    const { loadSdk, finishSync, connection } = syncingSdk(21_000);
+    const pending = connectWallet(loadSdk);
+    await vi.advanceTimersByTimeAsync(3 * WALLET_CONNECT_TIMEOUT_MS);
+    await pending;
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'connecting',
+      keptBalanceSats: 21_000,
+    });
+    expect(connection.disconnect).not.toHaveBeenCalled();
+    expect(captureMessage).not.toHaveBeenCalled();
+    finishSync(25_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useWalletStore.getState()).toMatchObject({ status: 'ready', balanceSats: 25_000 });
+  });
+
+  it('still ends in an error when the sync fails while the kept balance shows', async () => {
+    keep(IDENTITY);
+    const { loadSdk, failSync } = syncingSdk(21_000);
+    const pending = connectWallet(loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    failSync(new Error('sync failed'));
+    await pending;
+    expect(useWalletStore.getState()).toMatchObject({ status: 'error', keptBalanceSats: null });
+    expectWalletOpenReport('error', { stage: 'first_sync' });
+  });
+
+  it('keeps the mark when a failed sync answers with the kept balance, until a sync succeeds', async () => {
+    keep(IDENTITY);
+    const { loadSdk, connection, listeners, endSyncUnsynced, finishSync } = syncingSdk(21_000);
+    Object.assign(connection, {
+      prepare: vi.fn(async () => ({ amountSats: 1_000, feeSats: 0, send: vi.fn() })),
+    });
+    const old = receivedPayment('old', 1);
+    connection.listPayments.mockResolvedValue([old]);
+    const heard = vi.fn();
+    const off = onIncomingPayment(heard);
+    void connectWallet(loadSdk);
+    await vi.advanceTimersByTimeAsync(2 * WALLET_CONNECT_TIMEOUT_MS);
+    endSyncUnsynced();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'connecting',
+      keptBalanceSats: 21_000,
+      balanceSats: null,
+    });
+    expect(connection.listPayments).not.toHaveBeenCalled();
+    await expect(payFromWallet({ type: 'input', input: 'spark1x' })).resolves.toMatchObject({
+      kind: 'failed',
+      failure: { stage: 'prepare', reason: 'balance_read' },
+    });
+    expect(useWalletStore.getState().status).toBe('connecting');
+    (listeners[0] as (event: unknown) => void)({ type: 'paymentSucceeded', payment: old });
+    finishSync(25_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useWalletStore.getState()).toMatchObject({ status: 'ready', balanceSats: 25_000 });
+    listeners[0]?.({ type: 'synced' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(connection.listPayments).toHaveBeenCalledTimes(1);
+    expect(heard).not.toHaveBeenCalled();
+    off();
+  });
+
+  it('fails and reconnects when no sync succeeds after the read answered without one', async () => {
+    keep(IDENTITY);
+    const { loadSdk, connect, connection, endSyncUnsynced } = syncingSdk(21_000);
+    void connectWallet(loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    endSyncUnsynced();
+    await vi.advanceTimersByTimeAsync(WALLET_RESYNC_WAIT_MS - 1);
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'connecting',
+      keptBalanceSats: 21_000,
+    });
+    expect(captureMessage).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'error',
+      keptBalanceSats: null,
+      retrying: true,
+    });
+    expect(connection.disconnect).toHaveBeenCalledTimes(1);
+    expectWalletOpenReport('timeout', { stage: 'first_sync' });
+    await vi.advanceTimersByTimeAsync(WALLET_RETRY_BASE_MS);
+    expect(connect).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails and reconnects when the first sync never answers, also in an automatic retry', async () => {
+    keep(IDENTITY);
+    const { loadSdk, connect } = syncingSdk(21_000);
+    void connectWallet(loadSdk);
+    await vi.advanceTimersByTimeAsync(WALLET_SYNC_STALL_MS - 1);
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'connecting',
+      keptBalanceSats: 21_000,
+    });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'error',
+      keptBalanceSats: null,
+      retrying: true,
+    });
+    expectWalletOpenReport('timeout', { stage: 'first_sync' });
+    await vi.advanceTimersByTimeAsync(WALLET_RETRY_BASE_MS);
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(useWalletStore.getState().keptBalanceSats).toBe(21_000);
+    await vi.advanceTimersByTimeAsync(WALLET_SYNC_STALL_MS);
+    expect(useWalletStore.getState()).toMatchObject({ status: 'error', retrying: true });
+    expect(captureMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing at that limit once the member signed out', async () => {
+    keep(IDENTITY);
+    const { loadSdk, endSyncUnsynced } = syncingSdk(21_000);
+    void connectWallet(loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    endSyncUnsynced();
+    await vi.advanceTimersByTimeAsync(0);
+    await disconnectWallet();
+    await vi.advanceTimersByTimeAsync(WALLET_RESYNC_WAIT_MS);
+    expect(useWalletStore.getState().status).toBe('locked');
+    expect(captureMessage).not.toHaveBeenCalled();
+  });
+
+  it('announces no old transfer that no longer fits in the full list of known payments', async () => {
+    keep(IDENTITY);
+    const { loadSdk, connection, listeners, finishSync } = syncingSdk(21_000);
+    connection.listPayments.mockResolvedValue(
+      Array.from({ length: 100 }, (_, i) => receivedPayment(`listed-${i}`, 1_000 + i)),
+    );
+    const heard = vi.fn();
+    const off = onIncomingPayment(heard);
+    const send = (payment: WalletPayment): void => {
+      (listeners[0] as (event: unknown) => void)({ type: 'paymentSucceeded', payment });
+    };
+    void connectWallet(loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    send(receivedPayment('held', 900));
+    finishSync(21_001);
+    await vi.advanceTimersByTimeAsync(0);
+    send(receivedPayment('late', 901));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(heard).not.toHaveBeenCalled();
+    const fresh = receivedPayment('fresh', 2_000);
+    send(fresh);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(heard).toHaveBeenCalledWith(fresh);
+    off();
+  });
+
+  it('ignores a kept read that fails', async () => {
+    keep(IDENTITY);
+    const { loadSdk } = createFakeSdk({
+      getInfo: async (options) => {
+        if (options?.ensureSynced !== true) {
+          throw new Error('storage');
+        }
+        return { balanceSats: 25_000, identityPubkey: IDENTITY };
+      },
+    });
+    await connectWallet(loadSdk);
+    expect(useWalletStore.getState()).toMatchObject({ status: 'ready', balanceSats: 25_000 });
+    expect(captureMessage).not.toHaveBeenCalled();
+  });
+
+  it('drops a kept read that answers after the synced one or after a sign-out', async () => {
+    keep(IDENTITY);
+    let answer!: () => void;
+    const late = (): Promise<{ balanceSats: number; identityPubkey: string }> =>
+      new Promise((resolve) => {
+        answer = () => {
+          resolve({ balanceSats: 21_000, identityPubkey: IDENTITY });
+        };
+      });
+    const { loadSdk } = createFakeSdk({
+      getInfo: (options) =>
+        options?.ensureSynced === true
+          ? Promise.resolve({ balanceSats: 25_000, identityPubkey: IDENTITY })
+          : late(),
+    });
+    await connectWallet(loadSdk);
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useWalletStore.getState()).toMatchObject({ status: 'ready', balanceSats: 25_000 });
+    await connectWallet(loadSdk);
+    await disconnectWallet();
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useWalletStore.getState()).toMatchObject({ status: 'locked', keptBalanceSats: null });
+  });
+
+  it('shows the kept balance during an automatic retry, which then has no deadline either', async () => {
+    keep(IDENTITY);
+    const { loadSdk, connect, connection, finishSync } = syncingSdk(21_000);
+    connect.mockRejectedValueOnce(new Error('unreachable'));
+    await connectWallet(loadSdk);
+    expect(useWalletStore.getState()).toMatchObject({ status: 'error', retrying: true });
+    await vi.advanceTimersByTimeAsync(WALLET_RETRY_BASE_MS);
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'connecting',
+      keptBalanceSats: 21_000,
+      retrying: false,
+    });
+    await vi.advanceTimersByTimeAsync(2 * WALLET_CONNECT_TIMEOUT_MS);
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(connection.disconnect).not.toHaveBeenCalled();
+    finishSync(25_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useWalletStore.getState()).toMatchObject({ status: 'ready', balanceSats: 25_000 });
+  });
+
+  it('refuses a payment that the kept balance would cover and the synced one does not', async () => {
+    keep(IDENTITY);
+    const { loadSdk, connection, finishSync } = syncingSdk(21_000);
+    Object.assign(connection, {
+      prepare: vi.fn(async () => ({ amountSats: 1_000, feeSats: 0, send: vi.fn() })),
+    });
+    void connectWallet(loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useWalletStore.getState().keptBalanceSats).toBe(21_000);
+    let outcome: string | null = null;
+    void payFromWallet({ type: 'input', input: 'spark1x' }).then((result) => {
+      outcome = result.kind;
+    });
+    await vi.advanceTimersByTimeAsync(2 * WALLET_CONNECT_TIMEOUT_MS);
+    expect(outcome).toBeNull();
+    finishSync(10);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(outcome).toBe('insufficient');
+  });
+
+  it('announces no pending transfer that was claimed before the first sync', async () => {
+    keep(IDENTITY);
+    const { loadSdk, connection, listeners, finishSync } = syncingSdk(21_000);
+    const claimed = receivedPayment('old', 1);
+    connection.listPayments.mockResolvedValue([claimed]);
+    const heard = vi.fn();
+    const off = onIncomingPayment(heard);
+    void connectWallet(loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    (listeners[0] as (event: unknown) => void)({ type: 'paymentSucceeded', payment: claimed });
+    finishSync(21_001);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useWalletStore.getState()).toMatchObject({ status: 'ready', balanceSats: 21_001 });
+    expect(heard).not.toHaveBeenCalled();
+    off();
+  });
+
+  it('ensureWalletConnected waits for the sync, and gives up after its own limit', async () => {
+    keep(IDENTITY);
+    const first = syncingSdk(21_000);
+    void connectWallet(first.loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    const identity = ensureWalletConnected(first.loadSdk);
+    first.finishSync(25_000);
+    await expect(identity).resolves.toBe(IDENTITY);
+    await disconnectWallet();
+    rememberSessionPhrase(MNEMONIC);
+    void connectWallet(syncingSdk(21_000).loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    const refused = expect(ensureWalletConnected(first.loadSdk)).rejects.toThrow('wallet-connect');
+    await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS);
+    await refused;
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'connecting',
+      keptBalanceSats: 21_000,
+    });
+  });
+
+  it('ensureWalletConnected opens a locked wallet and gives up 30 s after the kept balance shows', async () => {
+    keep(IDENTITY);
+    const { loadSdk } = syncingSdk(21_000);
+    const refused = expect(ensureWalletConnected(loadSdk)).rejects.toThrow('wallet-connect');
+    await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS);
+    await refused;
+    expect(useWalletStore.getState().keptBalanceSats).toBe(21_000);
+  });
+
+  it('ensureWalletConnected starts its limit over when a newer open replaces the one it waits for', async () => {
+    keep(IDENTITY);
+    const first = syncingSdk(21_000);
+    void connectWallet(first.loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    const identity = ensureWalletConnected(first.loadSdk);
+    await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS - 1_000);
+    const second = syncingSdk(21_000);
+    void connectWallet(second.loadSdk);
+    await vi.advanceTimersByTimeAsync(2_000);
+    second.finishSync(25_000);
+    await expect(identity).resolves.toBe(IDENTITY);
+  });
+});
+
 describe('wallet open failure cause', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -1935,8 +2416,10 @@ describe('wallet open failure cause', () => {
       errorCode: null,
       causeKind: 'fetch_failed',
       elapsedMs: 750,
+      connectMs: null,
       online: true,
       visibility: 'visible',
+      hidden: false,
     };
     expect(captureMessage).toHaveBeenCalledWith('Wallet did not open', {
       level: 'error',
@@ -2048,11 +2531,41 @@ describe('wallet open failure cause', () => {
         errorCode: null,
         causeKind: null,
         elapsedMs: WALLET_CONNECT_TIMEOUT_MS,
+        connectMs: null,
         online: false,
         visibility: 'hidden',
+        hidden: true,
       },
     });
-    expectWalletOpenReport('timeout', { stage: 'deadline', elapsedMs: WALLET_CONNECT_TIMEOUT_MS });
+    expectWalletOpenReport('timeout', {
+      stage: 'deadline',
+      elapsedMs: WALLET_CONNECT_TIMEOUT_MS,
+      connectMs: null,
+      hidden: true,
+    });
+  });
+
+  it('reports a deadline while syncing with the time connecting took, and that the page was hidden meanwhile', async () => {
+    const sdk = createFakeSdk({ getInfo: () => new Promise<never>(() => undefined) });
+    sdk.connect.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      return sdk.connection;
+    });
+    const pending = connectWallet(sdk.loadSdk);
+    await vi.advanceTimersByTimeAsync(2_000);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS - 2_000);
+    await pending;
+    expectWalletOpenReport('timeout', {
+      stage: 'deadline',
+      elapsedMs: WALLET_CONNECT_TIMEOUT_MS,
+      connectMs: 1_000,
+      visibility: 'visible',
+      hidden: true,
+    });
   });
 
   it.each(['sdk_load', 'connect', 'first_sync', 'synced refresh', 'deadline'] as const)(
@@ -2139,9 +2652,11 @@ describe('wallet open failure cause', () => {
       // Exactly these fields go out, in both reports, and nothing else.
       const fields = [
         'causeKind',
+        'connectMs',
         'elapsedMs',
         'errorCode',
         'errorName',
+        'hidden',
         'online',
         'stage',
         'visibility',
@@ -2204,6 +2719,416 @@ describe('wallet open failure cause', () => {
     expectWalletOpenReport('error', { stage: 'connect', errorCode: 'network' });
     expect(logInteraction).toHaveBeenCalledTimes(1);
     expect(useWalletStore.getState().status).toBe('error');
+  });
+});
+
+describe('wallet opened event', () => {
+  const KEPT_KEY = '21gifts.wallet-kept';
+
+  /** The props of every `wallet_opened` event sent so far. */
+  function opened(): unknown[] {
+    return vi
+      .mocked(logInteraction)
+      .mock.calls.filter(([name]) => name === 'wallet_opened')
+      .map(([, props]) => props);
+  }
+
+  function wait(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  /** Records a finished sync `agoMs` before now, or without its time like an old record. */
+  function keep(agoMs: number | null, identityPubkey = IDENTITY): void {
+    window.localStorage.setItem(
+      KEPT_KEY,
+      JSON.stringify({
+        identityPubkey,
+        zero: false,
+        ...(agoMs === null ? {} : { syncedAtMs: Date.now() - agoMs }),
+      }),
+    );
+  }
+
+  /** A listed payment created `agoMs` before now. */
+  function payment(id: string, agoMs: number, fields: Partial<WalletPayment> = {}): WalletPayment {
+    return {
+      id,
+      direction: 'received',
+      amountSats: 1_234,
+      feesSats: 0,
+      timestamp: Date.now() - agoMs,
+      status: 'completed',
+      method: 'spark',
+      senderComment: null,
+      info: {},
+      ...fields,
+    } as WalletPayment;
+  }
+
+  /** A wallet whose steps take 100, 200, and 300 ms, and whose kept balance never answers. */
+  function timedSdk(): ReturnType<typeof createFakeSdk> {
+    const sdk = createFakeSdk({
+      getInfo: async (options) => {
+        if (options?.ensureSynced !== true) {
+          return new Promise<never>(() => undefined);
+        }
+        await wait(300);
+        return { balanceSats: 21_000, identityPubkey: IDENTITY };
+      },
+    });
+    sdk.connect.mockImplementation(async () => {
+      await wait(200);
+      return sdk.connection;
+    });
+    const loadSdk: WalletSdkLoader = vi.fn(async () => {
+      await wait(100);
+      return sdkOf(sdk.connect);
+    });
+    return { ...sdk, loadSdk };
+  }
+
+  /** The payment list of `sdk` answers only when the returned function is called. */
+  function holdList(sdk: ReturnType<typeof createFakeSdk>): (list: WalletPayment[]) => void {
+    let answer!: (list: WalletPayment[]) => void;
+    sdk.connection.listPayments.mockReturnValue(
+      new Promise<WalletPayment[]>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    return (list) => {
+      answer(list);
+    };
+  }
+
+  function setVisibility(state: 'visible' | 'hidden'): void {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    rememberSessionPhrase(MNEMONIC);
+  });
+
+  afterEach(async () => {
+    await disconnectWallet();
+    vi.mocked(Math.random).mockRestore();
+    Reflect.deleteProperty(document, 'visibilityState');
+    vi.useRealTimers();
+  });
+
+  it('splits an open that works at the first attempt into its steps', async () => {
+    void connectWallet(timedSdk().loadSdk);
+    await vi.advanceTimersByTimeAsync(599);
+    expect(opened()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(useWalletStore.getState().status).toBe('ready');
+    expect(opened()).toEqual([
+      {
+        elapsedMs: 600,
+        attempts: 1,
+        loadMs: 100,
+        connectMs: 200,
+        syncMs: 300,
+        keptMs: null,
+        receivedCount: null,
+        receivedCapped: false,
+        sinceLastSyncMs: null,
+        hidden: false,
+        online: true,
+      },
+    ]);
+  });
+
+  it('counts the attempts and the time of an open that needed automatic retries', async () => {
+    const sdk = timedSdk();
+    sdk.connect.mockRejectedValueOnce(new Error('unreachable'));
+    sdk.connect.mockRejectedValueOnce(new Error('unreachable'));
+    void connectWallet(sdk.loadSdk);
+    // 100 ms, a pause of 2 s, 100 ms, a pause of 4 s, then the 600 ms of the attempt that works.
+    await vi.advanceTimersByTimeAsync(6_800);
+    expect(opened()).toEqual([
+      expect.objectContaining({
+        elapsedMs: 6_800,
+        attempts: 3,
+        loadMs: 100,
+        connectMs: 200,
+        syncMs: 300,
+      }),
+    ]);
+  });
+
+  it('starts over when Try again replaces the open', async () => {
+    const sdk = timedSdk();
+    sdk.connect.mockRejectedValueOnce(new Error('unreachable'));
+    void connectWallet(sdk.loadSdk);
+    await vi.advanceTimersByTimeAsync(1_000);
+    void connectWallet(sdk.loadSdk);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(opened()).toEqual([expect.objectContaining({ elapsedMs: 600, attempts: 1 })]);
+  });
+
+  it.each([
+    ['with the time of the last sync', 60_000, 60_000, 1],
+    ['from an old record without that time', null, null, null],
+  ])(
+    'says when the kept balance showed, %s',
+    async (_case, agoMs, sinceLastSyncMs, receivedCount) => {
+      keep(agoMs);
+      const sdk = createFakeSdk({
+        getInfo: async (options) => {
+          await wait(options?.ensureSynced === true ? 500 : 40);
+          return { balanceSats: 21_000, identityPubkey: IDENTITY };
+        },
+      });
+      sdk.connection.listPayments.mockResolvedValue([payment('new', 1_000)]);
+      void connectWallet(sdk.loadSdk);
+      await vi.advanceTimersByTimeAsync(40);
+      expect(useWalletStore.getState().keptBalanceSats).toBe(21_000);
+      await vi.advanceTimersByTimeAsync(260);
+      sdk.listeners[0]?.({ type: 'synced' });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(opened()).toEqual([
+        expect.objectContaining({ keptMs: 40, syncMs: 340, sinceLastSyncMs, receivedCount }),
+      ]);
+    },
+  );
+
+  it('knows no last sync when the record is of another wallet', async () => {
+    keep(60_000, `03${'b'.repeat(64)}`);
+    const sdk = timedSdk();
+    sdk.connection.listPayments.mockResolvedValue([payment('new', 1_000)]);
+    void connectWallet(sdk.loadSdk);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(opened()).toEqual([
+      expect.objectContaining({ sinceLastSyncMs: null, receivedCount: null }),
+    ]);
+  });
+
+  it.each([
+    ['none', (): WalletPayment[] => [payment('old', 60_001), payment('at-sync', 60_000)], 0, false],
+    [
+      'only received, completed, newer ones',
+      (): WalletPayment[] => [
+        payment('new-1', 1_000),
+        payment('sent', 2_000, { direction: 'sent' }),
+        payment('pending', 3_000, { status: 'pending' }),
+        payment('new-2', 59_999),
+        payment('old', 70_000),
+      ],
+      2,
+      false,
+    ],
+    [
+      'a full list as a lower bound',
+      (): WalletPayment[] => Array.from({ length: 100 }, (_, i) => payment(`p-${i}`, 1_000 + i)),
+      100,
+      true,
+    ],
+  ])('counts the payments since the last sync: %s', async (_case, list, count, capped) => {
+    keep(60_000);
+    const sdk = timedSdk();
+    sdk.connection.listPayments.mockResolvedValue(list());
+    void connectWallet(sdk.loadSdk);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(opened()).toEqual([
+      expect.objectContaining({
+        receivedCount: count,
+        receivedCapped: capped,
+        sinceLastSyncMs: 60_000,
+      }),
+    ]);
+    expect(sdk.connection.listPayments).toHaveBeenCalledTimes(1);
+    // Durations, counts, and flags only.
+    for (const value of Object.values(opened()[0] as Record<string, unknown>)) {
+      expect(value === null || typeof value === 'number' || typeof value === 'boolean').toBe(true);
+    }
+  });
+
+  it('is sent without a count when the payment list cannot be read', async () => {
+    keep(60_000);
+    const sdk = timedSdk();
+    sdk.connection.listPayments.mockRejectedValue(new Error('list failed'));
+    void connectWallet(sdk.loadSdk);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(opened()).toEqual([
+      expect.objectContaining({
+        receivedCount: null,
+        receivedCapped: false,
+        sinceLastSyncMs: 60_000,
+      }),
+    ]);
+  });
+
+  it('waits for the payment list without delaying ready or stretching the times', async () => {
+    keep(60_000);
+    const sdk = timedSdk();
+    const answer = holdList(sdk);
+    void connectWallet(sdk.loadSdk);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(useWalletStore.getState().status).toBe('ready');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(opened()).toEqual([]);
+    answer([payment('new', 10_000)]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(opened()).toEqual([
+      expect.objectContaining({ elapsedMs: 600, syncMs: 300, receivedCount: 1 }),
+    ]);
+  });
+
+  it('is sent once at ready when the payment list was in before', async () => {
+    keep(60_000);
+    const sdk = createFakeSdk();
+    const reads: Array<() => void> = [];
+    sdk.connection.getInfo.mockImplementation(
+      (options?: { ensureSynced?: boolean }) =>
+        // The kept read never answers; the first synced read and the refresh answer on demand.
+        new Promise((resolve) => {
+          if (options?.ensureSynced === true || sdk.listeners.length > 0) {
+            reads.push(() => {
+              resolve({ balanceSats: 21_000, identityPubkey: IDENTITY });
+            });
+          }
+        }),
+    );
+    sdk.connection.listPayments.mockResolvedValue([payment('new', 1_000)]);
+    void connectWallet(sdk.loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    sdk.listeners[0]?.({ type: 'synced' });
+    // The first read is overtaken by the refresh, so the list is read while still connecting.
+    reads[0]?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sdk.connection.listPayments).toHaveBeenCalledTimes(1);
+    expect(useWalletStore.getState().status).toBe('connecting');
+    expect(opened()).toEqual([]);
+    reads[1]?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useWalletStore.getState().status).toBe('ready');
+    expect(opened()).toEqual([expect.objectContaining({ receivedCount: 1 })]);
+  });
+
+  it('is sent without a count when the payment list does not come in time, and not again later', async () => {
+    keep(60_000);
+    const sdk = timedSdk();
+    const answer = holdList(sdk);
+    void connectWallet(sdk.loadSdk);
+    await vi.advanceTimersByTimeAsync(600 + WALLET_OPENED_REPORT_WAIT_MS - 1);
+    expect(opened()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(opened()).toEqual([
+      expect.objectContaining({ elapsedMs: 600, receivedCount: null, receivedCapped: false }),
+    ]);
+    answer([payment('new', 1_000)]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(opened()).toHaveLength(1);
+  });
+
+  it('counts no list that comes after the wait, also when the timer runs late', async () => {
+    keep(60_000);
+    const sdk = timedSdk();
+    const answer = holdList(sdk);
+    void connectWallet(sdk.loadSdk);
+    await vi.advanceTimersByTimeAsync(600);
+    const list = Array.from({ length: 100 }, (_, i) => payment(`p-${i}`, 1_000 + i));
+    // Moves the clock without running the timer, like a throttled background tab.
+    vi.setSystemTime(Date.now() + WALLET_OPENED_REPORT_WAIT_MS + 1);
+    answer(list);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(opened()).toEqual([
+      expect.objectContaining({ receivedCount: null, receivedCapped: false }),
+    ]);
+  });
+
+  it('is recorded under the session the wallet became ready with', async () => {
+    useAuthStore.setState({ session: 'sess-ready' });
+    const sdk = timedSdk();
+    const answer = holdList(sdk);
+    void connectWallet(sdk.loadSdk);
+    await vi.advanceTimersByTimeAsync(600);
+    useAuthStore.setState({ session: 'sess-other' });
+    answer([]);
+    await vi.advanceTimersByTimeAsync(0);
+    // The log drops an event whose session is no longer the current one.
+    expect(logInteraction).toHaveBeenCalledWith('wallet_opened', expect.anything(), 'sess-ready');
+  });
+
+  it('is not sent when the member signs out before the payment list is in', async () => {
+    const sdk = timedSdk();
+    const answer = holdList(sdk);
+    void connectWallet(sdk.loadSdk);
+    await vi.advanceTimersByTimeAsync(600);
+    await disconnectWallet();
+    answer([]);
+    await vi.advanceTimersByTimeAsync(2 * WALLET_OPENED_REPORT_WAIT_MS);
+    expect(opened()).toEqual([]);
+  });
+
+  it('is sent only for the newer open when that starts before the payment list is in', async () => {
+    keep(60_000);
+    const first = timedSdk();
+    const answer = holdList(first);
+    void connectWallet(first.loadSdk);
+    await vi.advanceTimersByTimeAsync(600);
+    const second = createFakeSdk();
+    // Its kept read never answers, so the synced one makes it ready.
+    second.connection.getInfo.mockImplementation((options?: { ensureSynced?: boolean }) =>
+      options?.ensureSynced === true
+        ? Promise.resolve({ balanceSats: 1, identityPubkey: IDENTITY })
+        : new Promise(() => undefined),
+    );
+    void connectWallet(second.loadSdk);
+    answer([payment('new', 1_000)]);
+    await vi.advanceTimersByTimeAsync(2 * WALLET_OPENED_REPORT_WAIT_MS);
+    expect(opened()).toEqual([expect.objectContaining({ elapsedMs: 0, receivedCount: 0 })]);
+  });
+
+  it('says that the page was hidden during the open, also when it is visible again', async () => {
+    void connectWallet(timedSdk().loadSdk);
+    await vi.advanceTimersByTimeAsync(150);
+    setVisibility('hidden');
+    setVisibility('visible');
+    await vi.advanceTimersByTimeAsync(450);
+    expect(opened()).toEqual([expect.objectContaining({ hidden: true })]);
+  });
+
+  it('says that the page was hidden when the open started hidden, and forgets it for the next open', async () => {
+    setVisibility('hidden');
+    void connectWallet(timedSdk().loadSdk);
+    setVisibility('visible');
+    await vi.advanceTimersByTimeAsync(600);
+    // Hidden after the open is no part of it.
+    setVisibility('hidden');
+    setVisibility('visible');
+    void connectWallet(timedSdk().loadSdk);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(opened()).toEqual([
+      expect.objectContaining({ hidden: true }),
+      expect.objectContaining({ hidden: false }),
+    ]);
+  });
+
+  it('is not sent again by a later balance refresh, but by the open after a failed one', async () => {
+    const sdk = createFakeSdk();
+    await connectWallet(sdk.loadSdk);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(opened()).toHaveLength(1);
+    sdk.listeners[0]?.({ type: 'synced' });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await refreshWallet({ ensureSynced: true });
+    await vi.advanceTimersByTimeAsync(WALLET_OPENED_REPORT_WAIT_MS);
+    expect(opened()).toHaveLength(1);
+    sdk.connection.getInfo.mockRejectedValueOnce(new Error('read failed'));
+    // Of the retry: the kept balance does not show, so its first synced read makes it ready.
+    await refreshWallet();
+    sdk.connection.getInfo.mockRejectedValueOnce(new Error('no kept balance'));
+    await vi.advanceTimersByTimeAsync(WALLET_RETRY_BASE_MS);
+    expect(opened()).toHaveLength(2);
+    expect(opened()[1]).toMatchObject({
+      attempts: 1,
+      elapsedMs: 0,
+      sinceLastSyncMs: 10_000 + WALLET_OPENED_REPORT_WAIT_MS + WALLET_RETRY_BASE_MS,
+    });
   });
 });
 
@@ -2318,7 +3243,11 @@ describe('automatic retries after a failed open', () => {
 
     await connectWallet(refusingSdk().loadSdk);
     expect(captureMessage).toHaveBeenCalledTimes(2);
-    expect(logInteraction).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(logInteraction).mock.calls.map(([name]) => name)).toEqual([
+      'wallet_open_failed',
+      'wallet_opened',
+      'wallet_open_failed',
+    ]);
   });
 
   it('reports a timeout once and stays silent while later retries time out', async () => {
@@ -2741,6 +3670,7 @@ describe('automatic retries after a failed open', () => {
     expect(useWalletStore.getState()).toMatchObject({ status: 'error', retrying: true });
     await expect(ensureWalletConnected(sdk.loadSdk)).resolves.toBe(IDENTITY);
     expect(sdk.connect).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(0);
     expect(vi.getTimerCount()).toBe(0);
   });
 });
@@ -2926,6 +3856,102 @@ describe('receiveWalletSparkAddress', () => {
     const { loadSdk, connection } = createFakeSdk();
     connection.receiveSparkAddress.mockRejectedValueOnce(new Error('sdk failed'));
     await expect(receiveWalletSparkAddress(loadSdk)).rejects.toThrow('sdk failed');
+  });
+});
+
+describe('receiveWalletInvoice', () => {
+  it('opens the wallet from the tab phrase and mints an invoice with the note and no amount', async () => {
+    rememberSessionPhrase(MNEMONIC);
+    const { loadSdk, connect, connection } = createFakeSdk();
+    await expect(
+      receiveWalletInvoice('Transfer to your 21.gifts account', loadSdk),
+    ).resolves.toEqual(MINTED);
+    expect(connect).toHaveBeenCalledWith(MNEMONIC, API_KEY, window.location.host);
+    expect(connection.receiveLightningInvoice).toHaveBeenCalledWith(
+      'Transfer to your 21.gifts account',
+    );
+  });
+
+  it('reuses the open wallet', async () => {
+    rememberSessionPhrase(MNEMONIC);
+    const { loadSdk, connect } = createFakeSdk();
+    await connectWallet(loadSdk);
+    await expect(receiveWalletInvoice('note')).resolves.toEqual(MINTED);
+    expect(connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects when the wallet cannot be opened', async () => {
+    const { loadSdk, connect } = createFakeSdk();
+    await expect(receiveWalletInvoice('note', loadSdk)).rejects.toThrow('wallet-connect');
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it('rejects when the wallet closes before the invoice is minted', async () => {
+    rememberSessionPhrase(MNEMONIC);
+    const { loadSdk, connection } = createFakeSdk();
+    await connectWallet(loadSdk);
+    const pending = receiveWalletInvoice('note', loadSdk);
+    await Promise.resolve();
+    void disconnectWallet();
+    await expect(pending).rejects.toThrow('wallet-connect');
+    expect(connection.receiveLightningInvoice).not.toHaveBeenCalled();
+  });
+
+  it('passes an SDK error on', async () => {
+    rememberSessionPhrase(MNEMONIC);
+    const { loadSdk, connection } = createFakeSdk();
+    connection.receiveLightningInvoice.mockRejectedValueOnce(new Error('sdk failed'));
+    await expect(receiveWalletInvoice('note', loadSdk)).rejects.toThrow('sdk failed');
+  });
+
+  it('gives up at the deadline while the wallet code still loads, and the load carries on', async () => {
+    vi.useFakeTimers();
+    try {
+      rememberSessionPhrase(MNEMONIC);
+      const { loadSdk: fastLoad } = createFakeSdk();
+      let finishLoad!: () => void;
+      const loadSdk = vi.fn(
+        () =>
+          new Promise<WalletSdk>((resolve) => {
+            finishLoad = () => {
+              void fastLoad().then(resolve);
+            };
+          }),
+      );
+      const pending = receiveWalletInvoice('note', loadSdk);
+      const settled = expect(pending).rejects.toThrow('wallet-timeout');
+      await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS);
+      await settled;
+      expect(loadSdk).toHaveBeenCalledTimes(1);
+      finishLoad();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('mints nothing for a call that timed out when the shared download finishes later; the retry mints once', async () => {
+    vi.useFakeTimers();
+    try {
+      rememberSessionPhrase(MNEMONIC);
+      const { loadSdk: fastLoad, connection } = createFakeSdk();
+      let finishLoad!: () => void;
+      const download = new Promise<WalletSdk>((resolve) => {
+        finishLoad = () => {
+          void fastLoad().then(resolve);
+        };
+      });
+      const loadSdk = vi.fn(() => download);
+      const timedOut = receiveWalletInvoice('note', loadSdk);
+      const settled = expect(timedOut).rejects.toThrow('wallet-timeout');
+      await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS);
+      await settled;
+      finishLoad();
+      await vi.advanceTimersByTimeAsync(0);
+      await expect(receiveWalletInvoice('note', loadSdk)).resolves.toEqual(MINTED);
+      expect(connection.receiveLightningInvoice).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -4084,6 +5110,21 @@ describe('onIncomingPayment', () => {
     expect(seen).toEqual(['new']);
   });
 
+  it('announces a payment to an invoice minted by receiveWalletInvoice', async () => {
+    const { emit } = await connected();
+    const seen: number[] = [];
+    const unsubscribe = onIncomingPayment((p) => {
+      seen.push(p.amountSats);
+    });
+    await expect(receiveWalletInvoice('note')).resolves.toEqual(MINTED);
+    emit({
+      type: 'paymentSucceeded',
+      payment: payment('to-invoice', { amountSats: 12_000, info: { invoice: INVOICE } }),
+    });
+    await vi.waitFor(() => expect(seen).toEqual([12_000]));
+    unsubscribe();
+  });
+
   it('tells the listeners only once the balance was read again, and not when the wallet closed meanwhile', async () => {
     const { emit, connection } = await connected();
     const seen: Array<[string, number | null]> = [];
@@ -4355,6 +5396,56 @@ describe('onIncomingPayment', () => {
     expect(incoming).toEqual([]);
     unsubscribe();
     unsubscribeIncoming();
+  });
+
+  it('tells onPaymentReceived when the list read of a listed payment started, null for a live one, and replays when each was known', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    try {
+      rememberSessionPhrase(MNEMONIC);
+      const { loadSdk, connection, listeners } = createFakeSdk();
+      let resolveList!: (payments: WalletPayment[]) => void;
+      connection.listPayments.mockImplementationOnce(
+        () =>
+          new Promise<WalletPayment[]>((resolve) => {
+            resolveList = resolve;
+          }),
+      );
+      const heard: Array<[string, number | null]> = [];
+      const unsubscribe = onPaymentReceived((p, listedAtMs) => {
+        heard.push([p.id, listedAtMs]);
+      });
+      await connectWallet(loadSdk);
+      await vi.waitFor(() => expect(connection.listPayments).toHaveBeenCalledTimes(1));
+      // The list arrives later: its payment carries the time the read started, not when it ended.
+      clock.mockReturnValue(3_000);
+      resolveList([payment('old')]);
+      await vi.waitFor(() => expect(heard).toEqual([['old', 1_000]]));
+      clock.mockReturnValue(5_000);
+      for (const listener of listeners) {
+        (listener as (event: { type: string; payment?: WalletPayment }) => void)({
+          type: 'paymentSucceeded',
+          payment: payment('live'),
+        });
+      }
+      await vi.waitFor(() =>
+        expect(heard).toEqual([
+          ['old', 1_000],
+          ['live', null],
+        ]),
+      );
+      const replayed: Array<[string, number | null]> = [];
+      const unsubscribeLate = onPaymentReceived((p, listedAtMs) => {
+        replayed.push([p.id, listedAtMs]);
+      });
+      expect(replayed).toEqual([
+        ['old', 1_000],
+        ['live', 5_000],
+      ]);
+      unsubscribe();
+      unsubscribeLate();
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('starts onPaymentReceived over after a sign-out and hears only the wallet signed in now', async () => {

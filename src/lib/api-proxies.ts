@@ -1292,6 +1292,18 @@ export async function proxyMessagesPlacesGet(request: Request): Promise<Response
 }
 
 /**
+ * Proxies the public GET /messages/shops/public (app path
+ * `/forum/messages/shops/public`). No session; the api's `Cache-Control` is
+ * passed on.
+ *
+ * @param request - Incoming App Router request.
+ * @returns The proxied upstream response.
+ */
+export async function proxyPublicShopsGet(request: Request): Promise<Response> {
+  return proxyApiRequest(request, '/messages/shops/public');
+}
+
+/**
  * Proxies POST /messages to the 21.gifts api (app path `/forum/messages`).
  *
  * @param request - Incoming App Router request (Bearer session + JSON body).

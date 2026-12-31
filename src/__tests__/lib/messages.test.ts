@@ -3,14 +3,24 @@ import { LOCALES } from '@/lib/locale';
 import { catalogs, getCatalog } from '@/lib/messages';
 
 describe('getCatalog', () => {
-  it('capitalizes the English shop filter label', () => {
-    expect(getCatalog('en')['homeShops.otherShops']).toBe('Others');
-  });
-
   it('calls a Filipino forum note a nota in the daily payout instruction', () => {
     expect(getCatalog('fil')['funding.payoutToday.mediaPost']).toBe(
       'Kailangan kang mag-post ng kahit isang nota na may larawan ngayong araw.',
     );
+  });
+
+  it('names every amount of a shop payment on its way in every locale', () => {
+    for (const catalog of Object.values(catalogs)) {
+      const slots = (key: keyof typeof catalog): string[] =>
+        [...catalog[key].matchAll(/\{(\w+)\}/g)].map((match) => match[1] ?? '').sort();
+      expect(slots('funding.payoutToday.shopPaymentProgressWaiting')).toEqual(['paid', 'pending']);
+      expect(slots('funding.payoutToday.shopPaymentProgressPending')).toEqual([
+        'missing',
+        'paid',
+        'pending',
+      ]);
+      expect(slots('funding.payoutToday.shopPaymentWaiting')).toEqual(['pending']);
+    }
   });
 
   it('keeps the same key set in every locale catalog', () => {
