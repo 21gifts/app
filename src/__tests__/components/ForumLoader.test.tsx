@@ -10250,6 +10250,7 @@ describe('ForumLoader', () => {
           { ...filling, sats: 21_000, goalFundedAt: '2026-09-01T10:00:00.000Z' },
           {
             ...closing,
+            sats: 12_000,
             goalFundedAt: '2026-09-01T10:00:00.000Z',
             goalClosedAt: '2026-09-01T10:00:00.000Z',
           },
@@ -10286,6 +10287,57 @@ describe('ForumLoader', () => {
     });
     expect(screen.queryByText('Fresh from refresh')).toBeNull();
     expect(states()).toEqual(['funded', 'collecting']);
+    expect(screen.queryByRole('button', { name: 'Lend' })).toBeNull();
+  });
+
+  it('keeps a loan closed when a late full refresh still lacks its times', async () => {
+    const collecting: ForumMessage = {
+      ...SAMPLE,
+      id: 'm-loan-late',
+      accountId: 'acc_bob',
+      name: 'Bob',
+      text: 'A loan that its author ended',
+      sats: 10_500,
+      goalSats: 21_000,
+      goalRepayable: true,
+      goalTermDays: 30,
+      payable: true,
+    };
+    const closed: ForumMessage = {
+      ...collecting,
+      goalFundedAt: '2026-09-01T10:00:00.000Z',
+      goalClosedAt: '2026-09-01T10:00:00.000Z',
+    };
+    fetchMock
+      .mockResolvedValueOnce(forumPage([closed]))
+      .mockResolvedValueOnce(forumPage([closed]))
+      .mockResolvedValue(forumPage([FRESH, collecting]));
+    renderWithLocale(<ForumLoader />);
+    await revealAll();
+    await waitFor(() => {
+      expect(screen.getByText('A loan that its author ended')).toBeTruthy();
+    });
+    expect(screen.queryByRole('button', { name: 'Lend' })).toBeNull();
+
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'hidden',
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Fresh from refresh')).toBeTruthy();
+    });
+    expect(screen.getByText('A loan that its author ended')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Lend' })).toBeNull();
   });
 
