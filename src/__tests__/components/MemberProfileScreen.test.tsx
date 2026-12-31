@@ -148,6 +148,12 @@ vi.mock('@/lib/api', () => ({
   markNotificationsReadForMessage: vi.fn().mockResolvedValue({ ok: true, tags: [] }),
 }));
 
+vi.mock('@/components/SendFromWalletButton', () => ({
+  SendFromWalletButton: ({ username }: { username: string }) => (
+    <p data-testid="send-from-wallet" data-username={username} />
+  ),
+}));
+
 let hydrateReady = true;
 
 vi.mock('@/hooks/useHydrateSession', () => ({
@@ -4963,6 +4969,22 @@ describe('MemberProfileScreen', () => {
     expect(screen.queryByText(/carol@/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Shop sticker' })).toBeNull();
     expect(screen.queryByText('No 21.gifts address')).toBeNull();
+    expect(screen.queryByTestId('send-from-wallet')).toBeNull();
+  });
+
+  it('puts Send from your wallet for the member handle right under the 21.gifts address', () => {
+    renderWithLocale(<MemberProfileScreen profile={profile} received={[]} donated={[]} />);
+    const slot = screen.getByTestId('send-from-wallet');
+    expect(slot.getAttribute('data-username')).toBe('carol');
+    expect(screen.getByText('carol@21.gifts').nextElementSibling).toBe(slot);
+  });
+
+  it('offers no Send slot without a username to pay', () => {
+    renderWithLocale(
+      <MemberProfileScreen profile={{ ...profile, username: null }} received={[]} donated={[]} />,
+    );
+    expect(screen.getByText('No 21.gifts address')).toBeTruthy();
+    expect(screen.queryByTestId('send-from-wallet')).toBeNull();
   });
 
   it('shows unnamed and no-address copy when fields are null', () => {

@@ -6244,6 +6244,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/members/[accountId]',
+    id: 'send-from-wallet',
+    image: 'members-send-from-wallet.png',
+    visual: 'state-members-send-from-wallet',
+    needle: "shotScreen(page, 'state-members-send-from-wallet')",
+  },
+  {
+    route: '/members/[accountId]',
     id: 'images',
     image: 'members-images.png',
     visual: 'state-members-images',
@@ -8306,6 +8313,13 @@ export const SCREEN_VARIANTS = [
     image: 'view-cannot-receive.png',
     visual: 'state-view-cannot-receive',
     needle: "shotScreen(page, 'state-view-cannot-receive')",
+  },
+  {
+    route: '/view/[viewKey]',
+    id: 'send-from-wallet',
+    image: 'view-send-from-wallet.png',
+    visual: 'state-view-send-from-wallet',
+    needle: "shotScreen(page, 'state-view-send-from-wallet')",
   },
   {
     route: '/view/[viewKey]',
@@ -12962,6 +12976,13 @@ export const SCREEN_VARIANTS = [
     image: 'fonds-deposit-onchain-copied.png',
     visual: 'state-fonds-deposit-onchain-copied',
     needle: 'state /fonds/[username] deposit-onchain-copied',
+  },
+  {
+    route: '/fonds/[username]',
+    id: 'deposit-send',
+    image: 'fonds-deposit-send.png',
+    visual: 'state-fonds-deposit-send',
+    needle: 'state /fonds/[username] deposit-send',
   },
   {
     route: '/fonds/[username]',

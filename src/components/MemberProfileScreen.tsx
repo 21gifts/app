@@ -22,6 +22,7 @@ import {
 import { useTranslations } from '@/components/LocaleProvider';
 import { QrCode } from '@/components/QrCode';
 import { RequirementsOverlay } from '@/components/RequirementsOverlay';
+import { SendFromWalletButton } from '@/components/SendFromWalletButton';
 import { ShopStickerOverlay } from '@/components/ShopStickerOverlay';
 import { Button, Card } from '@/components/ui';
 import {
@@ -302,7 +303,9 @@ const IDLE_BOARD = {
  * not the public share payload (`loadPublicList` unset). About me is
  * not a forum post. When the member cannot receive yet (`lightningAddress`
  * null), the gifts block shows a "Can't receive yet" label instead of the
- * address, QR, and shop sticker.
+ * address, QR, and shop sticker. Otherwise **Send from your wallet**
+ * (`SendFromWalletButton`) sits right under the address it pays; it shows only
+ * to a signed-in visitor with a ready wallet who is not this member.
  *
  * @param props - Member profile and gift/loan activity series for the charts.
  *   `factsOnly` (default false) keeps every hook and returns only the public
@@ -1680,6 +1683,12 @@ export function MemberProfileScreen({
           {t('view.noGiftsAddress')}
         </p>
       )}
+      {address !== null && typeof listedProfile.username === 'string' ? (
+        // Right under the address it pays, with no wrapper of its own: the
+        // component hides itself (owner, signed out, wallet not ready) without
+        // leaving a gap in this column.
+        <SendFromWalletButton username={listedProfile.username} />
+      ) : null}
       {showQr && qr !== null ? (
         <div className="flex flex-col items-center gap-3">
           <QrCode value={qr} label={t('profile.giftsQr')} logo={profileQrLogo} />
