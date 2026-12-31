@@ -227,7 +227,7 @@ export function FondSummaryLoader({ username }: { username: string }): ReactElem
       <p className="text-center text-sm text-app-muted">
         {t('fond.payoutsPaid', { count: ready.payoutsPaid, usd: `${ready.payoutsPaidUsd} USD` })}
       </p>
-      <FondPaymentList username={ready.username} onRefresh={refreshSummary} />
+      <FondPaymentList username={ready.username} rateDay={rateDay} onRefresh={refreshSummary} />
     </Card>
   );
 }

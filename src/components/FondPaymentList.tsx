@@ -9,11 +9,10 @@ import { useNumberFormat } from '@/components/NumberFormatProvider';
 import { preferredFiatSuffix } from '@/components/PreferredFiatSuffix';
 import { Button } from '@/components/ui';
 import { useFondPaymentEvents } from '@/hooks/useFondPaymentEvents';
-import { useSpotRate } from '@/hooks/useSpotRate';
 import { fetchFondPayments, FondPaymentsError } from '@/lib/api';
 import type { FondPayment } from '@/lib/api-types';
 import { formatForumTime } from '@/lib/forum-time';
-import { formatBitcoin, formatStoredFiat } from '@/lib/stats-money';
+import { formatBitcoin, formatStoredFiat, type FiatRateDay } from '@/lib/stats-money';
 
 /** The ` · ` suffix followed by an already formatted fiat figure. */
 function fiatSuffix(text: string): ReactElement {
@@ -80,22 +79,27 @@ function withFirstPage(shown: ShownPayments, page: ShownPayments): ShownPayments
  * again at once and laid over the shown list. While the api compares the list
  * with its source a line says so, and a comparison that failed offers a retry.
  *
- * @param props - The Fond handle from the validated summary, and the refresh around it.
+ * A payment without a stored fiat figure uses the rate of the page around the
+ * list, so the list itself never asks for the price.
+ *
+ * @param props - The Fond handle from the validated summary, the page's rate, and the refresh around it.
  * @param props.username - Fond handle whose payments are listed.
+ * @param props.rateDay - Current spot rate the page already shows its totals with, or `null`.
  * @param props.onRefresh - Reads what else changes with the payments; rejects when that fails.
  * @returns The payments section with loading, empty, error, rows, and paging.
  */
 export function FondPaymentList({
   username,
+  rateDay,
   onRefresh,
 }: {
   username: string;
+  rateDay: FiatRateDay | null;
   onRefresh?: () => Promise<void>;
 }): ReactElement {
   const { t, locale } = useTranslations();
   const { numberFormat } = useNumberFormat();
   const { fiat } = useFiatPreference();
-  const rateDay = useSpotRate();
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [{ payments, next }, setShown] = useState<ShownPayments>(NO_PAYMENTS);
   const [attempt, setAttempt] = useState(0);
@@ -191,10 +195,12 @@ export function FondPaymentList({
           return;
         }
         setLoadMoreFailed(false);
-        setShown((shown) => ({
-          payments: appendPayments(shown.payments, page.payments),
-          next: page.next,
-        }));
+        // An event may have replaced the list meanwhile; this page then no longer follows it.
+        setShown((shown) =>
+          shown.next === next
+            ? { payments: appendPayments(shown.payments, page.payments), next: page.next }
+            : shown,
+        );
       },
       (error) => {
         if (!mounted.current || generation.current !== requestGeneration) {

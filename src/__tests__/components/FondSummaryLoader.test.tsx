@@ -11,17 +11,23 @@ vi.mock('@/hooks/useSpotRate', () => ({
   useSpotRate: (): FiatRateDay | null => spot.value,
 }));
 
-const list = vi.hoisted(() => ({ refresh: (): Promise<void> => Promise.resolve() }));
+const list = vi.hoisted(() => ({
+  refresh: (): Promise<void> => Promise.resolve(),
+  rateDay: null as FiatRateDay | null,
+}));
 
 vi.mock('@/components/FondPaymentList', () => ({
   FondPaymentList: ({
     username,
+    rateDay,
     onRefresh,
   }: {
     username: string;
+    rateDay: FiatRateDay | null;
     onRefresh: () => Promise<void>;
   }) => {
     list.refresh = onRefresh;
+    list.rateDay = rateDay;
     return <div data-testid="fond-payment-list">{username}</div>;
   },
 }));
@@ -104,6 +110,7 @@ describe('FondSummaryLoader', () => {
     expect(screen.getByText('$21.00')).toBeTruthy();
     expect(screen.getByText('$0.21')).toBeTruthy();
     expect(screen.getByText('$189.00')).toBeTruthy();
+    expect(list.rateDay).toBe(spot.value);
   });
 
   it('shows a ₿0 fee with its fiat figure', async () => {
