@@ -44,6 +44,12 @@ describe('errorCause', () => {
     ['fetch_failed', new TypeError('Failed to fetch')],
     ['fetch_failed', new TypeError('NetworkError when attempting to fetch resource.')],
     ['fetch_failed', new TypeError('Load failed')],
+    [
+      'wasm_download_failed',
+      new TypeError(
+        'WebAssembly compilation aborted: Network error: Response body loading was aborted',
+      ),
+    ],
     ['storage_quota', new DOMException('The quota has been exceeded.', 'QuotaExceededError')],
     ['storage_quota', named('Error', 'The quota has been exceeded.')],
     ['sdk_network', new Error('Network error: request timed out')],
@@ -60,6 +66,10 @@ describe('errorCause', () => {
     ['a near miss of a known message', new TypeError('Failed to fetch!')],
     ['a known message with more after it', new TypeError('Failed to fetch https://x/?k=1')],
     ['a message that only ends like out of memory', new Error('lnbc1: out of memory')],
+    [
+      'a compilation aborted for another reason',
+      new TypeError('WebAssembly compilation aborted: x'),
+    ],
     ['the first unreachable message under Error', named('Error', 'unreachable')],
     ['the second unreachable message under Error', named('Error', 'unreachable executed')],
     [
