@@ -1356,6 +1356,19 @@ its container environment.
 `NEXT_PUBLIC_API_URL` is the **upstream api**. The browser calls same-origin
 paths (`/auth/passkey/…`, `/me`, …) which the App Router proxies to that URL.
 
+`API_INTERNAL_URL` is an optional runtime variable, read on every request: the
+base URL of the same api inside the deployment's own network, for example
+`http://api:3000`. With it the App Router proxy calls the api there and passes on
+the client the edge named (`cf-connecting-ip`, `cf-ipcountry`, `cf-ray`), so
+the api's per-address limits and logs see each client. Unset or blank uses
+`NEXT_PUBLIC_API_URL` and names no client: all clients of the app then share one
+limit. Set it only when both hold:
+
+- Every request reaches the app through the edge that sets `cf-connecting-ip`
+  itself, never directly from a client.
+- The api trusts the app's address as a proxy (`TRUSTED_PROXY_CIDRS` of the api;
+  its default covers private networks).
+
 `APP_VERSION` is a Docker **build-arg** (default `dev`), passed by the
 production build as the commit SHA. It is inlined at `next build` as
 `NEXT_PUBLIC_APP_VERSION` and shown in the signed-in Menu via `getAppVersion()`.
