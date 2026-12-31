@@ -30,14 +30,16 @@ describe('GET /.well-known/lnurlp/:username', () => {
       Response.json(error, { status }),
     );
     vi.stubGlobal('fetch', upstream);
+    vi.stubEnv('NEXT_PUBLIC_API_URL', 'https://api.test');
     const { GET } = await import('@/app/.well-known/lnurlp/[username]/route');
     const res = await GET(
       new Request('https://21.gifts/.well-known/lnurlp/ada?version=2&timeout=0'),
       { params: Promise.resolve({ username: 'ada' }) },
     );
     vi.unstubAllGlobals();
-    expect(String(upstream.mock.calls[0]?.[0])).toMatch(
-      /\/\.well-known\/lnurlp\/ada\?version=2&timeout=0$/,
+    vi.unstubAllEnvs();
+    expect(String(upstream.mock.calls[0]?.[0])).toBe(
+      'https://api.test/.well-known/lnurlp/ada?version=2&timeout=0',
     );
     expect(res.status).toBe(status);
     expect(res.headers.get('content-type')).toContain('application/json');

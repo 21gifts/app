@@ -518,7 +518,7 @@ export const SCREEN_VARIANTS = [
     id: 'shop-lightning-unavailable',
     image: 'pl-shop-lightning-unavailable.png',
     visual: 'state-pl-shop-lightning-unavailable',
-    needle: 'Lightning is not available for this payment right now.',
+    needle: 'A Bitcoin invoice is not available for this payment right now.',
   },
   {
     route: '/pl',

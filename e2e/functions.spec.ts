@@ -8210,7 +8210,7 @@ test('Function: readOcpPayLink — a version 2 pay link names the ways to pay wi
   await stubShopPayment(page, { charge: true, lightningUnavailable: true });
   await page.goto(`/pl?lightning=${ADA_LNURL}`);
   await expect(
-    page.getByText('Lightning is not available for this payment right now.'),
+    page.getByText('A Bitcoin invoice is not available for this payment right now.'),
   ).toBeVisible();
   await expect(page.getByRole('listitem')).toHaveText([
     'SparkBTC',

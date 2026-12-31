@@ -601,7 +601,7 @@ const en = {
   'pay.onItsWay': 'On its way',
   'pay.stablecoinScan':
     'To pay with {names}, scan the sticker with a wallet that supports OpenCryptoPay version 2.',
-  'pay.lightningUnavailable': 'Lightning is not available for this payment right now.',
+  'pay.lightningUnavailable': 'A Bitcoin invoice is not available for this payment right now.',
   'pay.waiting': 'Waiting for payment…',
   'pay.ended': 'Ended',
   'forum.attach': 'Add a photo or video',
@@ -2503,7 +2503,7 @@ const de = {
   'pay.onItsWay': 'Unterwegs',
   'pay.stablecoinScan':
     'Um mit {names} zu zahlen, scannen Sie den Sticker mit einer Wallet, die OpenCryptoPay Version 2 unterstützt.',
-  'pay.lightningUnavailable': 'Lightning ist für diese Zahlung gerade nicht verfügbar.',
+  'pay.lightningUnavailable': 'Für diese Zahlung ist gerade keine Bitcoin-Rechnung verfügbar.',
   'pay.waiting': 'Zahlung wird erwartet…',
   'pay.ended': 'Beendet',
   'forum.attach': 'Foto oder Video hinzufügen',
@@ -4460,7 +4460,7 @@ const es = {
   'pay.onItsWay': 'En camino',
   'pay.stablecoinScan':
     'Para pagar con {names}, escanea el adhesivo con una billetera compatible con la versión 2 de OpenCryptoPay.',
-  'pay.lightningUnavailable': 'Lightning no está disponible para este pago en este momento.',
+  'pay.lightningUnavailable': 'Ahora mismo no hay una factura Bitcoin disponible para este pago.',
   'pay.waiting': 'Esperando el pago…',
   'pay.ended': 'Finalizado',
   'forum.attach': 'Añadir una foto o un vídeo',
@@ -6384,7 +6384,7 @@ const fil = {
   'pay.onItsWay': 'Papunta na',
   'pay.stablecoinScan':
     'Para magbayad gamit ang {names}, i-scan ang sticker gamit ang wallet na sumusuporta sa OpenCryptoPay version 2.',
-  'pay.lightningUnavailable': 'Hindi available ang Lightning para sa bayad na ito sa ngayon.',
+  'pay.lightningUnavailable': 'Walang available na Bitcoin invoice para sa bayad na ito sa ngayon.',
   'pay.waiting': 'Naghihintay ng bayad…',
   'pay.ended': 'Hindi na aktibo',
   'forum.attach': 'Magdagdag ng litrato o bidyo',

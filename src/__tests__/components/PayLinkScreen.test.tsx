@@ -3597,7 +3597,7 @@ describe('PayLinkScreen OpenCryptoPay version 2', () => {
     );
     renderWithLocale(<PayLinkScreen lightning={ADA} />);
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'Lightning is not available for this payment right now.',
+      'A Bitcoin invoice is not available for this payment right now.',
     );
     expect(screen.queryByRole('button', PAY)).toBeNull();
     expect(screen.queryByText('Lightning')).toBeNull();
@@ -3619,7 +3619,7 @@ describe('PayLinkScreen OpenCryptoPay version 2', () => {
     );
     renderWithLocale(<PayLinkScreen lightning={ADA} />);
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'Lightning is not available for this payment right now.',
+      'A Bitcoin invoice is not available for this payment right now.',
     );
     expect(rows()).toEqual([]);
     expect(calls.details()).toEqual([]);

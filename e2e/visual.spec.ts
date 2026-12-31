@@ -3449,7 +3449,7 @@ test.describe('screen baselines', () => {
     );
     await expect(page.getByText('Waiting for payment…')).toBeVisible();
     await expect(
-      page.getByText('Lightning is not available for this payment right now.'),
+      page.getByText('A Bitcoin invoice is not available for this payment right now.'),
     ).toBeVisible();
     await expect(page.getByText("₿238'093")).toBeVisible();
     // The till stored no figure, so the amount shows the current spot.
