@@ -1,5 +1,5 @@
 endpoint,duration_ms,measured_at,ignored_until
-/,108.0,2026-12-31T02:31:24.407Z,
+/,80.0,2026-12-31T16:20:14.675Z,
 GET /.well-known/lnurlp/[username],7.0,2026-12-30T13:09:38.113Z,
 GET /.well-known/nostr.json,7.5,2026-12-30T13:09:38.121Z,
 /404,124.0,2026-12-26T14:26:21.386Z,2027-01-25T08:00:00Z
