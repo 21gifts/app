@@ -1209,11 +1209,9 @@ export async function proxyTranslateNotePost(request: Request): Promise<Response
     return Response.json({ error: 'Invalid body' }, { status: 400 });
   }
   const { messageId, target } = input;
-  const headers = new Headers();
-  const authorization = request.headers.get('authorization');
-  if (authorization !== null) {
-    headers.set('authorization', authorization);
-  }
+  const headers = new Headers(request.headers);
+  // The body is another one than the one that came in.
+  headers.delete('content-length');
   headers.set('content-type', 'application/json');
   const forwarded = new Request(request.url, {
     method: 'POST',
@@ -1252,11 +1250,9 @@ export async function proxyTranslateConversationMessagePost(
     return Response.json({ error: 'Invalid body' }, { status: 400 });
   }
   const { target } = input;
-  const headers = new Headers();
-  const authorization = request.headers.get('authorization');
-  if (authorization !== null) {
-    headers.set('authorization', authorization);
-  }
+  const headers = new Headers(request.headers);
+  // The body is another one than the one that came in.
+  headers.delete('content-length');
   headers.set('content-type', 'application/json');
   const forwarded = new Request(request.url, {
     method: 'POST',
