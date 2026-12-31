@@ -6,7 +6,7 @@ import { HomeMain } from '@/app/(marketing)/HomeMain';
 const page = (
   <HomeMain>
     <section>first</section>
-    <section>second</section>
+    <section id="second">second</section>
   </HomeMain>
 );
 
@@ -48,6 +48,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   document.body.innerHTML = '';
+  window.location.hash = '';
   vi.unstubAllGlobals();
 });
 
@@ -72,6 +73,19 @@ describe('HomeMain', () => {
   it('lays out the whole page at once after a client-side navigation', () => {
     const { container } = render(page);
     expect(container.querySelector('main')?.className).toBe('');
+    expect(frames.size).toBe(0);
+  });
+
+  it('scrolls the section of the address into view once the app has started', () => {
+    window.location.hash = '#second';
+    const { main } = loadPage();
+    const second = main.querySelector('#second') as HTMLElement;
+    second.scrollIntoView = vi.fn();
+    expect(second.scrollIntoView).not.toHaveBeenCalled();
+    nextFrame();
+    nextFrame();
+    expect(second.scrollIntoView).toHaveBeenCalledOnce();
+    expect(second.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
   });
 
   it('waits for no frame after the page is gone', () => {

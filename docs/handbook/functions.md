@@ -7724,7 +7724,7 @@ The class exists so the composer can tell a refused free first post from any oth
 
 - **Purpose:** The `<main>` of the marketing homepage. A loaded page shows its first section without waiting for the layout of the sections below it: they start with `content-visibility: auto`, and after the first frame the whole page is laid out as usual. When the address points to one of the sections (`/#faq`), and after a client-side navigation, the whole page is laid out at once.
 - **Inputs:** `children`, the sections of the page as direct children.
-- **Returns / side effects:** The `<main>` element. Two animation frames after the page load it drops its class names. No network.
+- **Returns / side effects:** The `<main>` element. On a page load it scrolls the section named by the address into view in the first animation frame after the app has started, because the scrollport is locked before that. Two animation frames after the page load it drops its class names. No network.
 - **Used by:** `Home`.
 
 ## Function: HomeShops
