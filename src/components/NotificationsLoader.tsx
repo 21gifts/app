@@ -12,7 +12,7 @@ import {
 } from '@/lib/api';
 import { bumpUnreadAppBadgeEpoch, setUnreadAppBadge, unreadAppBadgeEpoch } from '@/lib/app-badge';
 import { closeLocalPushNotifications, pushTagForNotification } from '@/lib/push';
-import { roleAtLeast } from '@/lib/roles';
+import { isModeratorGroupMember } from '@/lib/roles';
 import { loadSession } from '@/lib/session-storage';
 import type { Notification } from '@/lib/api-types';
 import { useAuthStore } from '@/stores/auth-store';
@@ -25,8 +25,8 @@ import { useAuthStore } from '@/stores/auth-store';
  * Captures the badge epoch at start and skips the write if it changed or
  * `loadSession()` is not still `sessionToken`, after the started fetches
  * settle. Fetches `GET /conversations/moderator-group` only when
- * `roleAtLeast(account?.role, 'moderator')`; a role below moderator
- * contributes `0` without starting that request. A side that fails
+ * `isModeratorGroupMember(account?.role)` (at least director); a role below
+ * director contributes `0` without starting that request. A side that fails
  * contributes 0.
  *
  * @param sessionToken - Bearer token for the signed-in session.
@@ -37,7 +37,7 @@ async function setHomeScreenBadgeToRemainingUnread(sessionToken: string): Promis
     (rows) => rows.filter((row) => row.unread).length,
     () => 0,
   );
-  const moderationPromise = roleAtLeast(useAuthStore.getState().account?.role, 'moderator')
+  const moderationPromise = isModeratorGroupMember(useAuthStore.getState().account?.role)
     ? fetchModeratorGroup(sessionToken).then(
         (conversation) => (conversation.unread ? 1 : 0),
         () => 0,
@@ -78,10 +78,14 @@ function notificationOpenPath(row: Notification): string {
  * badge to remaining inbox unread plus staff-room unread (`0` or `1`;
  * notifications are treated as 0; visiting this screen does not force the badge
  * to 0 when inbox or staff-room unread remains). Fetches the staff room only when
- * `roleAtLeast(account?.role, 'moderator')`; below moderator the remaining
+ * `isModeratorGroupMember(account?.role)` (at least director); below director the remaining
  * badge is inbox unread only. Renders nothing when there is no
- * session. The list keeps every fetched row, including those with `readAt` set. There is no
- * composer; opening a `moderator_proposal` row goes to `/moderate/proposals`
+ * session. The list keeps every fetched row, including those with `readAt` set, and
+ * {@link NotificationsScreen} splits it into the **For you** and **Living room**
+ * views. The loader does not mark the rows of the shown view one by one, so
+ * switching views sends no mark-read request; the one mark-all-read after a
+ * successful load and the single-row mark-read on opening a row stay as they
+ * are. There is no composer; opening a `moderator_proposal` row goes to `/moderate/proposals`
  * and does not call `markNotificationRead`; opening a `moderator_appointed`
  * row waits for `markNotificationRead` (then still goes to `/welcome` if that
  * POST fails, and skips navigation if the session changed). A `forum_reply`

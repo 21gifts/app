@@ -604,6 +604,44 @@ export interface WalletConnection {
    */
   receiveSparkAddress(): Promise<string>;
   /**
+   * A Lightning invoice (BOLT11) to this wallet with no amount, so the paying
+   * wallet asks how much to send (the SDK's `receivePayment` for a BOLT11
+   * invoice without `amountSats`), when it was created and when it expires
+   * (the SDK's `parse` of that invoice: its `timestamp`, and that plus its
+   * `expiry`).
+   *
+   * @param description - The note the paying wallet shows with the request.
+   * @returns The invoice, its creation time, and its expiry.
+   * @throws Error `Not a Lightning invoice` when the SDK does not read back a
+   *   BOLT11 invoice; otherwise the SDK's error.
+   */
+  receiveLightningInvoice(description: string): Promise<WalletInvoice>;
+  /**
+   * This wallet's static Bitcoin deposit address (the SDK's `receivePayment`
+   * for a Bitcoin address without `newAddress`, so the existing address).
+   *
+   * @returns The address.
+   */
+  receiveBitcoinAddress(): Promise<string>;
+  /**
+   * Lists the on-chain deposits the SDK tracks and has not finished claiming
+   * (the SDK's `listUnclaimedDeposits`).
+   *
+   * @returns The deposits.
+   */
+  listUnclaimedDeposits(): Promise<WalletDeposit[]>;
+  /**
+   * Claims one deposit with a fixed fee ceiling (the SDK's `claimDeposit`).
+   * The SDK records the ceiling on the deposit and keeps applying it to its
+   * own later claim attempts.
+   *
+   * @param deposit - Transaction id and output index of the deposit.
+   * @param maxFeeSats - Most the claim may cost, in sats.
+   * @returns Resolves once the SDK answered (settled, submitted, or deferred).
+   * @throws The SDK's error, e.g. a matured deposit whose claim costs more.
+   */
+  claimDeposit(deposit: { txid: string; vout: number }, maxFeeSats: number): Promise<void>;
+  /**
    * Sends exactly `amountSats` to a Spark address. Any other payment method is
    * refused before anything is sent. A send repeated with the same key is not
    * paid twice: the SDK answers the first payment.
@@ -621,6 +659,30 @@ export interface WalletConnection {
    * @returns Resolves when the SDK has disconnected.
    */
   disconnect(): Promise<void>;
+}
+
+/** A Lightning invoice this wallet issued, when it was created, and when it expires. */
+export interface WalletInvoice {
+  /** The BOLT11 invoice. */
+  invoice: string;
+  /** When the invoice was created (its BOLT11 `timestamp`), in epoch milliseconds. */
+  createdAtMs: number;
+  /** When the invoice expires, in epoch milliseconds. */
+  expiresAtMs: number;
+}
+
+/** One on-chain deposit the SDK tracks, as the app reads it. */
+export interface WalletDeposit {
+  /** Funding transaction id. */
+  txid: string;
+  /** Output index in that transaction. */
+  vout: number;
+  /** Deposited amount in sats, before the claim fee. */
+  amountSats: number;
+  /** Whether a claim is submitted or credited, or a refund was made: nothing to claim. */
+  done: boolean;
+  /** The fixed fee ceiling recorded on this deposit, or `null` when none or another kind. */
+  maxClaimFeeSats: number | null;
 }
 
 /**
@@ -746,6 +808,10 @@ type ParsedInput =
       type: 'bolt11Invoice';
       amountMsat?: number;
       invoice: { bolt11: string };
+      /** Creation time, epoch seconds. */
+      timestamp: number;
+      /** Lifetime after `timestamp`, seconds. */
+      expiry: number;
     }
   | {
       type: 'sparkInvoice';
@@ -1208,6 +1274,51 @@ export async function loadWalletSdk(): Promise<WalletSdk> {
         async receiveSparkAddress(): Promise<string> {
           const response = await handle.receivePayment({ paymentMethod: { type: 'sparkAddress' } });
           return response.paymentRequest;
+        },
+        async receiveLightningInvoice(description: string): Promise<WalletInvoice> {
+          const response = await handle.receivePayment({
+            paymentMethod: { type: 'bolt11Invoice', description },
+          });
+          const parsed = (await handle.parse(response.paymentRequest)) as ParsedInput;
+          if (parsed.type !== 'bolt11Invoice') {
+            throw new Error('Not a Lightning invoice');
+          }
+          const bolt11 = parsed as Extract<ParsedInput, { type: 'bolt11Invoice' }>;
+          return {
+            invoice: response.paymentRequest,
+            createdAtMs: bolt11.timestamp * 1000,
+            expiresAtMs: (bolt11.timestamp + bolt11.expiry) * 1000,
+          };
+        },
+        async receiveBitcoinAddress(): Promise<string> {
+          const response = await handle.receivePayment({
+            paymentMethod: { type: 'bitcoinAddress' },
+          });
+          return response.paymentRequest;
+        },
+        async listUnclaimedDeposits(): Promise<WalletDeposit[]> {
+          const response = await handle.listUnclaimedDeposits({});
+          return response.deposits.map((deposit) => ({
+            txid: deposit.txid,
+            vout: deposit.vout,
+            amountSats: deposit.amountSats,
+            done:
+              deposit.instantClaimStatus?.type === 'claimed' ||
+              deposit.instantClaimStatus?.type === 'submitted' ||
+              deposit.refundTxId !== undefined,
+            maxClaimFeeSats:
+              deposit.maxClaimFee?.type === 'fixed' ? deposit.maxClaimFee.amount : null,
+          }));
+        },
+        async claimDeposit(
+          deposit: { txid: string; vout: number },
+          maxFeeSats: number,
+        ): Promise<void> {
+          await handle.claimDeposit({
+            txid: deposit.txid,
+            vout: deposit.vout,
+            maxFee: { type: 'fixed', amount: maxFeeSats },
+          });
         },
         async sendToSparkAddress(
           address: string,

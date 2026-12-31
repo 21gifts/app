@@ -115,6 +115,65 @@ describe('TrustChainScreen', () => {
     expect(container.querySelector('svg')).toBeNull();
   });
 
+  it.each([
+    {
+      locale: 'en',
+      verified: 'Verified',
+      director: 'Director',
+      moderator: 'Moderator',
+      explain:
+        'A director is in the closed Moderators group but has no moderator permission. The role is set directly; there is no proposal step.',
+    },
+    {
+      locale: 'de',
+      verified: 'Verifiziert',
+      director: 'Regisseur',
+      moderator: 'Moderator',
+      explain:
+        'Ein Regisseur ist in der geschlossenen Moderatoren-Gruppe, hat aber keine Moderationsrechte. Die Rolle wird direkt gesetzt; es gibt keinen Vorschlagsschritt.',
+    },
+    {
+      locale: 'es',
+      verified: 'Verificado',
+      director: 'Director',
+      moderator: 'Moderador',
+      explain:
+        'Un director está en el grupo cerrado de moderadores, pero no tiene permisos de moderación. El rol se asigna directamente; no hay un paso de propuesta.',
+    },
+    {
+      locale: 'fil',
+      verified: 'Verified',
+      director: 'Direktor',
+      moderator: 'Moderator',
+      explain:
+        'Ang Direktor ay kasapi ng saradong grupo ng mga moderator, pero wala siyang pahintulot ng moderator. Direktang itinatakda ang tungkulin; walang hakbang ng panukala.',
+    },
+  ] as const)(
+    'explains the director between Verified and Moderator in $locale',
+    ({ locale, verified, director, moderator, explain }) => {
+      renderWithLocale(
+        <TrustChainScreen
+          chain={EMPTY}
+          error={null}
+          loading={false}
+          onRetry={() => undefined}
+          onExpand={() => undefined}
+        />,
+        locale,
+      );
+      const directorHeading = screen.getByRole('heading', { level: 2, name: director });
+      const text = screen.getByText(explain);
+      expect(directorHeading.parentElement).toBe(text.parentElement);
+      const section = directorHeading.parentElement as HTMLElement;
+      const verifiedSection = screen.getByRole('heading', { level: 2, name: verified })
+        .parentElement as HTMLElement;
+      const moderatorSection = screen.getByRole('heading', { level: 2, name: moderator })
+        .parentElement as HTMLElement;
+      expect(verifiedSection.nextElementSibling).toBe(section);
+      expect(section.nextElementSibling).toBe(moderatorSection);
+    },
+  );
+
   it('mounts named nodes when the chain is populated', () => {
     renderWithLocale(
       <TrustChainScreen

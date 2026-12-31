@@ -1,17 +1,21 @@
 /**
- * Account roles in rank order: basis, verified, moderator, fond,
+ * Account roles in rank order: basis, verified, director, moderator, fond,
  * software_developer, initiator, founder.
  *
- * Numeric ranks: basis 0, verified 1, moderator 2, fond 3, software_developer 4,
- * initiator 5, founder 6. Every viewer permission check, including the daily
- * payout roster in {@link canEditDailyPayoutRoster}, is a {@link roleAtLeast}
- * minimum; an equality test on the viewer's role is a defect. Do not write
- * "moderator or initiator" or „Moderator oder Initiator“; permission checks
- * name the minimum rank only.
+ * Numeric ranks: basis 0, verified 1, director 2, moderator 3, fond 4,
+ * software_developer 5, initiator 6, founder 7 (the same ranks as the api).
+ * Every viewer permission check, including the daily payout roster in
+ * {@link canEditDailyPayoutRoster}, is a {@link roleAtLeast} minimum; an
+ * equality test on the viewer's role is a defect. Do not write "moderator or
+ * initiator" or „Moderator oder Initiator“; permission checks name the minimum
+ * rank only. The `director` (film director) is a member of the closed
+ * Moderators group ({@link isModeratorGroupMember}) without any moderator
+ * permission: every staff check stays `roleAtLeast(role, 'moderator')`.
  */
 export const ROLE_ORDER = [
   'basis',
   'verified',
+  'director',
   'moderator',
   'fond',
   'software_developer',
@@ -25,11 +29,12 @@ export type Role = (typeof ROLE_ORDER)[number];
 const ROLE_RANK: Record<Role, number> = {
   basis: 0,
   verified: 1,
-  moderator: 2,
-  fond: 3,
-  software_developer: 4,
-  initiator: 5,
-  founder: 6,
+  director: 2,
+  moderator: 3,
+  fond: 4,
+  software_developer: 5,
+  initiator: 6,
+  founder: 7,
 };
 
 /**
@@ -37,7 +42,7 @@ const ROLE_RANK: Record<Role, number> = {
  * index).
  *
  * @param role - A live account role.
- * @returns Rank from 0 through 6.
+ * @returns Rank from 0 through 7.
  */
 export function roleRank(role: Role): number {
   return ROLE_RANK[role];
@@ -58,6 +63,25 @@ export function roleAtLeast(role: Role | null | undefined, min: Role): boolean {
     return false;
   }
   return roleRank(role) >= roleRank(min);
+}
+
+/**
+ * True when the viewer belongs to the closed Moderators group
+ * (`/moderate/group`, api `GET /conversations/moderator-group`).
+ *
+ * Mirrors the api's `isModeratorGroupMember`: every role at least `director`
+ * is a member. The director is a member without any moderator permission, so
+ * staff tools keep `roleAtLeast(role, 'moderator')`; use this only where the
+ * code fetches or shows the group itself. The api also excludes the platform
+ * account, but the signed-in account snapshot (`GET /me`) carries no platform
+ * flag, so the role alone decides here; a platform account the api refuses
+ * gets the api's answer (the group's error copy, or a count of 0).
+ *
+ * @param role - Viewer role, or missing when the account snapshot is absent.
+ * @returns Whether the viewer may fetch and show the Moderators group.
+ */
+export function isModeratorGroupMember(role: Role | null | undefined): boolean {
+  return roleAtLeast(role, 'director');
 }
 
 /**

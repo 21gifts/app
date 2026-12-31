@@ -51,16 +51,15 @@ type VersionBlock = {
  * is registration, and a new account replaces the held session as well.
  *
  * **Recover account via Social Recovery**, a link to `/recover`, is on offer
- * unless `showRecover` is false (inside {@link WalletLoginCard}, which stands
- * in for a member session): a quiet text link under **Log in** on the idle and
- * held start views, and a secondary control on the account question and the
- * unknown-passkey view. Other errors do not offer it. A passkey of a social recovery that is not
+ * here and inside {@link WalletLoginCard} alike: a quiet text link under
+ * **Log in** on the idle and held start views (the held one shows it before any
+ * **Log in**, because a held member whose passkey no longer works needs it),
+ * and a secondary control on the account question and the unknown-passkey
+ * view. Other errors do not offer it. A passkey of a social recovery that is not
  * finished yet (it belongs to that recovery, not to a held session) shows
  * `login.recoveryPending` with the secondary control under the button wherever
- * it answered, also inside {@link WalletLoginCard}: on the error view under
- * **Try again**, and on the held start view under **Log in**, in place of
- * `login.error` and of the quiet link. A held session reaches this card through
- * {@link WalletLoginCard} today, so its members do not see the quiet link.
+ * it answered: on the error view under **Try again**, and on the held start
+ * view under **Log in**, in place of `login.error` and of the quiet link.
  *
  * After a successful login, {@link OnboardingGate} sends the visitor to
  * `/setup/name`, `/setup/username`, `/setup/rules`,
@@ -69,15 +68,11 @@ type VersionBlock = {
  * @param props - `heldProblem`: why the last wallet open of the held-back
  *   session failed (`noPrf` shows `wallet.prfUnsupported`, `failed` shows
  *   `login.error`), shown on the held start view until its next **Log in**.
- *   `showRecover`: whether the start views and the problem views (account
- *   question, unknown passkey) offer the Social Recovery entry (default
- *   `true`); an unfinished recovery always offers it.
  * @returns The card.
  */
 export function LoginCard({
   heldProblem = null,
-  showRecover = true,
-}: { heldProblem?: 'noPrf' | 'failed' | null; showRecover?: boolean } = {}): ReactElement {
+}: { heldProblem?: 'noPrf' | 'failed' | null } = {}): ReactElement {
   const account = useAuthStore((state) => state.account);
   const lockedSession = useAuthStore((state) => state.lockedSession);
   const lockedName = useAuthStore((state) => state.lockedName);
@@ -136,9 +131,7 @@ export function LoginCard({
     body = (
       <StartView
         held
-        recover={
-          !wrongAccountHint && passkey.recoveryPending ? 'button' : showRecover ? 'link' : null
-        }
+        recover={!wrongAccountHint && passkey.recoveryPending ? 'button' : 'link'}
         greeting={lockedName}
         alert={
           wrongAccountHint
@@ -201,7 +194,6 @@ export function LoginCard({
     body = (
       <UnknownView
         versionBlock={versionBlock}
-        showRecover={showRecover}
         onRegister={() => passkey.register()}
         onRetry={passkey.login}
       />
@@ -210,19 +202,12 @@ export function LoginCard({
     body = (
       <ChoiceView
         versionBlock={versionBlock}
-        showRecover={showRecover}
         onAuthenticate={passkey.authenticate}
         onRegister={() => passkey.register()}
       />
     );
   } else {
-    body = (
-      <StartView
-        onLogin={passkey.login}
-        versionBlock={versionBlock}
-        recover={showRecover ? 'link' : null}
-      />
-    );
+    body = <StartView onLogin={passkey.login} versionBlock={versionBlock} recover="link" />;
   }
 
   return <Card surface={false}>{body}</Card>;
@@ -268,10 +253,9 @@ interface StartViewProps {
     | null;
   /**
    * How **Recover account via Social Recovery** follows **Log in**: the quiet
-   * `link`, the `button` of a held view with an unfinished recovery, or `null`
-   * inside {@link WalletLoginCard}.
+   * `link`, or the `button` of a held view with an unfinished recovery.
    */
-  recover: 'link' | 'button' | null;
+  recover: 'link' | 'button';
 }
 
 /**
@@ -344,8 +328,7 @@ function StartView({
       >
         {t('login.submit')}
       </Button>
-      {recover === 'button' ? <RecoverLink /> : null}
-      {recover === 'link' ? <RecoverLink quiet /> : null}
+      <RecoverLink quiet={recover === 'link'} />
       {onRegister === null ? null : (
         <>
           <p className="text-center text-sm text-app-muted">{t('login.newHere')}</p>
@@ -366,24 +349,16 @@ interface ChoiceViewProps {
   onRegister: () => void;
   /** Old OS notice, or null. */
   versionBlock: VersionBlock | null;
-  /** Whether **Recover account via Social Recovery** is the third control. */
-  showRecover: boolean;
 }
 
 /**
  * After login `NotAllowedError`: ask whether the visitor already has an
- * account, with **Recover account via Social Recovery** as the third control
- * when `showRecover` is set.
+ * account, with **Recover account via Social Recovery** as the third control.
  *
  * @param props - See {@link ChoiceViewProps}.
  * @returns The choice view.
  */
-function ChoiceView({
-  onAuthenticate,
-  onRegister,
-  versionBlock,
-  showRecover,
-}: ChoiceViewProps): ReactElement {
+function ChoiceView({ onAuthenticate, onRegister, versionBlock }: ChoiceViewProps): ReactElement {
   const { t } = useTranslations();
   return (
     <>
@@ -400,7 +375,7 @@ function ChoiceView({
       <Button type="button" variant="secondary" onClick={onRegister}>
         {t('login.create')}
       </Button>
-      {showRecover ? <RecoverLink /> : null}
+      <RecoverLink />
     </>
   );
 }
@@ -413,25 +388,18 @@ interface UnknownViewProps {
   onRetry: () => void;
   /** Old OS notice, or null. */
   versionBlock: VersionBlock | null;
-  /** Whether **Recover account via Social Recovery** follows the two buttons. */
-  showRecover: boolean;
 }
 
 /**
  * After authenticate finish `Unknown credential`: the offered passkey is not an account.
  * **Try again** (the first control) calls login; secondary **Open a new account**
- * opens the name form; **Recover account via Social Recovery** follows them when
- * `showRecover` is set, because this view only appears after a login problem.
+ * opens the name form; **Recover account via Social Recovery** follows them,
+ * because this view only appears after a login problem.
  *
  * @param props - See {@link UnknownViewProps}.
  * @returns The unknown-credential view.
  */
-function UnknownView({
-  onRegister,
-  onRetry,
-  versionBlock,
-  showRecover,
-}: UnknownViewProps): ReactElement {
+function UnknownView({ onRegister, onRetry, versionBlock }: UnknownViewProps): ReactElement {
   const { t } = useTranslations();
   return (
     <>
@@ -445,7 +413,7 @@ function UnknownView({
       <Button type="button" variant="secondary" onClick={onRegister}>
         {t('login.create')}
       </Button>
-      {showRecover ? <RecoverLink /> : null}
+      <RecoverLink />
     </>
   );
 }

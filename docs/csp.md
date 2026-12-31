@@ -4,12 +4,11 @@ Every page and route response the middleware matches carries a
 Content-Security-Policy (the `/map` redirect does not). The
 middleware (`src/middleware.ts`) builds it per request with a fresh nonce
 (`buildCsp` in `src/lib/csp.ts`); sources live in `CSP_SOURCES` in the
-same file. `placesOrigin` selects the OpenCryptoPay image source from the
-request hostname: `21.gifts` and `www.21.gifts` use the production origin;
-every other hostname uses the development origin. Both origins are listed in
-`CSP_SOURCES`, but each host's policy includes exactly one. The homepage places endpoint
-and photo filter use that same selection. This page lists every source and
-why the app needs it; `src/__tests__/lib/csp.test.ts` checks the rows.
+same file. The policy is the same for every hostname. The homepage shop map
+loads its shops and cover photos through same-origin proxies
+(`/forum/messages/shops/public`, `/messages/:id/photo.jpg`), so it needs no image
+source of its own. This page lists every source and why the app needs it;
+`src/__tests__/lib/csp.test.ts` checks the rows.
 
 ## Mode
 
@@ -91,41 +90,51 @@ code, because the SDK does not connect without a real Breez API key;
 **vendor** means taken from Google's documented requirements for the Maps
 JavaScript API, because the local run had no valid map key.
 
-| Directive         | Source                             | Needed for                                                                                                   | Found by  |
-| ----------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------- |
-| `default-src`     | `'self'`                           | Fallback for every directive not listed                                                                      | —         |
-| `script-src`      | `'self'`                           | Fallback for browsers without `'strict-dynamic'` (ignored by those that support it)                          | —         |
-| `script-src`      | `'strict-dynamic'`                 | Next.js chunks, the wallet SDK module, and the map script, all loaded by nonce'd scripts                     | run       |
-| `script-src`      | `'wasm-unsafe-eval'`               | Compiling the wallet SDK's WebAssembly module (`WebAssembly.instantiateStreaming`)                           | run, SDK  |
-| `style-src`       | `'self'`                           | The app's CSS files (Tailwind, `next/font`)                                                                  | run       |
-| `style-src`       | `'unsafe-inline'`                  | Server-rendered `style` attributes; `<style>` elements the map script inserts                                | run       |
-| `style-src`       | `https://fonts.googleapis.com`     | Font stylesheet the map script loads for its labels                                                          | vendor    |
-| `style-src`       | `https://unpkg.com`                | MapLibre stylesheet the homepage map inserts (`maplibre-gl.css`)                                             | code      |
-| `img-src`         | `'self'`                           | Icons, handbook images, and every member photo (same-origin proxies)                                         | run       |
-| `img-src`         | `data:`                            | QR codes (profile, till, pay link, wallet) and other images the app draws itself                             | run       |
-| `img-src`         | `blob:`                            | Photos held in the browser as object URLs: the menu's account photo, previews before upload                  | run       |
-| `img-src`         | `https://*.googleapis.com`         | Map tiles and static map images                                                                              | run       |
-| `img-src`         | `https://*.gstatic.com`            | Map markers, cursors, and controls                                                                           | run       |
-| `img-src`         | `https://*.ggpht.com`              | Map place photos                                                                                             | vendor    |
-| `img-src`         | `https://api.opencryptopay.io`     | Shop cover photos in the homepage map popup (OpenCryptoPay places API)                                       | run       |
-| `img-src`         | `https://dev-api.opencryptopay.io` | Shop cover photos in the homepage map popup (OpenCryptoPay places API)                                       | vendor    |
-| `font-src`        | `'self'`                           | The Outfit font, served by `next/font` from the app                                                          | run       |
-| `font-src`        | `https://fonts.gstatic.com`        | Font files of the map labels                                                                                 | vendor    |
-| `media-src`       | `'self'`                           | Forum videos (same-origin proxy)                                                                             | run       |
-| `media-src`       | `blob:`                            | Videos held in the browser as object URLs, such as a preview before upload                                   | run       |
-| `connect-src`     | `'self'`                           | Every api call (same-origin proxy), the error-report tunnel, and the report route                            | run       |
-| `connect-src`     | `https:`                           | Wallet SDK and maps (see the next table); any receiver's Lightning-address server, which is not a fixed host | run, SDK  |
-| `connect-src`     | `wss://nr1.breez.technology`       | Wallet SDK: Nostr relay                                                                                      | SDK       |
-| `connect-src`     | `wss://relay.damus.io`             | Wallet SDK: Nostr relay                                                                                      | SDK       |
-| `connect-src`     | `wss://relaypag.es`                | Wallet SDK: Nostr relay                                                                                      | SDK       |
-| `worker-src`      | `'self'`                           | The push service worker `/sw.js`                                                                             | code      |
-| `worker-src`      | `blob:`                            | The map's vector renderer                                                                                    | vendor    |
-| `manifest-src`    | `'self'`                           | The web app manifest                                                                                         | code      |
-| `frame-src`       | `'none'`                           | The app embeds no frame                                                                                      | run, code |
-| `object-src`      | `'none'`                           | No plugins                                                                                                   | —         |
-| `base-uri`        | `'none'`                           | No `<base>` element; an injected one cannot redirect relative URLs                                           | —         |
-| `form-action`     | `'self'`                           | Forms post only to the app                                                                                   | —         |
-| `frame-ancestors` | `'none'`                           | No other site may frame the app                                                                              | —         |
+| Directive         | Source                         | Needed for                                                                                                   | Found by  |
+| ----------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------ | --------- |
+| `default-src`     | `'self'`                       | Fallback for every directive not listed                                                                      | —         |
+| `script-src`      | `'self'`                       | Fallback for browsers without `'strict-dynamic'` (ignored by those that support it)                          | —         |
+| `script-src`      | `'strict-dynamic'`             | Next.js chunks, the wallet SDK module, and the map script, all loaded by nonce'd scripts                     | run       |
+| `script-src`      | `'wasm-unsafe-eval'`           | Compiling the wallet SDK's WebAssembly module (`WebAssembly.instantiateStreaming`)                           | run, SDK  |
+| `style-src`       | `'self'`                       | The app's CSS files (Tailwind, `next/font`)                                                                  | run       |
+| `style-src`       | `'unsafe-inline'`              | Server-rendered `style` attributes; `<style>` elements the map script inserts                                | run       |
+| `style-src`       | `https://fonts.googleapis.com` | Font stylesheet the map script loads for its labels                                                          | vendor    |
+| `style-src`       | `https://unpkg.com`            | MapLibre stylesheet the homepage map inserts (`maplibre-gl.css`)                                             | code      |
+| `img-src`         | `'self'`                       | Icons, handbook images, and every member photo (same-origin proxies)                                         | run       |
+| `img-src`         | `data:`                        | QR codes (profile, till, pay link, wallet) and other images the app draws itself                             | run       |
+| `img-src`         | `blob:`                        | Photos held in the browser as object URLs: the menu's account photo, previews before upload                  | run       |
+| `img-src`         | `https://*.googleapis.com`     | Map tiles and static map images                                                                              | run       |
+| `img-src`         | `https://*.gstatic.com`        | Map markers, cursors, and controls                                                                           | run       |
+| `img-src`         | `https://*.ggpht.com`          | Map place photos                                                                                             | vendor    |
+| `font-src`        | `'self'`                       | The Outfit font, served by `next/font` from the app                                                          | run       |
+| `font-src`        | `https://fonts.gstatic.com`    | Font files of the map labels                                                                                 | vendor    |
+| `media-src`       | `'self'`                       | Forum videos (same-origin proxy)                                                                             | run       |
+| `media-src`       | `blob:`                        | Videos held in the browser as object URLs, such as a preview before upload                                   | run       |
+| `connect-src`     | `'self'`                       | Every api call (same-origin proxy), the error-report tunnel, and the report route                            | run       |
+| `connect-src`     | `https:`                       | Wallet SDK and maps (see the next table); any receiver's Lightning-address server, which is not a fixed host | run, SDK  |
+| `connect-src`     | `wss://nr1.breez.technology`   | Wallet SDK: Nostr relay                                                                                      | SDK       |
+| `connect-src`     | `wss://relay.damus.io`         | Wallet SDK: Nostr relay                                                                                      | SDK       |
+| `connect-src`     | `wss://relaypag.es`            | Wallet SDK: Nostr relay                                                                                      | SDK       |
+| `worker-src`      | `'self'`                       | The push service worker `/sw.js`                                                                             | code      |
+| `worker-src`      | `blob:`                        | The map's vector renderer                                                                                    | vendor    |
+| `manifest-src`    | `'self'`                       | The web app manifest                                                                                         | code      |
+| `frame-src`       | `'none'`                       | The app embeds no frame                                                                                      | run, code |
+| `object-src`      | `'none'`                       | No plugins                                                                                                   | —         |
+| `base-uri`        | `'none'`                       | No `<base>` element; an injected one cannot redirect relative URLs                                           | —         |
+| `form-action`     | `'self'`                       | Forms post only to the app                                                                                   | —         |
+| `frame-ancestors` | `'none'`                       | No other site may frame the app                                                                              | —         |
+
+### Event stream of the api
+
+The [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
+requires an open connection from the app to the api. The app has none today,
+and its kind is not decided yet. A connection to the app's own origin, like
+every other api call, is covered by `connect-src 'self'`; one to another origin
+must get its own source and row here. `e2e/csp.spec.ts` waits for `networkidle`.
+An HTTP response that stays open (server-sent events or a held `fetch`) can keep
+that state from being reached; an open WebSocket does not. The pull request that
+opens the first such HTTP stream on a public page has to check that wait and
+adapt it where it no longer ends.
 
 ### Hosts behind `connect-src https:`
 
@@ -149,6 +158,7 @@ where a script could send data. The hosts the app is known to reach:
 | `https://cloudflare-dns.com`              | Wallet SDK: DNS lookup of `₿name@domain` addresses       | SDK      |
 | `https://<receiver domain>`               | Wallet SDK: the receiver's Lightning-address server      | SDK      |
 | `https://maps.googleapis.com`             | Map script: map data and its load check                  | run      |
+| `https://api.dfx.swiss`                   | Settings Log in at DFX: GET sign-in text, POST auth      | code     |
 
 ## How the list was built
 

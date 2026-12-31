@@ -152,6 +152,22 @@ describe('ModerateScreen', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('shows forbidden copy for a director: a group member is not staff', () => {
+    useAuthStore.setState({ session: 'sess', account: { ...account, role: 'director' } });
+    renderWithLocale(<ModerateScreen />);
+    expect(screen.getByRole('heading', { name: 'Moderation' })).toBeTruthy();
+    expect(screen.getByText('This page is for moderators.')).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Moderation tools' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Goals' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Hidden notes' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open proposals' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^Moderators chat group/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Handbook' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Show payout per person' })).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(proposalsMock).not.toHaveBeenCalled();
+  });
+
   it('shows forbidden copy when the account is missing', () => {
     useAuthStore.setState({ session: 'sess', account: null });
     renderWithLocale(<ModerateScreen />);
@@ -201,6 +217,9 @@ describe('ModerateScreen', () => {
       expect(
         screen.getByRole('link', { name: 'Show payout per person' }).getAttribute('href'),
       ).toBe('/moderate/payouts');
+      expect(
+        screen.getByRole('link', { name: 'Show activity per shop' }).getAttribute('href'),
+      ).toBe('/moderate/shops');
       expect(fetchMock).not.toHaveBeenCalled();
     },
   );

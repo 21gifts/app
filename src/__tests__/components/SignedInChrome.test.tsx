@@ -958,6 +958,130 @@ describe('SignedInChrome', () => {
     },
   );
 
+  it('shows a director the Moderators chat group row in place of Moderation and closes on click', async () => {
+    const current = useAuthStore.getState().account;
+    if (current === null) {
+      throw new Error('expected account');
+    }
+    useAuthStore.setState({ account: { ...current, role: 'director' } });
+    vi.mocked(fetchModeratorGroup).mockClear();
+    vi.mocked(fetchTrustProposals).mockClear();
+    vi.mocked(fetchModeratorGroup).mockResolvedValue({
+      id: 'conv-mod',
+      kind: 'moderator_group',
+      name: 'Moderators',
+      lastText: '',
+      lastAt: '2026-08-28T15:00:00.000Z',
+      lastFromMe: false,
+      lastSats: 0,
+      unreadMessageCount: 0,
+      unread: false,
+    });
+    renderWithLocale(<SignedInChrome />);
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    expectMenuOpen();
+    await waitFor(() => {
+      expect(fetchModeratorGroup).toHaveBeenCalledWith('tok');
+    });
+    expect(fetchTrustProposals).not.toHaveBeenCalled();
+    const statistics = screen.getByRole('link', { name: 'Statistics' });
+    const group = screen.getByRole('link', { name: 'Moderators chat group' });
+    const notifications = screen.getByRole('link', { name: 'Notifications' });
+    expect(group.getAttribute('href')).toBe('/moderate/group');
+    expect(group.textContent).toBe('Moderators chat group');
+    expect(group.querySelector('svg')).toBeTruthy();
+    expect(group.querySelector('.tabular-nums')).toBeNull();
+    expect(group.className).toBe(statistics.className);
+    expect(statistics.nextElementSibling).toBe(group);
+    expect(group.nextElementSibling).toBe(notifications);
+    expect(screen.queryByRole('link', { name: /^Moderation/ })).toBeNull();
+    expect(document.querySelector('a[href="/moderate"]')).toBeNull();
+    fireEvent.click(group);
+    expectMenuClosed();
+  });
+
+  it('shows the group unread count on the director row when greater than zero', async () => {
+    const current = useAuthStore.getState().account;
+    if (current === null) {
+      throw new Error('expected account');
+    }
+    useAuthStore.setState({ account: { ...current, role: 'director' } });
+    vi.mocked(fetchModeratorGroup).mockClear();
+    vi.mocked(fetchTrustProposals).mockClear();
+    vi.mocked(fetchModeratorGroup).mockResolvedValue({
+      id: 'conv-mod',
+      kind: 'moderator_group',
+      name: 'Moderators',
+      lastText: 'Hello mods',
+      lastAt: '2026-08-28T15:00:00.000Z',
+      lastFromMe: false,
+      lastSats: 0,
+      unreadMessageCount: 0,
+      unread: true,
+    });
+    renderWithLocale(<SignedInChrome />);
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: 'Moderators chat group, 1 unread' })).toBeTruthy();
+    });
+    const group = screen.getByRole('link', { name: 'Moderators chat group, 1 unread' });
+    expect(group.getAttribute('href')).toBe('/moderate/group');
+    const count = group.querySelector('.tabular-nums');
+    expect(count?.textContent).toBe('1');
+    expect(count?.className.includes('ml-auto')).toBe(true);
+    expect(count?.className.includes('font-semibold')).toBe(true);
+    expect(count?.className.includes('lining-nums')).toBe(true);
+    expect(screen.queryByRole('link', { name: /^Moderation/ })).toBeNull();
+    expect(fetchTrustProposals).not.toHaveBeenCalled();
+  });
+
+  it.each(['basis', 'verified'] as const)(
+    'shows a %s account neither Moderation nor the Moderators chat group row',
+    (role) => {
+      const current = useAuthStore.getState().account;
+      if (current === null) {
+        throw new Error('expected account');
+      }
+      useAuthStore.setState({ account: { ...current, role } });
+      vi.mocked(fetchModeratorGroup).mockClear();
+      renderWithLocale(<SignedInChrome />);
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+      expectMenuOpen();
+      expect(screen.queryByRole('link', { name: /^Moderators chat group/ })).toBeNull();
+      expect(screen.queryByRole('link', { name: /^Moderation/ })).toBeNull();
+      expect(fetchModeratorGroup).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['moderator', 'fond', 'software_developer', 'initiator', 'founder'] as const)(
+    'keeps the staff Menu for a %s account: Moderation and no Moderators chat group row',
+    async (role) => {
+      const current = useAuthStore.getState().account;
+      if (current === null) {
+        throw new Error('expected account');
+      }
+      useAuthStore.setState({ account: { ...current, role } });
+      vi.mocked(fetchModeratorGroup).mockResolvedValue({
+        id: 'conv-mod',
+        kind: 'moderator_group',
+        name: 'Moderators',
+        lastText: 'Hello mods',
+        lastAt: '2026-08-28T15:00:00.000Z',
+        lastFromMe: false,
+        lastSats: 0,
+        unreadMessageCount: 0,
+        unread: true,
+      });
+      renderWithLocale(<SignedInChrome />);
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+      await waitFor(() => {
+        expect(screen.getByRole('link', { name: 'Moderation, 1 unread' })).toBeTruthy();
+      });
+      expect(screen.queryByRole('link', { name: /^Moderators chat group/ })).toBeNull();
+      expect(document.querySelector('a[href="/moderate/group"]')).toBeNull();
+    },
+  );
+
   it('closes the menu when Contact is clicked', () => {
     renderWithLocale(<SignedInChrome />);
     fireEvent.click(screen.getByRole('button', { name: 'Menu' }));

@@ -1114,6 +1114,29 @@ describe('ForumQuotedBody', () => {
     expect(screen.queryByText('Verified')).toBeNull();
   });
 
+  it('shows one Director badge and no Verified or Moderator', async () => {
+    const tagged: ForumMessage = {
+      ...quotedNote,
+      role: 'director',
+      hasPhoto: false,
+      photoCount: 0,
+    };
+    renderWithLocale(
+      <ForumQuotedBody
+        text={QUOTED_URL}
+        knownNotes={[tagged]}
+        excludeId={PARENT_ID}
+        rateDay={null}
+        fiat="USD"
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getAllByText('Director')).toHaveLength(1);
+    });
+    expect(screen.queryByText('Verified')).toBeNull();
+    expect(screen.queryByText('Moderator')).toBeNull();
+  });
+
   it('shows one Software Developer badge and no Verified or External on a nostr note', async () => {
     const tagged: ForumMessage = {
       ...quotedNote,

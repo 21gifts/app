@@ -6,27 +6,35 @@ import { finishWalletOpen, type WalletOpenOutcome } from '@/lib/wallet/wallet-op
 import { useAuthStore } from '@/stores/auth-store';
 import { renderWithLocale } from '@/__tests__/render-with-locale';
 
-vi.mock('@/components/LoginCard', () => ({
-  LoginCard: ({
-    heldProblem,
-    showRecover,
-  }: {
-    heldProblem?: 'noPrf' | 'failed' | null;
-    showRecover?: boolean;
-  }) => (
-    <>
-      <p>login card</p>
-      {showRecover === false ? null : <p>recovery entry</p>}
-      {heldProblem === undefined || heldProblem === null ? null : (
-        <p role="alert">
-          {heldProblem === 'noPrf'
-            ? 'This phone or browser cannot hold a 21.gifts wallet.'
-            : 'Something went wrong. Please try again.'}
-        </p>
-      )}
-    </>
-  ),
-}));
+/**
+ * When `on`, the card renders the real `LoginCard` with every prop
+ * `WalletLoginCard` passes, instead of the stand-in.
+ */
+const realLoginCard = vi.hoisted(() => ({ on: false }));
+
+vi.mock('@/components/LoginCard', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/LoginCard')>();
+  return {
+    LoginCard: (props: Parameters<typeof actual.LoginCard>[0]) => {
+      if (realLoginCard.on) {
+        return <actual.LoginCard {...props} />;
+      }
+      const heldProblem = props?.heldProblem ?? null;
+      return (
+        <>
+          <p>login card</p>
+          {heldProblem === null ? null : (
+            <p role="alert">
+              {heldProblem === 'noPrf'
+                ? 'This phone or browser cannot hold a 21.gifts wallet.'
+                : 'Something went wrong. Please try again.'}
+            </p>
+          )}
+        </>
+      );
+    },
+  };
+});
 vi.mock('@/lib/wallet/wallet-open', () => ({ finishWalletOpen: vi.fn() }));
 
 const account = { id: 'account' } as Account;
@@ -46,12 +54,13 @@ function deferredOutcome(): {
 beforeEach(() => {
   window.history.replaceState({}, '', '/wallet');
   delete process.env.NEXT_PUBLIC_E2E_NOW;
-  useAuthStore.setState({ session: null, account: null, lockedSession: null });
+  useAuthStore.setState({ session: null, account: null, lockedSession: null, lockedName: null });
   vi.mocked(finishWalletOpen).mockReset().mockResolvedValue('open');
 });
 
 afterEach(() => {
   cleanup();
+  realLoginCard.on = false;
   if (ORIGINAL_E2E_NOW === undefined) delete process.env.NEXT_PUBLIC_E2E_NOW;
   else process.env.NEXT_PUBLIC_E2E_NOW = ORIGINAL_E2E_NOW;
 });
@@ -60,8 +69,26 @@ describe('WalletLoginCard', () => {
   it('shows the login card without opening a wallet while there is no session', () => {
     renderWithLocale(<WalletLoginCard />);
     expect(screen.getByText('login card')).toBeTruthy();
-    expect(screen.queryByText('recovery entry')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(finishWalletOpen).not.toHaveBeenCalled();
+  });
+
+  it('shows the quiet Social Recovery link under Log in on a held session before any Log in', () => {
+    realLoginCard.on = true;
+    useAuthStore.setState({
+      session: null,
+      account: null,
+      lockedSession: 'stored',
+      lockedName: 'Ada',
+    });
+    renderWithLocale(<WalletLoginCard />);
+    expect(screen.getByText('Welcome back, Ada')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    const login = screen.getByRole('button', { name: 'Log in' });
+    const entry = screen.getByRole('link', { name: 'Recover account via Social Recovery' });
+    expect(entry.getAttribute('href')).toBe('/recover');
+    expect(entry.className).toContain('underline');
+    expect(login.compareDocumentPosition(entry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(finishWalletOpen).not.toHaveBeenCalled();
   });
 

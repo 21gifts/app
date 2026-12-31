@@ -12,6 +12,7 @@ import {
   checkLoanAmount,
   definedFiatAmounts,
   definedFiatSum,
+  displayableNextAmount,
   isCollecting,
   loanMaxInput,
   loanMaxUnits,
@@ -788,7 +789,7 @@ async function signInUnnamed(page: Page, request: APIRequestContext): Promise<vo
 test('Function: GET — healthz is ok', async ({ request }) => {
   const res = await request.get('/healthz');
   expect(res.status()).toBe(200);
-  expect(await res.json()).toEqual({ status: 'ok' });
+  expect(await res.json()).toEqual({ status: 'ok', version: 'dev', commit: 'dev' });
 });
 
 test('Function: FondPayoutSync — the loop requests nothing while signed out', async ({ page }) => {
@@ -1640,6 +1641,7 @@ test('Function: pushTagForNotification — clicking a forum reply closes only th
     text: 'hello',
     createdAt: '2026-09-12T12:00:00.000Z',
     readAt: null,
+    personal: true,
   };
   await page.route(/\/me$/, async (route) => {
     await route.fulfill({
@@ -1750,6 +1752,7 @@ test('Function: currentPushEndpoint — clicking a row POSTs read with the push 
     text: 'hello',
     createdAt: '2026-09-12T12:00:00.000Z',
     readAt: null,
+    personal: true,
   };
   await page.route(/\/me$/, async (route) => {
     await route.fulfill({
@@ -1857,6 +1860,7 @@ test('Function: closeLocalPushNotifications — clicking a row closes only the m
     text: 'hello',
     createdAt: '2026-09-12T12:00:00.000Z',
     readAt: null,
+    personal: true,
   };
   await page.route(/\/me$/, async (route) => {
     await route.fulfill({
@@ -4241,7 +4245,7 @@ test('Function: NotificationsLoader — empty notifications copy is visible', as
     });
   });
   await page.goto('/notifications');
-  await expect(page.getByText('No notifications yet.')).toBeVisible();
+  await expect(page.getByText('Nothing for you yet.')).toBeVisible();
 });
 
 test('Function: NotificationsScreen — empty notifications copy is visible', async ({ page }) => {
@@ -4278,7 +4282,172 @@ test('Function: NotificationsScreen — empty notifications copy is visible', as
     });
   });
   await page.goto('/notifications');
-  await expect(page.getByText('No notifications yet.')).toBeVisible();
+  await expect(page.getByText('Nothing for you yet.')).toBeVisible();
+});
+
+test('Function: NotificationsScreen — For you and Living room split rows by personal', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('21gifts.session', 'sess-e2e');
+  });
+  await page.route(/\/me$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 'acc_e2e',
+        linkingKey: null,
+        role: 'basis',
+        name: 'Ada',
+        location: null,
+        lightningAddress: null,
+        lightningAddressVerified: false,
+        forumLawsDismissed: false,
+        createdAt: 1,
+        rulesAgreedAt: 1_700_000_001,
+        viewKey: 'a'.repeat(64),
+        aboutMe: null,
+        setup: null,
+        missing: [],
+      }),
+    });
+  });
+  await page.route(/\/forum\/notifications$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        notifications: [
+          {
+            id: 'n-heart',
+            type: 'heart',
+            parentId: 'own-note',
+            replyId: 'heart-1',
+            name: 'Ivy',
+            text: '1',
+            createdAt: '2026-08-28T12:00:00.000Z',
+            readAt: null,
+            personal: true,
+          },
+          {
+            id: 'n-post',
+            type: 'forum_post',
+            parentId: 'post-olga',
+            replyId: 'post-olga',
+            name: 'Olga',
+            text: 'Morning',
+            createdAt: '2026-08-28T11:00:00.000Z',
+            readAt: null,
+            personal: false,
+          },
+          {
+            id: 'n-old-api',
+            type: 'forum_reply',
+            parentId: 'post-otto',
+            replyId: 'reply-lena',
+            name: 'Lena',
+            text: 'Older api row',
+            createdAt: '2026-08-28T10:00:00.000Z',
+            readAt: '2026-08-28T10:30:00.000Z',
+          },
+        ],
+        unreadCount: 2,
+      }),
+    });
+  });
+  await page.goto('/notifications');
+  const forYou = page.getByRole('button', { name: 'For you, 1 unread' });
+  await expect(forYou).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('Ivy sent you a heart')).toBeVisible();
+  await expect(page.getByText('Olga posted')).toHaveCount(0);
+  await expect(page.getByText('Lena replied')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Living room, 1 unread' }).click();
+  await expect(page.getByText('Olga posted')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Already seen notifications' })).toContainText(
+    'Lena replied',
+  );
+  await expect(page.getByText('Ivy sent you a heart')).toHaveCount(0);
+});
+
+test('Function: NotificationsLoader — switching views sends no mark-read request', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('21gifts.session', 'sess-e2e');
+  });
+  await page.route(/\/me$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 'acc_e2e',
+        linkingKey: null,
+        role: 'basis',
+        name: 'Ada',
+        location: null,
+        lightningAddress: null,
+        lightningAddressVerified: false,
+        forumLawsDismissed: false,
+        createdAt: 1,
+        rulesAgreedAt: 1_700_000_001,
+        viewKey: 'a'.repeat(64),
+        aboutMe: null,
+        setup: null,
+        missing: [],
+      }),
+    });
+  });
+  await page.route(/\/forum\/notifications$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        notifications: [
+          {
+            id: 'n-mention',
+            type: 'forum_mention',
+            parentId: 'post-olga',
+            replyId: 'reply-mention',
+            name: 'Olga',
+            text: 'hello @alice',
+            createdAt: '2026-08-28T12:00:00.000Z',
+            readAt: null,
+            personal: true,
+          },
+          {
+            id: 'n-post',
+            type: 'forum_post',
+            parentId: 'post-otto',
+            replyId: 'post-otto',
+            name: 'Otto',
+            text: 'Evening',
+            createdAt: '2026-08-28T11:00:00.000Z',
+            readAt: null,
+            personal: false,
+          },
+        ],
+        unreadCount: 2,
+      }),
+    });
+  });
+  const reads: string[] = [];
+  await page.route(/\/forum\/notifications\/.+$/, async (route) => {
+    reads.push(new URL(route.request().url()).pathname);
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, tags: [] }),
+    });
+  });
+  await page.goto('/notifications');
+  await expect(page.getByText('Olga marked you')).toBeVisible();
+  await expect.poll(() => reads).toEqual(['/forum/notifications/read-all']);
+  await page.getByRole('button', { name: 'Living room, 1 unread' }).click();
+  await expect(page.getByText('Otto posted')).toBeVisible();
+  await page.getByRole('button', { name: 'For you, 1 unread' }).click();
+  await expect(page.getByText('Olga marked you')).toBeVisible();
+  expect(reads).toEqual(['/forum/notifications/read-all']);
 });
 
 test('Function: fetchNotifications — empty notifications copy is visible', async ({ page }) => {
@@ -4315,7 +4484,7 @@ test('Function: fetchNotifications — empty notifications copy is visible', asy
     });
   });
   await page.goto('/notifications');
-  await expect(page.getByText('No notifications yet.')).toBeVisible();
+  await expect(page.getByText('Nothing for you yet.')).toBeVisible();
 });
 
 test('Function: markNotificationRead — clicking a row POSTs read', async ({ page }) => {
@@ -4331,6 +4500,7 @@ test('Function: markNotificationRead — clicking a row POSTs read', async ({ pa
     text: 'hello',
     createdAt: '2026-09-12T12:00:00.000Z',
     readAt: null,
+    personal: true,
   };
   await page.route(/\/me$/, async (route) => {
     await route.fulfill({
@@ -4427,7 +4597,7 @@ test('Function: markAllNotificationsRead — list fetch POSTs read-all', async (
   );
   await page.goto('/notifications');
   await readAll;
-  await expect(page.getByText('No notifications yet.')).toBeVisible();
+  await expect(page.getByText('Nothing for you yet.')).toBeVisible();
 });
 
 test('Function: MessagesPage — inbox heading is visible', async ({ page }) => {
@@ -10454,9 +10624,16 @@ test('Function: fetchPublicForumMessages — signed-out welcome asks for the act
 test('Function: PublicForumUnauthorizedError — a later public page 401 is login, not the load error', async ({
   page,
 }) => {
+  // The page asks for the next page by itself, and its 401 leaves for /login: the answer waits
+  // until the note was seen.
+  let answerNextPage = (): void => undefined;
+  const noteSeen = new Promise<void>((resolve) => {
+    answerNextPage = resolve;
+  });
   await page.route(/\/messages(?:\?|$)/, async (route) => {
     const url = new URL(route.request().url());
     if (url.searchParams.get('cursor') !== null) {
+      await noteSeen;
       await route.fulfill({
         status: 401,
         contentType: 'application/json',
@@ -10487,6 +10664,7 @@ test('Function: PublicForumUnauthorizedError — a later public page 401 is logi
   });
   await page.goto('/welcome');
   await expect(page.getByText('Public note')).toBeVisible();
+  answerNextPage();
   await expect(page).toHaveURL(/\/login$/);
 });
 
@@ -11168,7 +11346,7 @@ test('Function: fetchMemberSparkInvoice — POST /pay/alice/invoice issues a Spa
   expect(refused.status()).toBe(400);
 });
 
-test('Function: PosTill — an open charge turns into Paid the moment the wallet receives it, and Done returns to this till', async ({
+test('Function: PosTill — an open charge turns into Paid the moment the wallet receives its Spark invoice, and Done returns to this till', async ({
   page,
 }) => {
   await seedAdaSession(page);
@@ -11215,16 +11393,18 @@ test('Function: PosTill — an open charge turns into Paid the moment the wallet
       body: JSON.stringify({ charge, history: [charge] }),
     });
   });
-  // The pin plays this tab's wallet receiving the open amount: Paid shows without waiting for the
-  // api, and one read (not a timer) then checks the payment.
+  // The pin plays this tab's wallet receiving the open charge's Spark invoice, which names the
+  // charge: Paid shows without waiting for the api.
   await page.goto('/pos?visual=pos-received');
   const dialog = page.getByRole('alertdialog', { name: 'Paid' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText('₿21')).toBeVisible();
-  await expect.poll(() => loads).toBe(2);
+  expect(loads).toBe(1);
   await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
   await expect(dialog.getByRole('link')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Done' }).click();
+  // Done reads the till once.
+  await expect.poll(() => loads).toBe(2);
   await expect(page).toHaveURL(/\/pos\?visual=pos-received$/);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Set an amount' })).toBeVisible();
@@ -11319,7 +11499,7 @@ test('Function: onPaymentReceived — without a wallet payment an open charge st
   expect(loads()).toBe(1);
 });
 
-test('Function: onPaymentReceived — the reported payment pays the open charge at once, before the api is asked', async ({
+test('Function: onPaymentReceived — a payment that names the open charge pays it at once, before the api is asked', async ({
   page,
 }) => {
   const loads = await routeTillWith(page, {
@@ -11330,11 +11510,86 @@ test('Function: onPaymentReceived — the reported payment pays the open charge 
     expiresAt: new Date(Date.now() + 120_000).toISOString(),
     paidAt: null,
   });
-  // The pin reports the charge amount through the wallet listener (announceReceivedForE2e).
+  // The pin reports a payment of the charge's Spark invoice through the wallet listener
+  // (announceReceivedForE2e).
   await page.goto('/pos?visual=pos-received');
   await expect(page.getByRole('alertdialog', { name: 'Paid' })).toBeVisible();
-  // Then one read checks the payment, and no more.
-  await expect.poll(() => loads()).toBe(2);
+  // The payment names the charge: no read is needed to confirm it.
+  expect(loads()).toBe(1);
+});
+
+test('Function: onPaymentReceived — a Lightning payment of the same amount that names no charge leaves the charge open', async ({
+  page,
+}) => {
+  const loads = await routeTillWith(page, {
+    id: 'pos-e2e',
+    amountSats: 21,
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 120_000).toISOString(),
+    paidAt: null,
+  });
+  // The pin reports a Lightning payment of the open amount that names no charge (the sticker QR,
+  // a grant, another member): the api, which still shows the charge open, is asked again and again.
+  await page.goto('/pos?visual=pos-received-unnamed');
+  await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  await expect.poll(() => loads(), { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
+});
+
+test('Function: onPaymentReceived — a Lightning payment that names no charge is confirmed once the api returns the charge paid', async ({
+  page,
+}) => {
+  await seedAdaSession(page);
+  await page.route(/\/me$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 'acc_e2e',
+        linkingKey: null,
+        role: 'basis',
+        name: 'Ada',
+        username: 'alice',
+        location: null,
+        lightningAddress: null,
+        lightningAddressVerified: false,
+        sparkWalletVerified: true,
+        forumLawsDismissed: true,
+        createdAt: 1,
+        rulesAgreedAt: 1,
+        viewKey: 'a'.repeat(64),
+        aboutMe: null,
+        setup: null,
+        missing: [],
+      }),
+    });
+  });
+  const open = {
+    id: 'pos-e2e',
+    amountSats: 21,
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 120_000).toISOString(),
+    paidAt: null,
+  };
+  let loads = 0;
+  await page.route(/\/pos\/charge$/, async (route) => {
+    loads += 1;
+    // The api marks the charge paid only on the third read, as its paid worker would a moment later.
+    const charge = loads < 3 ? open : { ...open, status: 'paid', paidAt: new Date().toISOString() };
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ charge, history: [charge] }),
+    });
+  });
+  await page.goto('/pos?visual=pos-received-unnamed');
+  const dialog = page.getByRole('alertdialog', { name: 'Paid' });
+  await expect(dialog).toBeVisible({ timeout: 10_000 });
+  await expect(dialog.getByText('₿21')).toBeVisible();
+  expect(loads).toBe(3);
 });
 
 test('Function: announceReceivedForE2e — the pos-received pin reports the open amount to the wallet listener', async ({
@@ -11417,6 +11672,119 @@ test('Function: PosHistory — the till list gains the charge once it is paid', 
   await expect(history.getByText(/^Paid ✓ /)).toBeVisible();
   await expect(history.getByRole('listitem')).toHaveCount(2);
   await expect(history.getByRole('listitem').first()).toContainText('₿21');
+});
+
+/** Signed-in Ada with a verified wallet and a username, as the till needs. */
+async function routeTillAccount(page: Page): Promise<void> {
+  await seedAdaSession(page);
+  await page.route(/\/me$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 'acc_e2e',
+        linkingKey: null,
+        role: 'basis',
+        name: 'Ada',
+        username: 'alice',
+        location: null,
+        lightningAddress: null,
+        lightningAddressVerified: false,
+        sparkWalletVerified: true,
+        forumLawsDismissed: true,
+        createdAt: 1,
+        rulesAgreedAt: 1,
+        viewKey: 'a'.repeat(64),
+        aboutMe: null,
+        setup: null,
+        missing: [],
+      }),
+    });
+  });
+}
+
+test('Function: PosHistory — a payment received without a charge joins the list without a reload', async ({
+  page,
+}) => {
+  await routeTillAccount(page);
+  const earlier = {
+    id: 'pos-earlier',
+    amountSats: 500,
+    status: 'expired',
+    createdAt: '2026-09-19T08:30:00.000Z',
+    expiresAt: '2026-09-19T08:35:00.000Z',
+    paidAt: null,
+  };
+  const arrived = {
+    id: '0a1b2c3d-0000-4000-8000-000000000002',
+    amountSats: 2_100,
+    receivedAt: new Date().toISOString(),
+    kind: 'spark',
+  };
+  let received: unknown[] = [];
+  await page.route(/\/pos\/charge$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ charge: null, history: [earlier], received }),
+    });
+  });
+  await page.goto('/pos');
+  const history = page.getByRole('region', { name: 'History' });
+  await expect(history.getByRole('listitem')).toHaveCount(1);
+  await expect(history.getByText('Received')).toHaveCount(0);
+  received = [arrived];
+  // The till reads again without a document load (here: the tab shows again).
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(history.getByRole('listitem')).toHaveCount(2);
+  const row = history.getByRole('listitem').first();
+  await expect(row.getByText('Received')).toBeVisible();
+  await expect(row).toContainText("₿2'100");
+  await expect(row.getByText('Wallet transfer')).toBeVisible();
+  await expect(row).toHaveClass(/animate-fade-in/);
+  await expect(history.getByRole('listitem').nth(1)).toContainText('Expired');
+  // Not a paid charge: no full-screen confirmation, and Set an amount stays.
+  await expect(page.getByRole('alertdialog', { name: 'Paid' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Set an amount' })).toBeVisible();
+});
+
+test('Function: fetchPosState — an api without received, or with an unusable entry, keeps the till working', async ({
+  page,
+}) => {
+  await routeTillAccount(page);
+  let body: Record<string, unknown> = { charge: null, history: [] };
+  await page.route(/\/pos\/charge$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(body),
+    });
+  });
+  await page.goto('/pos');
+  await expect(page.getByText('No payments yet.')).toBeVisible();
+  body = {
+    charge: null,
+    history: [],
+    received: [
+      { id: 'r-bad', amountSats: 'many', receivedAt: 'soon', kind: 'onchain' },
+      {
+        id: 'r-ok',
+        amountSats: 42,
+        receivedAt: '2026-09-20T12:03:10.000Z',
+        kind: 'lightning',
+      },
+    ],
+  };
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const history = page.getByRole('region', { name: 'History' });
+  await expect(history.getByRole('listitem')).toHaveCount(1);
+  await expect(history.getByText('Instant payment')).toBeVisible();
+  await expect(history).toContainText('₿42');
+  await expect(page.getByText('Point of sale is unavailable.')).toHaveCount(0);
 });
 
 test('Function: PosHistory — the till lists a cancelled charge with the figure stored for it', async ({
@@ -13708,7 +14076,7 @@ test('Function: bumpUnreadAppBadgeEpoch — signed-in notifications screen loads
     });
   });
   await page.goto('/notifications');
-  await expect(page.getByText('No notifications yet.')).toBeVisible();
+  await expect(page.getByText('Nothing for you yet.')).toBeVisible();
 });
 
 test('Function: unreadAppBadgeEpoch — menu shows unread notification count', async ({ page }) => {
@@ -15907,6 +16275,10 @@ test('Function: paySatsFromDraft — a blank pay amount is 21 sats', async ({ pa
   await page.getByRole('button', { name: 'Show reactions' }).click();
   const reply = page.locator('[data-reply-id="r-pay"]');
   await reply.getByRole('button', { name: 'Send Bitcoin' }).click();
+  // The amount form folds open: press Continue once it has come to rest. While the board follows
+  // a move it puts the page back where it rested each frame, so the scroll that brings Continue
+  // into view is undone and a press that starts on Continue ends elsewhere: no submit.
+  await motionSettled(page);
   const invoice = page.waitForRequest(
     (req) => req.method() === 'POST' && req.url().includes('/messages/r-pay/invoice'),
   );
@@ -16533,6 +16905,30 @@ test('Function: summarizeLoans — the production PHP pair keeps its next amount
   await openLoanUi(page, '/welcome', myLoans(productionPhpLoans), false);
   const card = page.getByRole('region', { name: 'Your loans (2)' });
   await expect(card).toContainText("Next: Monday, November 16, ₱199.99 · ₿3'857");
+});
+
+test('Function: displayableNextAmount — a stored fiat next amount stays visible without sats', async ({
+  page,
+}) => {
+  expect(displayableNextAmount(1, 'PHP', null)).toBe(true);
+  expect(displayableNextAmount(null, 'PHP', '199.99')).toBe(true);
+  expect(displayableNextAmount(null, 'BTC', '199.99')).toBe(false);
+  expect(displayableNextAmount(null, 'PHP', '0.00')).toBe(false);
+  const fiatOnly = loanWith(loanB, {
+    due: {
+      payableSats: 0,
+      payablePeople: 0,
+      waitingSats: 0,
+      waitingPeople: 0,
+      payableAmount: null,
+      waitingAmount: null,
+    },
+    next: { dueOn: '2026-11-16', sats: null, amount: '199.99' },
+  });
+  await openLoanUi(page, '/welcome', myLoans([fiatOnly]), false);
+  await expect(
+    page.getByRole('region', { name: 'Your loan' }).getByText('Next: Monday, November 16, ₱199.99'),
+  ).toBeVisible();
 });
 
 test('Function: parseLoanAmount — BTC sats and fiat cents stay integer based', async ({ page }) => {

@@ -109,6 +109,12 @@ const en = {
   'settings.heartAmountSaveError': 'Could not save the heart amount.',
   'settings.heartAmountSaving': 'Saving…',
   'settings.heartAmountSaved': 'Saved: {amount} per heart.',
+  'settings.dfxLogin': 'Log in at DFX',
+  'settings.dfxLoginHint':
+    'Opens DFX in a new tab, signed in with your 21.gifts wallet, so you can buy Bitcoin with a bank transfer.',
+  'settings.dfxLoginBusy': 'Opening DFX…',
+  'settings.dfxLoginError':
+    'DFX could not be opened. Try again. If no new tab opens, allow new tabs for this site.',
   'settings.deviceOnly': 'Saved on this device',
   'settings.notificationSettings': 'Notification settings',
   'wallet.backupLink': 'Back up your wallet',
@@ -415,6 +421,7 @@ const en = {
   'forum.hiddenNotice': 'This note was hidden by {name} on {time}.',
   'forum.pay': 'Send Bitcoin',
   'forum.repayOpen': 'Repay your loan',
+  'forum.repayCollectingOpen': 'Pay early or end collecting',
   'forum.creditGiven': 'Given',
   'forum.creditBack': 'Paid back',
   'forum.creditBackHow': 'Each share is one bitcoin payment to that person.',
@@ -475,6 +482,7 @@ const en = {
   'loans.loadError': 'Could not load your loans.',
   'loans.none': 'You have no loan to repay.',
   'loans.details': 'Repayment details',
+  'loans.collectingOpen': 'Pay early or end collecting',
   'loans.dueToday': 'Due today',
   'loans.dueLast': 'Due today · last payment',
   'loans.stillDue': 'Still due today',
@@ -807,6 +815,10 @@ const en = {
   'heldShares.qrBody':
     'Show this code only to @{username} in person, so they can restore their account.',
   'heldShares.qrLabel': 'Share code',
+  'heldShares.current': 'Current share',
+  'heldShares.older': 'Older share',
+  'heldShares.olderHint':
+    'This is an older share of @{username}. A recovery usually needs the current one.',
   'heldShares.unlockHint': 'Confirm with your passkey to open the shares you keep.',
   'heldShares.unlock': 'Open my shares',
   'heldShares.opening': 'Opening your shares…',
@@ -851,6 +863,8 @@ const en = {
   'recover.foundBody': 'Create a new passkey on this phone. It gets its own new 12 words.',
   'recover.createPasskey': 'Create new passkey',
   'recover.restart': 'The move did not go through. Create the new passkey again.',
+  'recover.keyInUse':
+    'This passkey belongs to a wallet that was already used. Delete old 21.gifts passkeys in your password manager or use another device. Then create the passkey again.',
   'recover.transferTitle': 'Move to this phone',
   'recover.transferBody':
     'This moves your account, your 21.gifts address and your whole balance to the new wallet on this phone.',
@@ -917,6 +931,7 @@ const en = {
   'wallet.balanceHeading': 'Balance',
   'wallet.connecting': 'Opening your wallet…',
   'wallet.downloading': 'Downloading wallet…',
+  'wallet.refreshing': 'Updating…',
   'wallet.balanceError': 'Your wallet could not be opened. Please try again.',
   'wallet.historyHeading': 'Payments',
   'wallet.historyEmpty': 'No payments yet.',
@@ -951,6 +966,10 @@ const en = {
   'moveFunds.start': 'Start',
   'moveFunds.addressTitle': 'Send to your 21.gifts address',
   'moveFunds.copy': 'Copy my address',
+  'moveFunds.openWallet': 'Open my other wallet',
+  'moveFunds.invoiceNote': 'Transfer to your 21.gifts account',
+  'moveFunds.openWalletFailed':
+    'Your 21.gifts wallet could not create a payment request. Try again, or copy your address.',
   'moveFunds.scanHint': 'Open your other wallet on your phone, tap Send and scan this code',
   'moveFunds.sent': 'I sent it',
   'moveFunds.waitingTitle': 'Waiting for your Bitcoin…',
@@ -1044,6 +1063,7 @@ const en = {
   'wallet.payment.total': 'Total',
   'wallet.payment.depositOnchain': 'Arrived on-chain',
   'wallet.payment.to': 'To',
+  'wallet.payment.from': 'From',
   'wallet.payment.giftOnPost': 'Gift on your post',
   'wallet.payment.gift': 'Gift',
   'wallet.payment.shop': 'Shop payment',
@@ -1205,6 +1225,13 @@ const en = {
   'view.activate': 'Activate',
   'view.alreadyClaimed': 'This profile already has a passkey. Log in instead.',
   'view.claimError': 'Could not set up a passkey. Please try again.',
+  'fond.depositTitle': 'Top up this Fond',
+  'fond.depositMethod': 'Deposit method',
+  'fond.depositLightningHint': 'Scan the code or send to this address:',
+  'fond.depositOnchainHint': 'Scan the code or send to this Bitcoin address:',
+  'fond.depositOnchainQr': 'Bitcoin address QR code',
+  'fond.depositOnchainConfirmations':
+    'On-chain deposits need confirmations on the Bitcoin network, usually 3, before they show in the balance.',
   'fond.received': 'Received',
   'fond.paidOut': 'Paid out',
   'fond.fees': 'Fees',
@@ -1224,12 +1251,15 @@ const en = {
   'forum.lawsDismiss': 'Dismiss',
   'forum.role.founder': 'Founder',
   'forum.role.moderator': 'Moderator',
+  'forum.role.director': 'Director',
   'forum.role.fond': 'Fond',
   'forum.role.softwareDeveloper': 'Software Developer',
   'forum.role.initiator': 'Initiator',
   'forum.role.verified': 'Verified',
   'forum.role.founderHint': 'This person founded 21.gifts.',
   'forum.role.moderatorHint': 'This person helps keep the living room in order.',
+  'forum.role.directorHint':
+    'This person is a member of the closed Moderators group, not a moderator.',
   'forum.role.fondHint': 'This account pays the daily gifts from the 21.gifts fund.',
   'forum.role.softwareDeveloperHint': 'This person builds 21.gifts and moderates the living room.',
   'forum.role.initiatorHint': 'This person was named an initiator.',
@@ -1501,7 +1531,13 @@ const en = {
   'notifications.seenHeading': 'Already seen',
   'notifications.unreadListLabel': 'Unread notifications',
   'notifications.seenListLabel': 'Already seen notifications',
-  'notifications.empty': 'No notifications yet.',
+  'notifications.viewLabel': 'Notification view',
+  'notifications.forYou': 'For you',
+  'notifications.livingRoom': 'Living room',
+  'notifications.forYouUnread': 'For you, {count} unread',
+  'notifications.livingRoomUnread': 'Living room, {count} unread',
+  'notifications.emptyForYou': 'Nothing for you yet.',
+  'notifications.emptyLivingRoom': 'Nothing from the living room yet.',
   'notifications.loading': 'Loading…',
   'notifications.error': 'Could not load notifications. Please try again.',
   'notifications.retry': 'Try again',
@@ -1568,6 +1604,18 @@ const en = {
   'moderate.payouts.cell.paid': '{name}, {date}, payout received',
   'moderate.payouts.cell.welcome': '{name}, {date}, welcome gift',
   'moderate.payouts.cell.both': '{name}, {date}, daily grant and welcome gift',
+  'moderate.shops.link': 'Show activity per shop',
+  'moderate.shops.heading': 'Activity per shop',
+  'moderate.shops.lead':
+    'POS charges by the till account of each shop in the last {days} UTC days. Shops without a charge in that window are marked inactive.',
+  'moderate.shops.empty': 'No shops yet.',
+  'moderate.shops.column.shop': 'Shop',
+  'moderate.shops.column.account': 'Till account',
+  'moderate.shops.column.activeDays': 'Active days',
+  'moderate.shops.column.lastCharge': 'Last charge',
+  'moderate.shops.activeDays': '{count} / {days}',
+  'moderate.shops.inactive': 'Inactive',
+  'moderate.shops.never': 'Never',
   'moderate.handbook.heading': 'Handbook',
   'moderate.handbook.tocLabel': 'Chapters',
   'moderate.handbook.login.title': '21.gifts login',
@@ -1602,7 +1650,16 @@ const en = {
   'funding.payoutToday.wallet': 'Set up your wallet to receive payouts.',
   'funding.payoutToday.recoveryShare': 'Secure your account to receive payouts.',
   'funding.payoutToday.shopPayment':
-    'You must have made at least one purchase in a 21.gifts shop today or yesterday.',
+    'Your payments in 21.gifts shops yesterday and today must add up to at least half of your daily gift.',
+  'funding.payoutToday.shopPaymentAmount':
+    'Your payments in 21.gifts shops yesterday and today must add up to at least {required}, half of your daily gift.',
+  'funding.payoutToday.shopPaymentProgress': 'Spent so far: {paid}. Still missing: {missing}.',
+  'funding.payoutToday.shopPaymentProgressWaiting':
+    'Spent so far: {paid}. {pending} is paid and waiting for the shop to receive it. It counts as soon as it arrives.',
+  'funding.payoutToday.shopPaymentProgressPending':
+    'Spent so far: {paid}. {pending} is paid and waiting for the shop to receive it. It counts as soon as it arrives. Once it has arrived, {missing} is still missing.',
+  'funding.payoutToday.shopPaymentWaiting':
+    '{pending} is paid and waiting for the shop to receive it. It counts as soon as it arrives.',
   'funding.payoutToday.mediaPost': 'You must post at least one note with a photo today.',
   'funding.payoutToday.unavailable': "Today's payout status is not available.",
   'funding.goals.link': 'Goals',
@@ -1652,6 +1709,17 @@ const en = {
   'funding.participatesSinceBy':
     'Takes part in the 21.gifts funding program since {date}, reviewed by {name}',
   'funding.applyError': 'Could not submit your application. Please try again.',
+  'funding.withdraw.application': 'Withdraw my application',
+  'funding.withdraw.leave': 'Leave the grant',
+  'funding.withdraw.applicationTitle': 'Withdraw your application?',
+  'funding.withdraw.applicationBody':
+    'A moderator will no longer review it. You can apply again later.',
+  'funding.withdraw.leaveTitle': 'Leave the grant?',
+  'funding.withdraw.leaveBody':
+    'Your daily payout stops today. Your place becomes free for someone else. You can apply again later, but a place is not guaranteed.',
+  'funding.withdraw.cancel': 'Cancel',
+  'funding.withdraw.applicationError': 'Could not withdraw your application. Please try again.',
+  'funding.withdraw.leaveError': 'Could not leave the grant. Please try again.',
   'funding.applications.heading': 'Open applications',
   'funding.applications.openCount':
     '{count, plural, one {Open application ({count})} other {Open applications ({count})}}',
@@ -1718,6 +1786,8 @@ const en = {
   'trustChain.unnamed': 'Unnamed',
   'trustChain.explainVerified':
     'Verified means a moderator met the person in real life and confirmed they are real. It is not a wallet proof.',
+  'trustChain.explainDirector':
+    'A director is in the closed Moderators group but has no moderator permission. The role is set directly; there is no proposal step.',
   'trustChain.explainModerator':
     'To become a moderator, an existing moderator proposes the person and a different moderator confirms — or a founder appoints them directly.',
   'trustChain.explainFond': 'Fond: pays the daily gifts from the 21.gifts fund.',
@@ -1792,31 +1862,11 @@ const en = {
   'homeShops.map': 'Map',
   'homeShops.table': 'Table',
   'homeShops.country': 'Country',
-  'homeShops.name': 'Name',
-  'homeShops.blockchain': 'Blockchain',
-  'homeShops.asset': 'Asset',
-  'homeShops.activity': 'Activity',
   'homeShops.all': 'All',
   'homeShops.empty': 'No locations published yet.',
   'homeShops.colName': 'Name',
   'homeShops.colLocation': 'Location',
   'homeShops.colCountry': 'Country',
-  'homeShops.colShop': 'Shop',
-  'homeShops.colProvider': 'Tech provider',
-  'homeShops.colActivity': 'Activity',
-  'homeShops.helpLabel': 'What the activity words mean',
-  'homeShops.daily': 'Daily',
-  'homeShops.weekly': 'Weekly',
-  'homeShops.monthly': 'Monthly',
-  'homeShops.idle': 'Idle',
-  'homeShops.none': 'None',
-  'homeShops.dailyHelp': 'At least 5 days with a payment within the last 7 days.',
-  'homeShops.weeklyHelp': 'Payments in the last 7 days.',
-  'homeShops.monthlyHelp': 'Payments in the last 30 days.',
-  'homeShops.idleHelp': 'No payments in the last 30 days.',
-  'homeShops.noneHelp': 'No payments recorded yet.',
-  'homeShops.hierarchy':
-    'Choosing Monthly also shows Weekly and Daily. Choosing Weekly also shows Daily.',
   'homeShops.csv': 'Download CSV',
   'homeShops.colUrl': 'URL',
   'homeShops.zoomIn': 'Zoom in',
@@ -1827,7 +1877,6 @@ const en = {
   'homeShops.closePopup': 'Close popup',
   'homeShops.mapTitle': 'Map',
   'homeShops.clusterCount': '{count, plural, one {# shop} other {# shops}}',
-  'homeShops.otherShops': 'Others',
 } as const;
 
 /** Flat dotted catalog key shared by every locale. */
@@ -1947,6 +1996,12 @@ const de = {
   'settings.heartAmountSaveError': 'Der Herz-Betrag konnte nicht gespeichert werden.',
   'settings.heartAmountSaving': 'Wird gespeichert…',
   'settings.heartAmountSaved': 'Gespeichert: {amount} pro Herz.',
+  'settings.dfxLogin': 'Bei DFX einloggen',
+  'settings.dfxLoginHint':
+    'Öffnet DFX in einem neuen Tab, angemeldet mit deinem 21.gifts Wallet, damit du Bitcoin per Banküberweisung kaufen kannst.',
+  'settings.dfxLoginBusy': 'DFX wird geöffnet…',
+  'settings.dfxLoginError':
+    'DFX konnte nicht geöffnet werden. Versuche es erneut. Wenn sich kein neuer Tab öffnet, erlaube neue Tabs für diese Seite.',
   'settings.deviceOnly': 'Auf diesem Gerät gespeichert',
   'settings.notificationSettings': 'Benachrichtigungseinstellungen',
   'wallet.backupLink': 'Wallet sichern',
@@ -2258,6 +2313,7 @@ const de = {
   'forum.hiddenNotice': 'Diese Notiz wurde von {name} am {time} ausgeblendet.',
   'forum.pay': 'Bitcoin senden',
   'forum.repayOpen': 'Kredit zurückzahlen',
+  'forum.repayCollectingOpen': 'Früh zurückzahlen oder Sammeln beenden',
   'forum.creditGiven': 'Gegeben',
   'forum.creditBack': 'Rückzahlung',
   'forum.creditBackHow': 'Jeder Anteil ist eine Bitcoin-Zahlung an diese Person.',
@@ -2318,6 +2374,7 @@ const de = {
   'loans.loadError': 'Ihre Kredite konnten nicht geladen werden.',
   'loans.none': 'Sie haben keinen Kredit zurückzuzahlen.',
   'loans.details': 'Details zur Rückzahlung',
+  'loans.collectingOpen': 'Früh zurückzahlen oder Sammeln beenden',
   'loans.dueToday': 'Heute fällig',
   'loans.dueLast': 'Heute fällig · letzte Zahlung',
   'loans.stillDue': 'Heute noch fällig',
@@ -2670,6 +2727,10 @@ const de = {
   'heldShares.qrBody':
     'Zeige diesen Code nur @{username} persönlich, damit die Person ihr Konto wiederherstellen kann.',
   'heldShares.qrLabel': 'Anteil-Code',
+  'heldShares.current': 'Aktueller Anteil',
+  'heldShares.older': 'Älterer Anteil',
+  'heldShares.olderHint':
+    'Das ist ein älterer Anteil von @{username}. Für eine Wiederherstellung gilt normalerweise der aktuelle.',
   'heldShares.unlockHint':
     'Bestätige mit deinem Passkey, um die Anteile zu öffnen, die du aufbewahrst.',
   'heldShares.unlock': 'Meine Anteile öffnen',
@@ -2723,6 +2784,8 @@ const de = {
     'Erstelle auf diesem Telefon einen neuen Passkey. Er bekommt eigene neue 12 Wörter.',
   'recover.createPasskey': 'Neuen Passkey erstellen',
   'recover.restart': 'Der Umzug hat nicht geklappt. Erstelle den neuen Passkey noch einmal.',
+  'recover.keyInUse':
+    'Dieser Passkey gehört zu einer Wallet, die schon einmal benutzt wurde. Lösche alte 21.gifts-Passkeys in deinem Passwortmanager oder nimm ein anderes Gerät. Erstelle danach den Passkey neu.',
   'recover.transferTitle': 'Auf dieses Telefon übertragen',
   'recover.transferBody':
     'Damit ziehen dein Konto, deine 21.gifts-Adresse und dein ganzes Guthaben in die neue Wallet auf diesem Telefon um.',
@@ -2791,6 +2854,7 @@ const de = {
   'wallet.balanceHeading': 'Guthaben',
   'wallet.connecting': 'Wallet wird geöffnet…',
   'wallet.downloading': 'Wallet wird heruntergeladen…',
+  'wallet.refreshing': 'Wird aktualisiert…',
   'wallet.balanceError': 'Ihre Wallet konnte nicht geöffnet werden. Bitte versuchen Sie es erneut.',
   'wallet.historyHeading': 'Zahlungen',
   'wallet.historyEmpty': 'Noch keine Zahlungen.',
@@ -2826,6 +2890,10 @@ const de = {
   'moveFunds.start': 'Los geht’s',
   'moveFunds.addressTitle': 'An deine 21.gifts-Adresse senden',
   'moveFunds.copy': 'Meine Adresse kopieren',
+  'moveFunds.openWallet': 'Mein anderes Wallet öffnen',
+  'moveFunds.invoiceNote': 'Übertrag auf dein 21.gifts-Konto',
+  'moveFunds.openWalletFailed':
+    'Dein 21.gifts-Wallet konnte keine Zahlungsanforderung erstellen. Versuche es erneut oder kopiere deine Adresse.',
   'moveFunds.scanHint':
     'Öffne dein anderes Wallet auf dem Handy, tippe auf Senden und scanne diesen Code',
   'moveFunds.sent': 'Ich habe gesendet',
@@ -2928,6 +2996,7 @@ const de = {
   'wallet.payment.total': 'Gesamt',
   'wallet.payment.depositOnchain': 'On-chain eingegangen',
   'wallet.payment.to': 'An',
+  'wallet.payment.from': 'Von',
   'wallet.payment.giftOnPost': 'Geschenk auf Ihren Beitrag',
   'wallet.payment.gift': 'Geschenk',
   'wallet.payment.shop': 'Shop-Zahlung',
@@ -3092,6 +3161,13 @@ const de = {
   'view.activate': 'Aktivieren',
   'view.alreadyClaimed': 'Dieses Profil hat bereits einen Passkey. Melden Sie sich stattdessen an.',
   'view.claimError': 'Passkey konnte nicht eingerichtet werden. Bitte versuchen Sie es erneut.',
+  'fond.depositTitle': 'Diesen Fond aufladen',
+  'fond.depositMethod': 'Einzahlungsart',
+  'fond.depositLightningHint': 'Scannen Sie den Code oder senden Sie an diese Adresse:',
+  'fond.depositOnchainHint': 'Scannen Sie den Code oder senden Sie an diese Bitcoin-Adresse:',
+  'fond.depositOnchainQr': 'QR-Code der Bitcoin-Adresse',
+  'fond.depositOnchainConfirmations':
+    'On-Chain-Einzahlungen brauchen Bestätigungen im Bitcoin-Netzwerk, meist 3, bevor sie im Kontostand erscheinen.',
   'fond.received': 'Eingenommen',
   'fond.paidOut': 'Ausgezahlt',
   'fond.fees': 'Gebühren',
@@ -3113,12 +3189,15 @@ const de = {
   'forum.lawsDismiss': 'Schließen',
   'forum.role.founder': 'Gründer',
   'forum.role.moderator': 'Moderator',
+  'forum.role.director': 'Regisseur',
   'forum.role.fond': 'Fond',
   'forum.role.softwareDeveloper': 'Software-Entwickler',
   'forum.role.initiator': 'Initiator',
   'forum.role.verified': 'Verifiziert',
   'forum.role.founderHint': 'Diese Person hat 21.gifts gegründet.',
   'forum.role.moderatorHint': 'Diese Person hilft, das Wohnzimmer in Ordnung zu halten.',
+  'forum.role.directorHint':
+    'Diese Person ist Mitglied der geschlossenen Moderatoren-Gruppe, aber kein Moderator.',
   'forum.role.fondHint': 'Dieses Konto zahlt die täglichen Geschenke aus dem 21.gifts-Fonds.',
   'forum.role.softwareDeveloperHint':
     'Diese Person entwickelt 21.gifts und moderiert das Wohnzimmer.',
@@ -3398,7 +3477,13 @@ const de = {
   'notifications.seenHeading': 'Schon gesehen',
   'notifications.unreadListLabel': 'Ungelesene Benachrichtigungen',
   'notifications.seenListLabel': 'Schon gesehene Benachrichtigungen',
-  'notifications.empty': 'Noch keine Benachrichtigungen.',
+  'notifications.viewLabel': 'Ansicht der Benachrichtigungen',
+  'notifications.forYou': 'Für dich',
+  'notifications.livingRoom': 'Wohnzimmer',
+  'notifications.forYouUnread': 'Für dich, {count} ungelesen',
+  'notifications.livingRoomUnread': 'Wohnzimmer, {count} ungelesen',
+  'notifications.emptyForYou': 'Noch nichts für dich.',
+  'notifications.emptyLivingRoom': 'Noch nichts aus dem Wohnzimmer.',
   'notifications.loading': 'Wird geladen…',
   'notifications.error':
     'Benachrichtigungen konnten nicht geladen werden. Bitte versuchen Sie es erneut.',
@@ -3472,6 +3557,18 @@ const de = {
   'moderate.payouts.cell.paid': '{name}, {date}, Auszahlung erhalten',
   'moderate.payouts.cell.welcome': '{name}, {date}, Willkommensgeschenk',
   'moderate.payouts.cell.both': '{name}, {date}, Tagesförderung und Willkommensgeschenk',
+  'moderate.shops.link': 'Aktivität pro Shop anzeigen',
+  'moderate.shops.heading': 'Aktivität pro Shop',
+  'moderate.shops.lead':
+    'Kassenbuchungen des Kassenkontos jedes Shops in den letzten {days} UTC-Tagen. Shops ohne Buchung in diesem Zeitraum sind als inaktiv markiert.',
+  'moderate.shops.empty': 'Noch keine Shops.',
+  'moderate.shops.column.shop': 'Shop',
+  'moderate.shops.column.account': 'Kassenkonto',
+  'moderate.shops.column.activeDays': 'Aktive Tage',
+  'moderate.shops.column.lastCharge': 'Letzte Buchung',
+  'moderate.shops.activeDays': '{count} / {days}',
+  'moderate.shops.inactive': 'Inaktiv',
+  'moderate.shops.never': 'Nie',
   'moderate.handbook.heading': 'Handbuch',
   'moderate.handbook.tocLabel': 'Kapitel',
   'moderate.handbook.login.title': '21.gifts-Anmeldung',
@@ -3508,7 +3605,16 @@ const de = {
   'funding.payoutToday.wallet': 'Richten Sie Ihre Wallet ein, um Auszahlungen zu erhalten.',
   'funding.payoutToday.recoveryShare': 'Sichern Sie Ihr Konto ab, um Auszahlungen zu erhalten.',
   'funding.payoutToday.shopPayment':
-    'Sie müssen heute oder gestern mindestens einen Kauf in einem 21.gifts-Shop getätigt haben.',
+    'Ihre Zahlungen in 21.gifts-Shops von gestern und heute müssen zusammen mindestens die Hälfte Ihres täglichen Geschenks ergeben.',
+  'funding.payoutToday.shopPaymentAmount':
+    'Ihre Zahlungen in 21.gifts-Shops von gestern und heute müssen zusammen mindestens {required} ergeben, die Hälfte Ihres täglichen Geschenks.',
+  'funding.payoutToday.shopPaymentProgress': 'Bisher ausgegeben: {paid}. Es fehlen noch {missing}.',
+  'funding.payoutToday.shopPaymentProgressWaiting':
+    'Bisher ausgegeben: {paid}. Sie haben {pending} bezahlt; der Shop hat den Betrag noch nicht empfangen. Er zählt, sobald er angekommen ist.',
+  'funding.payoutToday.shopPaymentProgressPending':
+    'Bisher ausgegeben: {paid}. Sie haben {pending} bezahlt; der Shop hat den Betrag noch nicht empfangen. Er zählt, sobald er angekommen ist. Danach fehlen noch {missing}.',
+  'funding.payoutToday.shopPaymentWaiting':
+    'Sie haben {pending} bezahlt; der Shop hat den Betrag noch nicht empfangen. Er zählt, sobald er angekommen ist.',
   'funding.payoutToday.mediaPost':
     'Sie müssen heute mindestens einen Beitrag mit Foto veröffentlicht haben.',
   'funding.payoutToday.unavailable': 'Der Status der heutigen Auszahlung ist nicht verfügbar.',
@@ -3565,6 +3671,19 @@ const de = {
     'Nimmt seit {date} am 21.gifts Förderprogramm teil, geprüft von {name}',
   'funding.applyError':
     'Die Bewerbung konnte nicht gesendet werden. Bitte versuchen Sie es erneut.',
+  'funding.withdraw.application': 'Meine Bewerbung zurückziehen',
+  'funding.withdraw.leave': 'Förderprogramm verlassen',
+  'funding.withdraw.applicationTitle': 'Ihre Bewerbung zurückziehen?',
+  'funding.withdraw.applicationBody':
+    'Eine Moderatorin oder ein Moderator prüft sie dann nicht mehr. Sie können sich später erneut bewerben.',
+  'funding.withdraw.leaveTitle': 'Förderprogramm verlassen?',
+  'funding.withdraw.leaveBody':
+    'Ihre tägliche Auszahlung endet heute. Ihr Platz wird für eine andere Person frei. Sie können sich später erneut bewerben, aber ein Platz ist nicht garantiert.',
+  'funding.withdraw.cancel': 'Abbrechen',
+  'funding.withdraw.applicationError':
+    'Die Bewerbung konnte nicht zurückgezogen werden. Bitte versuchen Sie es erneut.',
+  'funding.withdraw.leaveError':
+    'Das Förderprogramm konnte nicht verlassen werden. Bitte versuchen Sie es erneut.',
   'funding.applications.heading': 'Offene Bewerbungen',
   'funding.applications.openCount':
     '{count, plural, one {Offene Bewerbung ({count})} other {Offene Bewerbungen ({count})}}',
@@ -3637,6 +3756,8 @@ const de = {
   'trustChain.unnamed': 'Unbenannt',
   'trustChain.explainVerified':
     'Verifiziert bedeutet, dass eine Moderatorin oder ein Moderator die Person im echten Leben getroffen und bestätigt hat, dass sie echt ist. Das ist kein Wallet-Nachweis.',
+  'trustChain.explainDirector':
+    'Ein Regisseur ist in der geschlossenen Moderatoren-Gruppe, hat aber keine Moderationsrechte. Die Rolle wird direkt gesetzt; es gibt keinen Vorschlagsschritt.',
   'trustChain.explainModerator':
     'Um Moderatorin oder Moderator zu werden, schlägt eine bestehende Moderatorin oder ein bestehender Moderator die Person vor, und eine andere Moderatorin oder ein anderer Moderator bestätigt — oder eine Gründerperson ernennt sie direkt.',
   'trustChain.explainFond': 'Fond: Zahlt die täglichen Geschenke aus dem 21.gifts-Fonds.',
@@ -3719,31 +3840,11 @@ const de = {
   'homeShops.map': 'Karte',
   'homeShops.table': 'Tabelle',
   'homeShops.country': 'Land',
-  'homeShops.name': 'Name',
-  'homeShops.blockchain': 'Blockchain',
-  'homeShops.asset': 'Asset',
-  'homeShops.activity': 'Aktivität',
   'homeShops.all': 'Alle',
   'homeShops.empty': 'Noch keine Standorte veröffentlicht.',
   'homeShops.colName': 'Name',
   'homeShops.colLocation': 'Ort',
   'homeShops.colCountry': 'Land',
-  'homeShops.colShop': 'Shop',
-  'homeShops.colProvider': 'Tech-Anbieter',
-  'homeShops.colActivity': 'Aktivität',
-  'homeShops.helpLabel': 'Was die Aktivitätswörter bedeuten',
-  'homeShops.daily': 'Täglich',
-  'homeShops.weekly': 'Wöchentlich',
-  'homeShops.monthly': 'Monatlich',
-  'homeShops.idle': 'Ruhend',
-  'homeShops.none': 'Keine',
-  'homeShops.dailyHelp': 'An mindestens 5 Tagen eine Zahlung in den letzten 7 Tagen.',
-  'homeShops.weeklyHelp': 'Zahlungen in den letzten 7 Tagen.',
-  'homeShops.monthlyHelp': 'Zahlungen in den letzten 30 Tagen.',
-  'homeShops.idleHelp': 'Keine Zahlungen in den letzten 30 Tagen.',
-  'homeShops.noneHelp': 'Noch keine Zahlung erfasst.',
-  'homeShops.hierarchy':
-    'Monatlich zeigt auch Wöchentlich und Täglich. Wöchentlich zeigt auch Täglich.',
   'homeShops.csv': 'CSV herunterladen',
   'homeShops.colUrl': 'URL',
   'homeShops.zoomIn': 'Hineinzoomen',
@@ -3754,7 +3855,6 @@ const de = {
   'homeShops.closePopup': 'Popup schließen',
   'homeShops.mapTitle': 'Karte',
   'homeShops.clusterCount': '{count, plural, one {# Laden} other {# Läden}}',
-  'homeShops.otherShops': 'Andere',
 } satisfies Messages;
 
 const es = {
@@ -3866,6 +3966,12 @@ const es = {
   'settings.heartAmountSaveError': 'No se pudo guardar el importe del corazón.',
   'settings.heartAmountSaving': 'Guardando…',
   'settings.heartAmountSaved': 'Guardado: {amount} por corazón.',
+  'settings.dfxLogin': 'Iniciar sesión en DFX',
+  'settings.dfxLoginHint':
+    'Abre DFX en una pestaña nueva, con la sesión de tu wallet de 21.gifts, para que puedas comprar Bitcoin con una transferencia bancaria.',
+  'settings.dfxLoginBusy': 'Abriendo DFX…',
+  'settings.dfxLoginError':
+    'No se pudo abrir DFX. Inténtalo de nuevo. Si no se abre una pestaña nueva, permite las pestañas nuevas de este sitio.',
   'settings.deviceOnly': 'Guardado en este dispositivo',
   'settings.notificationSettings': 'Ajustes de notificaciones',
   'wallet.backupLink': 'Haz una copia de seguridad de tu wallet',
@@ -4173,6 +4279,7 @@ const es = {
   'forum.hiddenNotice': 'Esta nota fue ocultada por {name} el {time}.',
   'forum.pay': 'Enviar Bitcoin',
   'forum.repayOpen': 'Devolver tu préstamo',
+  'forum.repayCollectingOpen': 'Pagar antes o finalizar la recaudación',
   'forum.creditGiven': 'Aportado',
   'forum.creditBack': 'Devolución',
   'forum.creditBackHow': 'Cada parte es un pago en bitcoin a esa persona.',
@@ -4233,6 +4340,7 @@ const es = {
   'loans.loadError': 'No se pudieron cargar tus préstamos.',
   'loans.none': 'No tienes ningún préstamo que devolver.',
   'loans.details': 'Detalles de la devolución',
+  'loans.collectingOpen': 'Pagar antes o finalizar la recaudación',
   'loans.dueToday': 'Vence hoy',
   'loans.dueLast': 'Vence hoy · último pago',
   'loans.stillDue': 'Aún vence hoy',
@@ -4575,6 +4683,10 @@ const es = {
   'heldShares.qrBody':
     'Muestra este código solo a @{username} en persona, para que pueda restaurar su cuenta.',
   'heldShares.qrLabel': 'Código de la parte',
+  'heldShares.current': 'Parte actual',
+  'heldShares.older': 'Parte anterior',
+  'heldShares.olderHint':
+    'Esta es una parte anterior de @{username}. Para restaurar la cuenta, normalmente se necesita la actual.',
   'heldShares.unlockHint': 'Confirma con tu passkey para abrir las partes que guardas.',
   'heldShares.unlock': 'Abrir mis partes',
   'heldShares.opening': 'Abriendo tus partes…',
@@ -4626,6 +4738,8 @@ const es = {
     'Crea un nuevo passkey en este teléfono. Recibe sus propias 12 palabras nuevas.',
   'recover.createPasskey': 'Crear un nuevo passkey',
   'recover.restart': 'El traslado no se completó. Crea el nuevo passkey otra vez.',
+  'recover.keyInUse':
+    'Este passkey pertenece a una wallet que ya se usó. Borra los passkeys antiguos de 21.gifts en tu gestor de contraseñas o usa otro dispositivo. Después, crea el passkey otra vez.',
   'recover.transferTitle': 'Pasar a este teléfono',
   'recover.transferBody':
     'Esto pasa tu cuenta, tu dirección de 21.gifts y todo tu saldo a la nueva wallet de este teléfono.',
@@ -4695,6 +4809,7 @@ const es = {
   'wallet.balanceHeading': 'Saldo',
   'wallet.connecting': 'Abriendo tu wallet…',
   'wallet.downloading': 'Descargando la wallet…',
+  'wallet.refreshing': 'Actualizando…',
   'wallet.balanceError': 'No se pudo abrir tu wallet. Inténtalo de nuevo.',
   'wallet.historyHeading': 'Pagos',
   'wallet.historyEmpty': 'Todavía no hay pagos.',
@@ -4730,6 +4845,10 @@ const es = {
   'moveFunds.start': 'Empezar',
   'moveFunds.addressTitle': 'Envía a tu dirección de 21.gifts',
   'moveFunds.copy': 'Copiar mi dirección',
+  'moveFunds.openWallet': 'Abrir mi otra billetera',
+  'moveFunds.invoiceNote': 'Transferencia a tu cuenta de 21.gifts',
+  'moveFunds.openWalletFailed':
+    'Tu billetera de 21.gifts no pudo crear la solicitud de pago. Inténtalo de nuevo o copia tu dirección.',
   'moveFunds.scanHint': 'Abre tu otra billetera en el teléfono, toca Enviar y escanea este código',
   'moveFunds.sent': 'Ya lo envié',
   'moveFunds.waitingTitle': 'Esperando tus Bitcoin…',
@@ -4825,6 +4944,7 @@ const es = {
   'wallet.payment.total': 'Total',
   'wallet.payment.depositOnchain': 'Llegó on-chain',
   'wallet.payment.to': 'Para',
+  'wallet.payment.from': 'De',
   'wallet.payment.giftOnPost': 'Regalo en tu publicación',
   'wallet.payment.gift': 'Regalo',
   'wallet.payment.shop': 'Pago en tienda',
@@ -4988,6 +5108,13 @@ const es = {
   'view.activate': 'Activar',
   'view.alreadyClaimed': 'Este perfil ya tiene una passkey. Inicia sesión en su lugar.',
   'view.claimError': 'No se pudo configurar la passkey. Inténtalo de nuevo.',
+  'fond.depositTitle': 'Recargar este Fondo',
+  'fond.depositMethod': 'Método de depósito',
+  'fond.depositLightningHint': 'Escanea el código o envía a esta dirección:',
+  'fond.depositOnchainHint': 'Escanea el código o envía a esta dirección de Bitcoin:',
+  'fond.depositOnchainQr': 'Código QR de la dirección de Bitcoin',
+  'fond.depositOnchainConfirmations':
+    'Los depósitos on-chain necesitan confirmaciones en la red de Bitcoin, normalmente 3, antes de aparecer en el saldo.',
   'fond.received': 'Recibido',
   'fond.paidOut': 'Pagado',
   'fond.fees': 'Comisiones',
@@ -5008,12 +5135,15 @@ const es = {
   'forum.lawsDismiss': 'Cerrar',
   'forum.role.founder': 'Fundador',
   'forum.role.moderator': 'Moderador',
+  'forum.role.director': 'Director',
   'forum.role.fond': 'Fondo',
   'forum.role.softwareDeveloper': 'Desarrollador de software',
   'forum.role.initiator': 'Iniciador',
   'forum.role.verified': 'Verificado',
   'forum.role.founderHint': 'Esta persona fundó 21.gifts.',
   'forum.role.moderatorHint': 'Esta persona ayuda a mantener el salón en orden.',
+  'forum.role.directorHint':
+    'Esta persona es miembro del grupo cerrado de moderadores, pero no es moderadora.',
   'forum.role.fondHint': 'Esta cuenta paga los regalos diarios del fondo de 21.gifts.',
   'forum.role.softwareDeveloperHint': 'Esta persona desarrolla 21.gifts y modera el salón.',
   'forum.role.initiatorHint': 'Esta persona fue nombrada iniciadora.',
@@ -5286,7 +5416,13 @@ const es = {
   'notifications.seenHeading': 'Ya vistas',
   'notifications.unreadListLabel': 'Notificaciones no leídas',
   'notifications.seenListLabel': 'Notificaciones ya vistas',
-  'notifications.empty': 'Aún no hay notificaciones.',
+  'notifications.viewLabel': 'Vista de notificaciones',
+  'notifications.forYou': 'Para ti',
+  'notifications.livingRoom': 'Salón',
+  'notifications.forYouUnread': 'Para ti, {count} sin leer',
+  'notifications.livingRoomUnread': 'Salón, {count} sin leer',
+  'notifications.emptyForYou': 'Aún no hay nada para ti.',
+  'notifications.emptyLivingRoom': 'Aún no hay nada del salón.',
   'notifications.loading': 'Cargando…',
   'notifications.error': 'No se pudieron cargar las notificaciones. Inténtalo de nuevo.',
   'notifications.retry': 'Intentar de nuevo',
@@ -5353,6 +5489,18 @@ const es = {
   'moderate.payouts.cell.paid': '{name}, {date}, pago recibido',
   'moderate.payouts.cell.welcome': '{name}, {date}, regalo de bienvenida',
   'moderate.payouts.cell.both': '{name}, {date}, ayuda diaria y regalo de bienvenida',
+  'moderate.shops.link': 'Mostrar actividad por tienda',
+  'moderate.shops.heading': 'Actividad por tienda',
+  'moderate.shops.lead':
+    'Cobros en el punto de venta de la cuenta de caja de cada tienda en los últimos {days} días UTC. Las tiendas sin cobros en ese periodo aparecen como inactivas.',
+  'moderate.shops.empty': 'Todavía no hay tiendas.',
+  'moderate.shops.column.shop': 'Tienda',
+  'moderate.shops.column.account': 'Cuenta de caja',
+  'moderate.shops.column.activeDays': 'Días activos',
+  'moderate.shops.column.lastCharge': 'Último cobro',
+  'moderate.shops.activeDays': '{count} / {days}',
+  'moderate.shops.inactive': 'Inactiva',
+  'moderate.shops.never': 'Nunca',
   'moderate.handbook.heading': 'Manual',
   'moderate.handbook.tocLabel': 'Capítulos',
   'moderate.handbook.login.title': 'Inicio de sesión en 21.gifts',
@@ -5388,7 +5536,16 @@ const es = {
   'funding.payoutToday.wallet': 'Configura tu wallet para recibir pagos.',
   'funding.payoutToday.recoveryShare': 'Protege tu cuenta para recibir pagos.',
   'funding.payoutToday.shopPayment':
-    'Debes haber hecho al menos una compra en una tienda 21.gifts hoy o ayer.',
+    'Tus pagos en tiendas 21.gifts de ayer y hoy deben sumar al menos la mitad de tu regalo diario.',
+  'funding.payoutToday.shopPaymentAmount':
+    'Tus pagos en tiendas 21.gifts de ayer y hoy deben sumar al menos {required}, la mitad de tu regalo diario.',
+  'funding.payoutToday.shopPaymentProgress': 'Gastado hasta ahora: {paid}. Aún faltan {missing}.',
+  'funding.payoutToday.shopPaymentProgressWaiting':
+    'Gastado hasta ahora: {paid}. Ya pagaste {pending}; la tienda aún no ha recibido el pago. Cuenta en cuanto llegue.',
+  'funding.payoutToday.shopPaymentProgressPending':
+    'Gastado hasta ahora: {paid}. Ya pagaste {pending}; la tienda aún no ha recibido el pago. Cuenta en cuanto llegue. Cuando haya llegado, aún faltarán {missing}.',
+  'funding.payoutToday.shopPaymentWaiting':
+    'Ya pagaste {pending}; la tienda aún no ha recibido el pago. Cuenta en cuanto llegue.',
   'funding.payoutToday.mediaPost': 'Debes publicar al menos una nota con una foto hoy.',
   'funding.payoutToday.unavailable': 'El estado del pago de hoy no está disponible.',
   'funding.goals.link': 'Objetivos',
@@ -5442,6 +5599,17 @@ const es = {
   'funding.participatesSinceBy':
     'Participa en el programa de apoyo de 21.gifts desde {date}, revisado por {name}',
   'funding.applyError': 'No se pudo enviar la solicitud. Inténtalo de nuevo.',
+  'funding.withdraw.application': 'Retirar mi solicitud',
+  'funding.withdraw.leave': 'Dejar la beca',
+  'funding.withdraw.applicationTitle': '¿Retirar tu solicitud?',
+  'funding.withdraw.applicationBody':
+    'Ninguna persona moderadora la revisará. Puedes volver a solicitar la beca más adelante.',
+  'funding.withdraw.leaveTitle': '¿Dejar la beca?',
+  'funding.withdraw.leaveBody':
+    'Tu pago diario se detiene hoy. Tu plaza queda libre para otra persona. Puedes volver a solicitar la beca más adelante, pero no se garantiza una plaza.',
+  'funding.withdraw.cancel': 'Cancelar',
+  'funding.withdraw.applicationError': 'No se pudo retirar la solicitud. Inténtalo de nuevo.',
+  'funding.withdraw.leaveError': 'No se pudo dejar la beca. Inténtalo de nuevo.',
   'funding.applications.heading': 'Solicitudes abiertas',
   'funding.applications.openCount':
     '{count, plural, one {Solicitud abierta ({count})} other {Solicitudes abiertas ({count})}}',
@@ -5511,6 +5679,8 @@ const es = {
   'trustChain.unnamed': 'Sin nombre',
   'trustChain.explainVerified':
     'Verificado significa que una persona moderadora conoció a esta persona en la vida real y confirmó que es real. No es una prueba de monedero.',
+  'trustChain.explainDirector':
+    'Un director está en el grupo cerrado de moderadores, pero no tiene permisos de moderación. El rol se asigna directamente; no hay un paso de propuesta.',
   'trustChain.explainModerator':
     'Para ser moderadora o moderador, una persona moderadora existente propone a la persona y otra distinta confirma — o una persona fundadora la nombra directamente.',
   'trustChain.explainFond': 'Fondo: Paga los regalos diarios del fondo de 21.gifts.',
@@ -5591,31 +5761,11 @@ const es = {
   'homeShops.map': 'Mapa',
   'homeShops.table': 'Tabla',
   'homeShops.country': 'País',
-  'homeShops.name': 'Nombre',
-  'homeShops.blockchain': 'Blockchain',
-  'homeShops.asset': 'Activo',
-  'homeShops.activity': 'Actividad',
   'homeShops.all': 'Todos',
   'homeShops.empty': 'Aún no hay locales publicados.',
   'homeShops.colName': 'Nombre',
   'homeShops.colLocation': 'Lugar',
   'homeShops.colCountry': 'País',
-  'homeShops.colShop': 'Tienda',
-  'homeShops.colProvider': 'Proveedor técnico',
-  'homeShops.colActivity': 'Actividad',
-  'homeShops.helpLabel': 'Qué significan las palabras de actividad',
-  'homeShops.daily': 'Diario',
-  'homeShops.weekly': 'Semanal',
-  'homeShops.monthly': 'Mensual',
-  'homeShops.idle': 'Inactivo',
-  'homeShops.none': 'Ninguno',
-  'homeShops.dailyHelp': 'Al menos 5 días con un pago en los últimos 7 días.',
-  'homeShops.weeklyHelp': 'Pagos en los últimos 7 días.',
-  'homeShops.monthlyHelp': 'Pagos en los últimos 30 días.',
-  'homeShops.idleHelp': 'Ningún pago en los últimos 30 días.',
-  'homeShops.noneHelp': 'Ningún pago registrado.',
-  'homeShops.hierarchy':
-    'Mensual también muestra Semanal y Diario. Semanal también muestra Diario.',
   'homeShops.csv': 'Descargar CSV',
   'homeShops.colUrl': 'URL',
   'homeShops.zoomIn': 'Acercar',
@@ -5626,7 +5776,6 @@ const es = {
   'homeShops.closePopup': 'Cerrar el popup',
   'homeShops.mapTitle': 'Mapa',
   'homeShops.clusterCount': '{count, plural, one {# tienda} other {# tiendas}}',
-  'homeShops.otherShops': 'Otros',
 } satisfies Messages;
 
 const fil = {
@@ -5738,6 +5887,12 @@ const fil = {
   'settings.heartAmountSaveError': 'Hindi na-save ang halaga ng puso.',
   'settings.heartAmountSaving': 'Sine-save…',
   'settings.heartAmountSaved': 'Naka-save: {amount} bawat puso.',
+  'settings.dfxLogin': 'Mag-log in sa DFX',
+  'settings.dfxLoginHint':
+    'Binubuksan ang DFX sa bagong tab, naka-sign in gamit ang 21.gifts wallet mo, para makabili ka ng Bitcoin sa bank transfer.',
+  'settings.dfxLoginBusy': 'Binubuksan ang DFX…',
+  'settings.dfxLoginError':
+    'Hindi mabuksan ang DFX. Subukan ulit. Kung walang bagong tab na bumukas, payagan ang mga bagong tab para sa site na ito.',
   'settings.deviceOnly': 'Naka-save sa device na ito',
   'settings.notificationSettings': 'Mga setting ng notification',
   'wallet.backupLink': 'I-back up ang iyong wallet',
@@ -6046,6 +6201,7 @@ const fil = {
   'forum.hiddenNotice': 'Itinago ni {name} ang notang ito noong {time}.',
   'forum.pay': 'Magpadala ng Bitcoin',
   'forum.repayOpen': 'Bayaran ang iyong utang',
+  'forum.repayCollectingOpen': 'Magbayad nang maaga o tapusin ang pangongolekta',
   'forum.creditGiven': 'Naibigay',
   'forum.creditBack': 'Ibabalik',
   'forum.creditBackHow': 'Bawat bahagi ay isang bayad na bitcoin sa taong iyon.',
@@ -6106,6 +6262,7 @@ const fil = {
   'loans.loadError': 'Hindi ma-load ang mga utang mo.',
   'loans.none': 'Wala kang utang na kailangang bayaran.',
   'loans.details': 'Mga detalye ng pagbabayad',
+  'loans.collectingOpen': 'Magbayad nang maaga o tapusin ang pangongolekta',
   'loans.dueToday': 'Bayaran ngayon',
   'loans.dueLast': 'Bayaran ngayon · huling bayad',
   'loans.stillDue': 'May babayaran pa ngayon',
@@ -6453,6 +6610,10 @@ const fil = {
   'heldShares.qrBody':
     'Ipakita lang ang code na ito kay @{username} nang personal, para maibalik niya ang account niya.',
   'heldShares.qrLabel': 'Code ng bahagi',
+  'heldShares.current': 'Kasalukuyang bahagi',
+  'heldShares.older': 'Mas lumang bahagi',
+  'heldShares.olderHint':
+    'Mas lumang bahagi ito ni @{username}. Karaniwang ang kasalukuyang bahagi ang kailangan para maibalik ang account.',
   'heldShares.unlockHint':
     'Kumpirmahin gamit ang passkey mo para mabuksan ang mga bahaging itinatabi mo.',
   'heldShares.unlock': 'Buksan ang mga bahagi ko',
@@ -6504,6 +6665,8 @@ const fil = {
     'Gumawa ng bagong passkey sa teleponong ito. Magkakaroon ito ng sarili nitong bagong 12 salita.',
   'recover.createPasskey': 'Gumawa ng bagong passkey',
   'recover.restart': 'Hindi natuloy ang paglipat. Gawin ulit ang bagong passkey.',
+  'recover.keyInUse':
+    'Ang passkey na ito ay para sa wallet na nagamit na dati. Burahin ang mga lumang 21.gifts passkey sa password manager mo o gumamit ng ibang device. Pagkatapos, gawin ulit ang passkey.',
   'recover.transferTitle': 'Ilipat sa teleponong ito',
   'recover.transferBody':
     'Ililipat nito ang account mo, ang 21.gifts address mo, at ang buong balanse mo sa bagong wallet sa teleponong ito.',
@@ -6571,6 +6734,7 @@ const fil = {
   'wallet.balanceHeading': 'Balanse',
   'wallet.connecting': 'Binubuksan ang wallet mo…',
   'wallet.downloading': 'Dina-download ang wallet…',
+  'wallet.refreshing': 'Ina-update…',
   'wallet.balanceError': 'Hindi mabuksan ang wallet mo. Pakisubukan ulit.',
   'wallet.historyHeading': 'Mga bayad',
   'wallet.historyEmpty': 'Wala pang bayad.',
@@ -6606,6 +6770,10 @@ const fil = {
   'moveFunds.start': 'Simulan',
   'moveFunds.addressTitle': 'Ipadala sa iyong 21.gifts address',
   'moveFunds.copy': 'Kopyahin ang address ko',
+  'moveFunds.openWallet': 'Buksan ang aking ibang wallet',
+  'moveFunds.invoiceNote': 'Paglipat sa iyong 21.gifts account',
+  'moveFunds.openWalletFailed':
+    'Hindi nakagawa ng payment request ang iyong 21.gifts wallet. Subukan ulit, o kopyahin ang iyong address.',
   'moveFunds.scanHint':
     'Buksan ang iyong ibang wallet sa phone, i-tap ang Ipadala at i-scan ang code na ito',
   'moveFunds.sent': 'Naipadala ko na',
@@ -6703,6 +6871,7 @@ const fil = {
   'wallet.payment.total': 'Kabuuan',
   'wallet.payment.depositOnchain': 'Dumating on-chain',
   'wallet.payment.to': 'Para kay',
+  'wallet.payment.from': 'Mula kay',
   'wallet.payment.giftOnPost': 'Regalo sa post mo',
   'wallet.payment.gift': 'Regalo',
   'wallet.payment.shop': 'Bayad sa shop',
@@ -6866,6 +7035,13 @@ const fil = {
   'view.activate': 'I-activate',
   'view.alreadyClaimed': 'May passkey na ang profile na ito. Mag-log in na lang.',
   'view.claimError': 'Hindi ma-set up ang passkey. Subukan ulit.',
+  'fond.depositTitle': 'I-top up ang Fond na ito',
+  'fond.depositMethod': 'Paraan ng deposito',
+  'fond.depositLightningHint': 'I-scan ang code o magpadala sa address na ito:',
+  'fond.depositOnchainHint': 'I-scan ang code o magpadala sa Bitcoin address na ito:',
+  'fond.depositOnchainQr': 'QR code ng Bitcoin address',
+  'fond.depositOnchainConfirmations':
+    'Kailangan ng on-chain na deposito ng mga kumpirmasyon sa Bitcoin network, karaniwang 3, bago ito lumabas sa balanse.',
   'fond.received': 'Natanggap',
   'fond.paidOut': 'Naibayad',
   'fond.fees': 'Mga bayad',
@@ -6886,12 +7062,15 @@ const fil = {
   'forum.lawsDismiss': 'Isara',
   'forum.role.founder': 'Tagapagtatag',
   'forum.role.moderator': 'Moderator',
+  'forum.role.director': 'Direktor',
   'forum.role.fond': 'Fond',
   'forum.role.softwareDeveloper': 'Developer ng software',
   'forum.role.initiator': 'Initiator',
   'forum.role.verified': 'Verified',
   'forum.role.founderHint': 'Ang taong ito ang nagtatag ng 21.gifts.',
   'forum.role.moderatorHint': 'Tumutulong ang taong ito na panatilihing maayos ang living room.',
+  'forum.role.directorHint':
+    'Kasapi ang taong ito ng saradong grupo ng mga moderator, pero hindi siya moderator.',
   'forum.role.fondHint':
     'Binabayaran ng account na ito ang mga araw-araw na regalo mula sa pondo ng 21.gifts.',
   'forum.role.softwareDeveloperHint':
@@ -7172,7 +7351,13 @@ const fil = {
   'notifications.seenHeading': 'Nabasa na',
   'notifications.unreadListLabel': 'Mga abisong hindi pa nababasa',
   'notifications.seenListLabel': 'Mga abisong nabasa na',
-  'notifications.empty': 'Wala pang mga abiso.',
+  'notifications.viewLabel': 'View ng mga abiso',
+  'notifications.forYou': 'Para sa iyo',
+  'notifications.livingRoom': 'Living room',
+  'notifications.forYouUnread': 'Para sa iyo, {count} hindi pa nababasa',
+  'notifications.livingRoomUnread': 'Living room, {count} hindi pa nababasa',
+  'notifications.emptyForYou': 'Wala pang para sa iyo.',
+  'notifications.emptyLivingRoom': 'Wala pang mula sa living room.',
   'notifications.loading': 'Naglo-load…',
   'notifications.error': 'Hindi ma-load ang mga abiso. Subukan ulit.',
   'notifications.retry': 'Subukan ulit',
@@ -7238,6 +7423,18 @@ const fil = {
   'moderate.payouts.cell.paid': '{name}, {date}, natanggap ang bayad',
   'moderate.payouts.cell.welcome': '{name}, {date}, welcome gift',
   'moderate.payouts.cell.both': '{name}, {date}, araw-araw na grant at welcome gift',
+  'moderate.shops.link': 'Ipakita ang aktibidad bawat tindahan',
+  'moderate.shops.heading': 'Aktibidad bawat tindahan',
+  'moderate.shops.lead':
+    'Mga singil sa POS ng till account ng bawat tindahan sa huling {days} araw (UTC). Minarkahang hindi aktibo ang mga tindahang walang singil sa panahong iyon.',
+  'moderate.shops.empty': 'Wala pang tindahan.',
+  'moderate.shops.column.shop': 'Tindahan',
+  'moderate.shops.column.account': 'Till account',
+  'moderate.shops.column.activeDays': 'Aktibong araw',
+  'moderate.shops.column.lastCharge': 'Huling singil',
+  'moderate.shops.activeDays': '{count} / {days}',
+  'moderate.shops.inactive': 'Hindi aktibo',
+  'moderate.shops.never': 'Hindi pa',
   'moderate.handbook.heading': 'Handbook',
   'moderate.handbook.tocLabel': 'Mga kabanata',
   'moderate.handbook.login.title': 'Pag-login sa 21.gifts',
@@ -7274,7 +7471,16 @@ const fil = {
   'funding.payoutToday.wallet': 'I-set up ang wallet mo para makatanggap ng mga payout.',
   'funding.payoutToday.recoveryShare': 'I-secure ang account mo para makatanggap ng mga payout.',
   'funding.payoutToday.shopPayment':
-    'Kailangan na nakabili ka nang kahit isang beses sa isang 21.gifts shop ngayong araw o kahapon.',
+    'Ang mga bayad mo sa mga 21.gifts shop kahapon at ngayong araw ay dapat umabot nang hindi bababa sa kalahati ng iyong araw-araw na gift.',
+  'funding.payoutToday.shopPaymentAmount':
+    'Ang mga bayad mo sa mga 21.gifts shop kahapon at ngayong araw ay dapat umabot nang hindi bababa sa {required}, ang kalahati ng iyong araw-araw na gift.',
+  'funding.payoutToday.shopPaymentProgress': 'Nagastos mo na: {paid}. Kulang pa ng {missing}.',
+  'funding.payoutToday.shopPaymentProgressWaiting':
+    'Nagastos mo na: {paid}. Bayad na ang {pending} at hinihintay na matanggap ng shop. Mabibilang ito sa sandaling dumating.',
+  'funding.payoutToday.shopPaymentProgressPending':
+    'Nagastos mo na: {paid}. Bayad na ang {pending} at hinihintay na matanggap ng shop. Mabibilang ito sa sandaling dumating. Kapag dumating na ito, kulang pa ng {missing}.',
+  'funding.payoutToday.shopPaymentWaiting':
+    'Bayad na ang {pending} at hinihintay na matanggap ng shop. Mabibilang ito sa sandaling dumating.',
   'funding.payoutToday.mediaPost':
     'Kailangan kang mag-post ng kahit isang nota na may larawan ngayong araw.',
   'funding.payoutToday.unavailable': 'Hindi available ang status ng payout ngayong araw.',
@@ -7329,6 +7535,17 @@ const fil = {
   'funding.participatesSinceBy':
     'Kasali sa programa ng tulong ng 21.gifts mula noong {date}, sinuri ni {name}',
   'funding.applyError': 'Hindi maipasa ang iyong aplikasyon. Subukan ulit.',
+  'funding.withdraw.application': 'Bawiin ang aking aplikasyon',
+  'funding.withdraw.leave': 'Umalis sa grant',
+  'funding.withdraw.applicationTitle': 'Bawiin ang iyong aplikasyon?',
+  'funding.withdraw.applicationBody':
+    'Hindi na ito susuriin ng isang moderator. Maaari kang mag-apply ulit sa ibang pagkakataon.',
+  'funding.withdraw.leaveTitle': 'Umalis sa grant?',
+  'funding.withdraw.leaveBody':
+    'Titigil ngayong araw ang iyong araw-araw na payout. Magiging bakante ang iyong puwesto para sa iba. Maaari kang mag-apply ulit sa ibang pagkakataon, pero hindi garantisado ang puwesto.',
+  'funding.withdraw.cancel': 'Kanselahin',
+  'funding.withdraw.applicationError': 'Hindi mabawi ang iyong aplikasyon. Subukan ulit.',
+  'funding.withdraw.leaveError': 'Hindi makaalis sa grant. Subukan ulit.',
   'funding.applications.heading': 'Mga bukas na aplikasyon',
   'funding.applications.openCount':
     '{count, plural, one {Bukas na aplikasyon ({count})} other {Mga bukas na aplikasyon ({count})}}',
@@ -7397,6 +7614,8 @@ const fil = {
   'trustChain.unnamed': 'Walang pangalan',
   'trustChain.explainVerified':
     'Ang Verified ay nangangahulugang isang moderator ang nakilala ang tao sa totoo at kinumpirmang totoo siya. Hindi ito patunay ng wallet.',
+  'trustChain.explainDirector':
+    'Ang Direktor ay kasapi ng saradong grupo ng mga moderator, pero wala siyang pahintulot ng moderator. Direktang itinatakda ang tungkulin; walang hakbang ng panukala.',
   'trustChain.explainModerator':
     'Para maging moderator, nagmumungkahi ang isang kasalukuyang moderator at ibang moderator ang kumukumpirma — o diretsong itinatalaga sila ng founder.',
   'trustChain.explainFond':
@@ -7478,31 +7697,11 @@ const fil = {
   'homeShops.map': 'Mapa',
   'homeShops.table': 'Talaan',
   'homeShops.country': 'Bansa',
-  'homeShops.name': 'Pangalan',
-  'homeShops.blockchain': 'Blockchain',
-  'homeShops.asset': 'Asset',
-  'homeShops.activity': 'Aktibidad',
   'homeShops.all': 'Lahat',
   'homeShops.empty': 'Wala pang nailathalang lokasyon.',
   'homeShops.colName': 'Pangalan',
   'homeShops.colLocation': 'Lugar',
   'homeShops.colCountry': 'Bansa',
-  'homeShops.colShop': 'Tindahan',
-  'homeShops.colProvider': 'Tech provider',
-  'homeShops.colActivity': 'Aktibidad',
-  'homeShops.helpLabel': 'Kahulugan ng mga salita ng aktibidad',
-  'homeShops.daily': 'Araw-araw',
-  'homeShops.weekly': 'Lingguhan',
-  'homeShops.monthly': 'Buwanan',
-  'homeShops.idle': 'Tahimik',
-  'homeShops.none': 'Wala',
-  'homeShops.dailyHelp': 'May bayad sa hindi bababa sa 5 araw sa loob ng huling 7 araw.',
-  'homeShops.weeklyHelp': 'May mga bayad sa huling 7 araw.',
-  'homeShops.monthlyHelp': 'May mga bayad sa huling 30 araw.',
-  'homeShops.idleHelp': 'Walang bayad sa huling 30 araw.',
-  'homeShops.noneHelp': 'Wala pang naitalang bayad.',
-  'homeShops.hierarchy':
-    'Kasama sa Buwanan ang Lingguhan at Araw-araw. Kasama sa Lingguhan ang Araw-araw.',
   'homeShops.csv': 'I-download ang CSV',
   'homeShops.colUrl': 'URL',
   'homeShops.zoomIn': 'I-zoom in',
@@ -7513,7 +7712,6 @@ const fil = {
   'homeShops.closePopup': 'Isara ang popup',
   'homeShops.mapTitle': 'Mapa',
   'homeShops.clusterCount': '{count, plural, one {# tindahan} other {# mga tindahan}}',
-  'homeShops.otherShops': 'Iba pa',
 } satisfies Messages;
 
 /**

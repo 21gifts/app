@@ -79,8 +79,9 @@ declare global {
        */
       NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE?: string;
       /**
-       * Docker build-arg / CI deploy run number consumed by `next.config.ts`
-       * when baking `NEXT_PUBLIC_APP_VERSION`. Not an `entrypoint.sh` placeholder.
+       * Docker build-arg consumed by `next.config.ts` when baking
+       * `NEXT_PUBLIC_APP_VERSION`; the production build passes the commit SHA.
+       * Not an `entrypoint.sh` placeholder.
        */
       APP_VERSION?: string;
       /**

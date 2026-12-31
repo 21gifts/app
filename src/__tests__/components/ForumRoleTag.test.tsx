@@ -8,9 +8,10 @@ afterEach(() => {
 });
 
 describe('forumTaggedRole', () => {
-  it('returns only the six tagged roles', () => {
+  it('returns only the seven tagged roles', () => {
     expect(forumTaggedRole('founder')).toBe('founder');
     expect(forumTaggedRole('moderator')).toBe('moderator');
+    expect(forumTaggedRole('director')).toBe('director');
     expect(forumTaggedRole('fond')).toBe('fond');
     expect(forumTaggedRole('software_developer')).toBe('software_developer');
     expect(forumTaggedRole('initiator')).toBe('initiator');
@@ -49,6 +50,51 @@ describe('ForumRoleTag', () => {
     expect(screen.getByRole('button', { name: 'Software Developer' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Verified' })).toBeNull();
   });
+});
+
+const DIRECTOR_COPY = [
+  {
+    locale: 'en',
+    label: 'Director',
+    hint: 'This person is a member of the closed Moderators group, not a moderator.',
+  },
+  {
+    locale: 'de',
+    label: 'Regisseur',
+    hint: 'Diese Person ist Mitglied der geschlossenen Moderatoren-Gruppe, aber kein Moderator.',
+  },
+  {
+    locale: 'es',
+    label: 'Director',
+    hint: 'Esta persona es miembro del grupo cerrado de moderadores, pero no es moderadora.',
+  },
+  {
+    locale: 'fil',
+    label: 'Direktor',
+    hint: 'Kasapi ang taong ito ng saradong grupo ng mga moderator, pero hindi siya moderator.',
+  },
+] as const;
+
+describe('director tag', () => {
+  it.each(DIRECTOR_COPY)(
+    'draws the $locale Director pill and its hint',
+    ({ locale, label, hint }) => {
+      const onToggle = vi.fn();
+      renderWithLocale(
+        <>
+          <ForumRoleTag role="director" expanded={true} onToggle={onToggle} />
+          <ForumRoleHint role="director" />
+        </>,
+        locale,
+      );
+      const pill = screen.getByRole('button', { name: label });
+      expect(pill.getAttribute('aria-expanded')).toBe('true');
+      expect(screen.getByText(hint)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Moderator' })).toBeNull();
+      fireEvent.click(pill);
+      expect(onToggle).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 describe('ForumRoleHint', () => {

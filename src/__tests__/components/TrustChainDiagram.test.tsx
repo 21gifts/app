@@ -271,6 +271,22 @@ describe('TrustChainDiagram', () => {
     expect(screen.queryByText('Verified')).toBeNull();
   });
 
+  it('shows the Director label for a director node', () => {
+    renderWithLocale(
+      <TrustChainDiagram
+        chain={{
+          nodes: [
+            { id: 'm', name: 'Severin', role: 'moderator' },
+            { id: 'd', name: 'Dora', role: 'director' },
+          ],
+          edges: [{ from: 'm', to: 'd', kind: 'verify' }],
+        }}
+      />,
+    );
+    expect(screen.getByText('Director')).toBeTruthy();
+    expect(screen.queryByText('Verified')).toBeNull();
+  });
+
   it('shows the Fond label for a fond node', () => {
     renderWithLocale(
       <TrustChainDiagram

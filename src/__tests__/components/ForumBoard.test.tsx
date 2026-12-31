@@ -3956,12 +3956,13 @@ describe('ForumBoard', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('shows Founder, Moderator, Fond, Software Developer, Initiator, and Verified tags', () => {
+  it('shows Founder, Moderator, Director, Fond, Software Developer, Initiator, and Verified tags', () => {
     renderWithLocale(
       <ForumBoard
         messages={[
           { ...SAMPLE, id: 'm-founder', role: 'founder' },
           { ...SAMPLE, id: 'm-mod', name: 'Bob', role: 'moderator' },
+          { ...SAMPLE, id: 'm-dir', name: 'Dora', role: 'director' },
           { ...SAMPLE, id: 'm-fond', name: 'Fiona', role: 'fond' },
           { ...SAMPLE, id: 'm-dev', name: 'Dev', role: 'software_developer' },
           { ...SAMPLE, id: 'm-init', name: 'Ivy', role: 'initiator' },
@@ -3981,10 +3982,16 @@ describe('ForumBoard', () => {
     );
     expect(screen.getByRole('button', { name: 'Founder' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Moderator' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Director' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Fond' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Software Developer' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Initiator' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Verified' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Director' }));
+    expect(screen.getByRole('status').textContent).toBe(
+      'This person is a member of the closed Moderators group, not a moderator.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Director' }));
     fireEvent.click(screen.getByRole('button', { name: 'Fond' }));
     expect(screen.getByRole('status').textContent).toBe(
       'This account pays the daily gifts from the 21.gifts fund.',
@@ -4175,7 +4182,7 @@ describe('ForumBoard', () => {
     expect(screen.getByRole('status').textContent).toContain('not paid back');
   });
 
-  it("shows the loan repayment link only for the viewer's own funded live credit", () => {
+  it("shows funded and collecting repayment links only for the viewer's own live credit", () => {
     const funded = {
       ...SAMPLE,
       accountId: 'acc-ada',
@@ -4213,9 +4220,12 @@ describe('ForumBoard', () => {
     rerender(board({ ...funded, accountId: 'acc-bob' }));
     expect(screen.queryByRole('link', { name: 'Repay your loan' })).toBeNull();
     rerender(board({ ...funded, sats: 20999 }));
-    expect(screen.queryByRole('link', { name: 'Repay your loan' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Pay early or end collecting' })).toBeTruthy();
+    rerender(board({ ...funded, sats: 20999, goalClosedAt: '2026-10-03T10:00:00.000Z' }));
+    expect(screen.getByRole('link', { name: 'Repay your loan' })).toBeTruthy();
     rerender(board({ ...funded, deletedAt: '2026-08-29T15:00:00.000Z' }));
     expect(screen.queryByRole('link', { name: 'Repay your loan' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Pay early or end collecting' })).toBeNull();
   });
 
   it('shows a #Shop pill on a top-level shop note and hides the raw hashtag', () => {

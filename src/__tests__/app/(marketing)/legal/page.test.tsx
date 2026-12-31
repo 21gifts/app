@@ -84,7 +84,7 @@ describe('LegalPage', () => {
     const { container } = render(<LegalPage />);
     const text = (container.textContent ?? '').replace(/\s+/g, ' ');
     expect(text).toContain(
-      'If another member chose you to keep a part for them, the application encrypts that part in your browser with a key from your own 12 recovery words and 21.gifts stores it with your account until you delete it. 21.gifts cannot read it and does not know whose part it is.',
+      'If another member chose you to keep a part for them, the application encrypts that part in your browser with a key from your own 12 recovery words and 21.gifts stores it with your account until you delete it. 21.gifts cannot read it; it stores only the account id of the member whose part it is.',
     );
     expect(text).not.toContain('stores that share in localStorage');
     expect(text).toContain(

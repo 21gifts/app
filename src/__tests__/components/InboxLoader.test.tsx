@@ -261,13 +261,32 @@ describe('InboxLoader', () => {
     expect(screen.queryByText('21.gifts')).toBeNull();
   });
 
-  it('hides the origin filter for a verified member', async () => {
-    useAuthStore.setState({ session: 'sess', account: { ...account, role: 'verified' } });
-    listMock.mockResolvedValue([THREAD]);
-    renderWithLocale(<InboxLoader />);
-    expect(await screen.findByText('21.gifts')).toBeTruthy();
-    expect(screen.queryByRole('group', { name: 'Conversation type' })).toBeNull();
-  });
+  it.each(['verified', 'director'] as const)(
+    'hides the origin filter for a %s member',
+    async (role) => {
+      useAuthStore.setState({ session: 'sess', account: { ...account, role } });
+      listMock.mockResolvedValue([THREAD]);
+      renderWithLocale(<InboxLoader />);
+      expect(await screen.findByText('21.gifts')).toBeTruthy();
+      expect(screen.queryByRole('group', { name: 'Conversation type' })).toBeNull();
+    },
+  );
+
+  it.each(['basis', 'verified'] as const)(
+    'opens an unlisted PM for a %s without the staff-room lookup',
+    async (role) => {
+      useAuthStore.setState({ session: 'sess', account: { ...account, role } });
+      searchParams.set('c', 'missing');
+      listMock.mockResolvedValue([THREAD]);
+      threadMock.mockResolvedValue(conversationPage([MESSAGE]));
+      renderWithLocale(<InboxLoader />);
+      expect(await screen.findByLabelText('Your message')).toBeTruthy();
+      await waitFor(() => {
+        expect(threadMock).toHaveBeenCalledWith('sess', 'missing');
+      });
+      expect(groupMock).not.toHaveBeenCalled();
+    },
+  );
 
   it('clears thread state when ?c= changes', async () => {
     searchParams.set('c', 'conv-1');
@@ -1407,7 +1426,7 @@ describe('InboxLoader', () => {
     expect(screen.queryByText('Hello mods')).toBeNull();
   });
 
-  it.each(['founder', 'moderator'] as const)(
+  it.each(['founder', 'moderator', 'director'] as const)(
     'opens an unlisted PM for a %s after the staff-room id differs',
     async (role) => {
       useAuthStore.setState({
@@ -1426,7 +1445,7 @@ describe('InboxLoader', () => {
     },
   );
 
-  it.each(['founder', 'moderator'] as const)(
+  it.each(['founder', 'moderator', 'director'] as const)(
     'shows neutral loading, not the list, while the staff-room lookup runs as %s',
     async (role) => {
       useAuthStore.setState({
@@ -1458,7 +1477,7 @@ describe('InboxLoader', () => {
     },
   );
 
-  it.each(['founder', 'moderator'] as const)(
+  it.each(['founder', 'moderator', 'director'] as const)(
     'opens an unlisted PM when the staff-room fetch fails as %s',
     async (role) => {
       useAuthStore.setState({
@@ -1477,7 +1496,7 @@ describe('InboxLoader', () => {
     },
   );
 
-  it.each(['founder', 'moderator'] as const)(
+  it.each(['founder', 'moderator', 'director'] as const)(
     'does not open an unlisted staff-room id for a %s',
     async (role) => {
       useAuthStore.setState({

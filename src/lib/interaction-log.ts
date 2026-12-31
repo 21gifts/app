@@ -10,6 +10,7 @@ export type InteractionName =
   | 'payment_sent'
   | 'payment_failed'
   | 'wallet_open_failed'
+  | 'wallet_opened'
   | 'payment_received_seen'
   | 'pos_charge_created'
   | 'pos_charge_paid_seen'
@@ -116,6 +117,7 @@ const encoder = new TextEncoder();
 const SEPARATE_EVENTS: Partial<Record<InteractionName, string>> = {
   payment_failed: 'payment-failures',
   wallet_open_failed: 'payment-failures',
+  wallet_opened: 'wallet-opened',
   wallet_tour_shown: 'wallet-intro',
   wallet_tour_step: 'wallet-intro',
   wallet_tour_done: 'wallet-intro',

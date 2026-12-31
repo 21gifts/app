@@ -3,14 +3,24 @@ import { LOCALES } from '@/lib/locale';
 import { catalogs, getCatalog } from '@/lib/messages';
 
 describe('getCatalog', () => {
-  it('capitalizes the English shop filter label', () => {
-    expect(getCatalog('en')['homeShops.otherShops']).toBe('Others');
-  });
-
   it('calls a Filipino forum note a nota in the daily payout instruction', () => {
     expect(getCatalog('fil')['funding.payoutToday.mediaPost']).toBe(
       'Kailangan kang mag-post ng kahit isang nota na may larawan ngayong araw.',
     );
+  });
+
+  it('names every amount of a shop payment on its way in every locale', () => {
+    for (const catalog of Object.values(catalogs)) {
+      const slots = (key: keyof typeof catalog): string[] =>
+        [...catalog[key].matchAll(/\{(\w+)\}/g)].map((match) => match[1] ?? '').sort();
+      expect(slots('funding.payoutToday.shopPaymentProgressWaiting')).toEqual(['paid', 'pending']);
+      expect(slots('funding.payoutToday.shopPaymentProgressPending')).toEqual([
+        'missing',
+        'paid',
+        'pending',
+      ]);
+      expect(slots('funding.payoutToday.shopPaymentWaiting')).toEqual(['pending']);
+    }
   });
 
   it('keeps the same key set in every locale catalog', () => {
@@ -145,6 +155,47 @@ describe('getCatalog', () => {
       expect(catalog['wallet.phraseWarning'], `${locale}.wallet.phraseWarning`).toContain('12');
     }
     expect(getCatalog('en')['wallet.phraseWarning']).toContain('whole account');
+  });
+
+  it('keeps the DFX login copy and never calls DFX a wallet', () => {
+    expect(getCatalog('en')['settings.dfxLogin']).toBe('Log in at DFX');
+    expect(getCatalog('de')['settings.dfxLogin']).toBe('Bei DFX einloggen');
+    expect(getCatalog('es')['settings.dfxLogin']).toBe('Iniciar sesión en DFX');
+    expect(getCatalog('fil')['settings.dfxLogin']).toBe('Mag-log in sa DFX');
+    expect(getCatalog('en')['settings.dfxLoginHint']).toBe(
+      'Opens DFX in a new tab, signed in with your 21.gifts wallet, so you can buy Bitcoin with a bank transfer.',
+    );
+    expect(getCatalog('de')['settings.dfxLoginHint']).toBe(
+      'Öffnet DFX in einem neuen Tab, angemeldet mit deinem 21.gifts Wallet, damit du Bitcoin per Banküberweisung kaufen kannst.',
+    );
+    expect(getCatalog('es')['settings.dfxLoginHint']).toBe(
+      'Abre DFX en una pestaña nueva, con la sesión de tu wallet de 21.gifts, para que puedas comprar Bitcoin con una transferencia bancaria.',
+    );
+    expect(getCatalog('fil')['settings.dfxLoginHint']).toBe(
+      'Binubuksan ang DFX sa bagong tab, naka-sign in gamit ang 21.gifts wallet mo, para makabili ka ng Bitcoin sa bank transfer.',
+    );
+    expect(getCatalog('en')['settings.dfxLoginBusy']).toBe('Opening DFX…');
+    expect(getCatalog('de')['settings.dfxLoginBusy']).toBe('DFX wird geöffnet…');
+    expect(getCatalog('es')['settings.dfxLoginBusy']).toBe('Abriendo DFX…');
+    expect(getCatalog('fil')['settings.dfxLoginBusy']).toBe('Binubuksan ang DFX…');
+    expect(getCatalog('en')['settings.dfxLoginError']).toBe(
+      'DFX could not be opened. Try again. If no new tab opens, allow new tabs for this site.',
+    );
+    expect(getCatalog('de')['settings.dfxLoginError']).toBe(
+      'DFX konnte nicht geöffnet werden. Versuche es erneut. Wenn sich kein neuer Tab öffnet, erlaube neue Tabs für diese Seite.',
+    );
+    expect(getCatalog('es')['settings.dfxLoginError']).toBe(
+      'No se pudo abrir DFX. Inténtalo de nuevo. Si no se abre una pestaña nueva, permite las pestañas nuevas de este sitio.',
+    );
+    expect(getCatalog('fil')['settings.dfxLoginError']).toBe(
+      'Hindi mabuksan ang DFX. Subukan ulit. Kung walang bagong tab na bumukas, payagan ang mga bagong tab para sa site na ito.',
+    );
+    for (const locale of LOCALES) {
+      const hint = getCatalog(locale)['settings.dfxLoginHint'].toLowerCase();
+      expect(hint, locale).not.toContain('dfx wallet');
+      expect(hint, locale).not.toContain('dfx-wallet');
+      expect(hint, locale).not.toContain('monedero dfx');
+    }
   });
 
   it('prefixes home.step2BodyAfter with a period in every locale', () => {

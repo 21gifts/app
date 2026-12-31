@@ -82,6 +82,10 @@ export function TrustChainScreen({
           <p className="mt-2 text-app-muted">{t('trustChain.explainVerified')}</p>
         </div>
         <div>
+          <h2 className="text-xl font-semibold">{t('forum.role.director')}</h2>
+          <p className="mt-2 text-app-muted">{t('trustChain.explainDirector')}</p>
+        </div>
+        <div>
           <h2 className="text-xl font-semibold">{t('forum.role.moderator')}</h2>
           <p className="mt-2 text-app-muted">{t('trustChain.explainModerator')}</p>
         </div>

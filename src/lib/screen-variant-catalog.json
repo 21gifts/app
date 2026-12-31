@@ -78,63 +78,15 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
-    "id": "/:shops-blockchain",
-    "label": "/ shops-blockchain",
-    "visual": "state-root-shops-blockchain",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-asset",
-    "label": "/ shops-asset",
-    "visual": "state-root-shops-asset",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-activity",
-    "label": "/ shops-activity",
-    "visual": "state-root-shops-activity",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
     "id": "/:shops-country-open",
     "label": "/ shops-country-open",
     "visual": "state-root-shops-country-open",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
-    "id": "/:shops-name-open",
-    "label": "/ shops-name-open",
-    "visual": "state-root-shops-name-open",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
     "id": "/:shops-country-selected",
     "label": "/ shops-country-selected",
     "visual": "state-root-shops-country-selected",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-name-selected",
-    "label": "/ shops-name-selected",
-    "visual": "state-root-shops-name-selected",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-blockchain-selected",
-    "label": "/ shops-blockchain-selected",
-    "visual": "state-root-shops-blockchain-selected",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-asset-selected",
-    "label": "/ shops-asset-selected",
-    "visual": "state-root-shops-asset-selected",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-activity-selected",
-    "label": "/ shops-activity-selected",
-    "visual": "state-root-shops-activity-selected",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -168,30 +120,6 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
-    "id": "/:shops-sorted-shop-asc",
-    "label": "/ shops-sorted-shop-asc",
-    "visual": "state-root-shops-sorted-shop-asc",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-sorted-shop-desc",
-    "label": "/ shops-sorted-shop-desc",
-    "visual": "state-root-shops-sorted-shop-desc",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-sorted-activity-asc",
-    "label": "/ shops-sorted-activity-asc",
-    "visual": "state-root-shops-sorted-activity-asc",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-sorted-activity-desc",
-    "label": "/ shops-sorted-activity-desc",
-    "visual": "state-root-shops-sorted-activity-desc",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
     "id": "/:shops-marker",
     "label": "/ shops-marker",
     "visual": "state-root-shops-marker",
@@ -219,12 +147,6 @@
     "id": "/:shops-attribution",
     "label": "/ shops-attribution",
     "visual": "state-root-shops-attribution",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/:shops-help",
-    "label": "/ shops-help",
-    "visual": "state-root-shops-help",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -573,6 +495,12 @@
     "id": "/wallet:balance-downloading",
     "label": "/wallet balance-downloading",
     "visual": "state-wallet-balance-downloading",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:balance-refreshing",
+    "label": "/wallet balance-refreshing",
+    "visual": "state-wallet-balance-refreshing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -978,6 +906,90 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/wallet:loans-collecting",
+    "label": "/wallet loans-collecting",
+    "visual": "state-wallet-loans-collecting",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:loans-collecting-open",
+    "label": "/wallet loans-collecting-open",
+    "visual": "state-wallet-loans-collecting-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:loans-collecting-sunday",
+    "label": "/wallet loans-collecting-sunday",
+    "visual": "state-wallet-loans-collecting-sunday",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:loans-collecting-sunday-open",
+    "label": "/wallet loans-collecting-sunday-open",
+    "visual": "state-wallet-loans-collecting-sunday-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:loans-closed-underfunded",
+    "label": "/wallet loans-closed-underfunded",
+    "visual": "state-wallet-loans-closed-underfunded",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:loans-closed-underfunded-open",
+    "label": "/wallet loans-closed-underfunded-open",
+    "visual": "state-wallet-loans-closed-underfunded-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:loans-closed-underfunded-sunday",
+    "label": "/wallet loans-closed-underfunded-sunday",
+    "visual": "state-wallet-loans-closed-underfunded-sunday",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:loans-closed-underfunded-sunday-open",
+    "label": "/wallet loans-closed-underfunded-sunday-open",
+    "visual": "state-wallet-loans-closed-underfunded-sunday-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:loans-due-no-rate",
+    "label": "/wallet loans-due-no-rate",
+    "visual": "state-wallet-loans-due-no-rate",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:loans-due-no-rate-open",
+    "label": "/wallet loans-due-no-rate-open",
+    "visual": "state-wallet-loans-due-no-rate-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:loans-waiting-no-rate",
+    "label": "/wallet loans-waiting-no-rate",
+    "visual": "state-wallet-loans-waiting-no-rate",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:loans-waiting-no-rate-open",
+    "label": "/wallet loans-waiting-no-rate-open",
+    "visual": "state-wallet-loans-waiting-no-rate-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:loans-next-no-rate",
+    "label": "/wallet loans-next-no-rate",
+    "visual": "state-wallet-loans-next-no-rate",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:loans-next-no-rate-open",
+    "label": "/wallet loans-next-no-rate-open",
+    "visual": "state-wallet-loans-next-no-rate-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/wallet:loans-multi",
     "label": "/wallet loans-multi",
     "visual": "state-wallet-loans-multi",
@@ -1062,6 +1074,18 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/wallet:move-address-minting",
+    "label": "/wallet move-address-minting",
+    "visual": "state-wallet-move-address-minting",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:move-address-error",
+    "label": "/wallet move-address-error",
+    "visual": "state-wallet-move-address-error",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/wallet:move-waiting",
     "label": "/wallet move-waiting",
     "visual": "state-wallet-move-waiting",
@@ -1131,6 +1155,54 @@
     "id": "/wallet/payment:heart-payment-open",
     "label": "/wallet/payment heart-payment-open",
     "visual": "state-wallet-payment-heart-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet/payment:received-member-unknown",
+    "label": "/wallet/payment received-member-unknown",
+    "visual": "state-wallet-payment-received-member-unknown",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet/payment:received-member-unknown-open",
+    "label": "/wallet/payment received-member-unknown-open",
+    "visual": "state-wallet-payment-received-member-unknown-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet/payment:sent-member-unknown",
+    "label": "/wallet/payment sent-member-unknown",
+    "visual": "state-wallet-payment-sent-member-unknown",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet/payment:sent-member-unknown-open",
+    "label": "/wallet/payment sent-member-unknown-open",
+    "visual": "state-wallet-payment-sent-member-unknown-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet/payment:received-from-member",
+    "label": "/wallet/payment received-from-member",
+    "visual": "state-wallet-payment-received-from-member",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet/payment:received-from-member-open",
+    "label": "/wallet/payment received-from-member-open",
+    "visual": "state-wallet-payment-received-from-member-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet/payment:sent-to-member",
+    "label": "/wallet/payment sent-to-member",
+    "visual": "state-wallet-payment-sent-to-member",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet/payment:sent-to-member-open",
+    "label": "/wallet/payment sent-to-member-open",
+    "visual": "state-wallet-payment-sent-to-member-open",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -1752,6 +1824,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/loans/repay:pay-more-all-waiting",
+    "label": "/loans/repay pay-more-all-waiting",
+    "visual": "state-loans-repay-pay-more-all-waiting",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/loans/repay:pay-more-unconfirmed",
     "label": "/loans/repay pay-more-unconfirmed",
     "visual": "state-loans-repay-pay-more-unconfirmed",
@@ -1779,6 +1857,12 @@
     "id": "/loans/repay:pay-more-shortfall-copied",
     "label": "/loans/repay pay-more-shortfall-copied",
     "visual": "state-loans-repay-pay-more-shortfall-copied",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/loans/repay:pay-more-shortfall-waiting",
+    "label": "/loans/repay pay-more-shortfall-waiting",
+    "visual": "state-loans-repay-pay-more-shortfall-waiting",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -2010,6 +2094,24 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/settings:dfx-login",
+    "label": "/settings dfx-login",
+    "visual": "state-settings-dfx-login",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/settings:dfx-login-busy",
+    "label": "/settings dfx-login-busy",
+    "visual": "state-settings-dfx-login-busy",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/settings:dfx-login-error",
+    "label": "/settings dfx-login-error",
+    "visual": "state-settings-dfx-login-error",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/settings/held-shares:default",
     "label": "/settings/held-shares default",
     "visual": "screen-settings-held-shares",
@@ -2061,6 +2163,12 @@
     "id": "/settings/held-shares:list",
     "label": "/settings/held-shares list",
     "visual": "state-held-shares-list",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/settings/held-shares:list-current-older",
+    "label": "/settings/held-shares list-current-older",
+    "visual": "state-held-shares-list-current-older",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -2133,6 +2241,12 @@
     "id": "/settings/held-shares:qr",
     "label": "/settings/held-shares qr",
     "visual": "state-held-shares-qr",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/settings/held-shares:qr-older",
+    "label": "/settings/held-shares qr-older",
+    "visual": "state-held-shares-qr-older",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -2391,6 +2505,12 @@
     "id": "/recover:new-wallet-error",
     "label": "/recover new-wallet-error",
     "visual": "state-recover-new-wallet-error",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/recover:key-in-use",
+    "label": "/recover key-in-use",
+    "visual": "state-recover-key-in-use",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -3342,6 +3462,18 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/welcome:repay-collecting",
+    "label": "/welcome repay-collecting",
+    "visual": "state-welcome-repay-collecting",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:repay-closed",
+    "label": "/welcome repay-closed",
+    "visual": "state-welcome-repay-closed",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/welcome:loan-lend",
     "label": "/welcome loan-lend",
     "visual": "state-welcome-loan-lend",
@@ -3399,6 +3531,78 @@
     "id": "/welcome:loans-collecting-open",
     "label": "/welcome loans-collecting-open",
     "visual": "state-welcome-loans-collecting-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:loans-collecting-sunday",
+    "label": "/welcome loans-collecting-sunday",
+    "visual": "state-welcome-loans-collecting-sunday",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:loans-collecting-sunday-open",
+    "label": "/welcome loans-collecting-sunday-open",
+    "visual": "state-welcome-loans-collecting-sunday-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:loans-closed-underfunded",
+    "label": "/welcome loans-closed-underfunded",
+    "visual": "state-welcome-loans-closed-underfunded",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:loans-closed-underfunded-open",
+    "label": "/welcome loans-closed-underfunded-open",
+    "visual": "state-welcome-loans-closed-underfunded-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:loans-closed-underfunded-sunday",
+    "label": "/welcome loans-closed-underfunded-sunday",
+    "visual": "state-welcome-loans-closed-underfunded-sunday",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:loans-closed-underfunded-sunday-open",
+    "label": "/welcome loans-closed-underfunded-sunday-open",
+    "visual": "state-welcome-loans-closed-underfunded-sunday-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:loans-due-no-rate",
+    "label": "/welcome loans-due-no-rate",
+    "visual": "state-welcome-loans-due-no-rate",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:loans-due-no-rate-open",
+    "label": "/welcome loans-due-no-rate-open",
+    "visual": "state-welcome-loans-due-no-rate-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:loans-waiting-no-rate",
+    "label": "/welcome loans-waiting-no-rate",
+    "visual": "state-welcome-loans-waiting-no-rate",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:loans-waiting-no-rate-open",
+    "label": "/welcome loans-waiting-no-rate-open",
+    "visual": "state-welcome-loans-waiting-no-rate-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:loans-next-no-rate",
+    "label": "/welcome loans-next-no-rate",
+    "visual": "state-welcome-loans-next-no-rate",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:loans-next-no-rate-open",
+    "label": "/welcome loans-next-no-rate-open",
+    "visual": "state-welcome-loans-next-no-rate-open",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -4308,6 +4512,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/welcome:menu-header-refreshing",
+    "label": "/welcome menu-header-refreshing",
+    "visual": "state-welcome-menu-header-refreshing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/welcome:menu-header-photo",
     "label": "/welcome menu-header-photo",
     "visual": "state-welcome-menu-header-photo",
@@ -4341,6 +4551,18 @@
     "id": "/welcome:menu-staff",
     "label": "/welcome menu-staff",
     "visual": "state-welcome-menu-staff",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:menu-director",
+    "label": "/welcome menu-director",
+    "visual": "state-welcome-menu-director",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:menu-director-unread",
+    "label": "/welcome menu-director-unread",
+    "visual": "state-welcome-menu-director-unread",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -4848,6 +5070,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/pos:received",
+    "label": "/pos received",
+    "visual": "state-pos-received",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/pos:loading",
     "label": "/pos loading",
     "visual": "state-pos-loading",
@@ -4989,6 +5217,18 @@
     "id": "/profile:posts-open",
     "label": "/profile posts-open",
     "visual": "state-profile-posts-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/profile:posts-open-repay-collecting",
+    "label": "/profile posts-open-repay-collecting",
+    "visual": "state-profile-posts-open-repay-collecting",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/profile:posts-open-repay-closed",
+    "label": "/profile posts-open-repay-closed",
+    "visual": "state-profile-posts-open-repay-closed",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -5181,6 +5421,18 @@
     "id": "/members/[accountId]:posts-open-repay-today",
     "label": "/members/[accountId] posts-open-repay-today",
     "visual": "state-members-posts-open-repay-today",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/members/[accountId]:posts-open-repay-closed",
+    "label": "/members/[accountId] posts-open-repay-closed",
+    "visual": "state-members-posts-open-repay-closed",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/members/[accountId]:posts-open-repay-collecting",
+    "label": "/members/[accountId] posts-open-repay-collecting",
+    "visual": "state-members-posts-open-repay-collecting",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -6198,9 +6450,69 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/grants:withdraw-confirm",
+    "label": "/grants withdraw-confirm",
+    "visual": "state-grants-withdraw-confirm",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/grants:withdraw-confirm-trial",
+    "label": "/grants withdraw-confirm-trial",
+    "visual": "state-grants-withdraw-confirm-trial",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/grants:withdraw-confirm-pending",
+    "label": "/grants withdraw-confirm-pending",
+    "visual": "state-grants-withdraw-confirm-pending",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/grants:withdraw-busy",
+    "label": "/grants withdraw-busy",
+    "visual": "state-grants-withdraw-busy",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/grants:withdraw-error",
+    "label": "/grants withdraw-error",
+    "visual": "state-grants-withdraw-error",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/grants:withdraw-busy-pending",
+    "label": "/grants withdraw-busy-pending",
+    "visual": "state-grants-withdraw-busy-pending",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/grants:withdraw-error-pending",
+    "label": "/grants withdraw-error-pending",
+    "visual": "state-grants-withdraw-error-pending",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/grants:open-applications",
     "label": "/grants open-applications",
     "visual": "state-grants-open-applications",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/grants:shop-payment-pending-below",
+    "label": "/grants shop-payment-pending-below",
+    "visual": "state-grants-shop-payment-pending-below",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/grants:shop-payment-pending-reached",
+    "label": "/grants shop-payment-pending-reached",
+    "visual": "state-grants-shop-payment-pending-reached",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/grants:shop-payment-pending-no-sums",
+    "label": "/grants shop-payment-pending-no-sums",
+    "visual": "state-grants-shop-payment-pending-no-sums",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -6738,6 +7050,18 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/view/[viewKey]:repay-collecting",
+    "label": "/view/[viewKey] repay-collecting",
+    "visual": "state-view-repay-collecting",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/view/[viewKey]:repay-closed",
+    "label": "/view/[viewKey] repay-closed",
+    "visual": "state-view-repay-closed",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/view/[viewKey]:cannot-receive",
     "label": "/view/[viewKey] cannot-receive",
     "visual": "state-view-cannot-receive",
@@ -7011,6 +7335,60 @@
     "id": "/stats:error",
     "label": "/stats error",
     "visual": "state-stats-error",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/stats/wallet:default",
+    "label": "/stats/wallet default",
+    "visual": "screen-stats-wallet",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/stats/wallet:day",
+    "label": "/stats/wallet day",
+    "visual": "state-stats-wallet-day",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/stats/wallet:day-open",
+    "label": "/stats/wallet day-open",
+    "visual": "state-stats-wallet-day-open",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/stats/wallet:count",
+    "label": "/stats/wallet count",
+    "visual": "state-stats-wallet-count",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/stats/wallet:error",
+    "label": "/stats/wallet error",
+    "visual": "state-stats-wallet-error",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/stats/wallet:loading",
+    "label": "/stats/wallet loading",
+    "visual": "state-stats-wallet-loading",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/stats/wallet:method",
+    "label": "/stats/wallet method",
+    "visual": "state-stats-wallet-method",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/stats/wallet:no-rate",
+    "label": "/stats/wallet no-rate",
+    "visual": "state-stats-wallet-no-rate",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/stats/wallet:no-wallets",
+    "label": "/stats/wallet no-wallets",
+    "visual": "state-stats-wallet-no-wallets",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -7332,6 +7710,30 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/notifications:empty-living-room",
+    "label": "/notifications empty-living-room",
+    "visual": "state-notifications-empty-living-room",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/notifications:for-you-empty",
+    "label": "/notifications for-you-empty",
+    "visual": "state-notifications-for-you-empty",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/notifications:living-room",
+    "label": "/notifications living-room",
+    "visual": "state-notifications-living-room",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/notifications:living-room-empty",
+    "label": "/notifications living-room-empty",
+    "visual": "state-notifications-living-room-empty",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/notifications:loading",
     "label": "/notifications loading",
     "visual": "state-notifications-loading",
@@ -7449,6 +7851,36 @@
     "id": "/moderate/payouts:error",
     "label": "/moderate/payouts error",
     "visual": "state-moderate-payouts-error",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/moderate/shops:default",
+    "label": "/moderate/shops default",
+    "visual": "screen-moderate-shops",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/moderate/shops:empty",
+    "label": "/moderate/shops empty",
+    "visual": "state-moderate-shops-empty",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/moderate/shops:forbidden",
+    "label": "/moderate/shops forbidden",
+    "visual": "state-moderate-shops-forbidden",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/moderate/shops:loading",
+    "label": "/moderate/shops loading",
+    "visual": "state-moderate-shops-loading",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/moderate/shops:error",
+    "label": "/moderate/shops error",
+    "visual": "state-moderate-shops-error",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -8967,6 +9399,18 @@
     "id": "/shops:heart-paid",
     "label": "/shops heart-paid",
     "visual": "state-shops-heart-paid",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/shops:repay-collecting",
+    "label": "/shops repay-collecting",
+    "visual": "state-shops-repay-collecting",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/shops:repay-closed",
+    "label": "/shops repay-closed",
+    "visual": "state-shops-repay-closed",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -10587,6 +11031,30 @@
     "id": "/fonds/[username]:default",
     "label": "/fonds/[username] default",
     "visual": "screen-fonds-username",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/fonds/[username]:deposit-onchain",
+    "label": "/fonds/[username] deposit-onchain",
+    "visual": "state-fonds-deposit-onchain",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/fonds/[username]:deposit-lightning-only",
+    "label": "/fonds/[username] deposit-lightning-only",
+    "visual": "state-fonds-deposit-lightning-only",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/fonds/[username]:deposit-lightning-copied",
+    "label": "/fonds/[username] deposit-lightning-copied",
+    "visual": "state-fonds-deposit-lightning-copied",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/fonds/[username]:deposit-onchain-copied",
+    "label": "/fonds/[username] deposit-onchain-copied",
+    "visual": "state-fonds-deposit-onchain-copied",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {

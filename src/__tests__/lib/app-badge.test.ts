@@ -213,14 +213,27 @@ describe('refreshUnreadAppBadge', () => {
     expect(setAppBadge).toHaveBeenCalledWith(6);
   });
 
-  it('skips the staff-room fetch for an account below moderator', async () => {
-    useAuthStore.setState({ account: ACCOUNT });
+  it.each(['basis', 'verified'] as const)(
+    'skips the staff-room fetch for a %s account (below director)',
+    async (role) => {
+      useAuthStore.setState({ account: { ...ACCOUNT, role } });
+      fetchNotificationsMock.mockResolvedValue({ notifications: [], unreadCount: 4 });
+      fetchConversationsMock.mockResolvedValue([UNREAD_ROW]);
+      fetchModeratorGroupMock.mockResolvedValue(STAFF_ROOM);
+      await refreshUnreadAppBadge('tok');
+      expect(fetchModeratorGroupMock).not.toHaveBeenCalled();
+      expect(setAppBadge).toHaveBeenCalledWith(5);
+    },
+  );
+
+  it('adds the group unread for a director, a group member below moderator', async () => {
+    useAuthStore.setState({ account: { ...ACCOUNT, role: 'director' } });
     fetchNotificationsMock.mockResolvedValue({ notifications: [], unreadCount: 4 });
     fetchConversationsMock.mockResolvedValue([UNREAD_ROW]);
     fetchModeratorGroupMock.mockResolvedValue(STAFF_ROOM);
     await refreshUnreadAppBadge('tok');
-    expect(fetchModeratorGroupMock).not.toHaveBeenCalled();
-    expect(setAppBadge).toHaveBeenCalledWith(5);
+    expect(fetchModeratorGroupMock).toHaveBeenCalledWith('tok');
+    expect(setAppBadge).toHaveBeenCalledWith(6);
   });
 
   it('uses moderationUnreadOverride and skips fetchModeratorGroup', async () => {
