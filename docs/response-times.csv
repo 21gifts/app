@@ -27,7 +27,7 @@ POST /conversations/[id],5.5,2026-12-30T13:09:38.255Z,
 POST /conversations/[id]/invoice,6.2,2026-12-30T13:09:38.218Z,
 GET /conversations/[id]/messages/[messageId]/photo,5.2,2026-12-30T13:09:38.231Z,
 GET /conversations/[id]/messages/[messageId]/photo/[file],6.5,2026-12-30T13:09:38.224Z,
-POST /conversations/[id]/messages/[messageId]/translate,6.9,2026-12-30T13:09:38.236Z,
+POST /conversations/[id]/messages/[messageId]/translate,5.2,2026-12-31T11:39:00.380Z,
 POST /conversations/[id]/read,5.6,2026-12-30T13:09:38.243Z,
 GET /conversations/moderator-group,5.1,2026-12-30T13:09:38.260Z,
 POST /diagnostics,5.4,2026-12-30T13:09:38.279Z,
@@ -35,7 +35,7 @@ POST /diagnostics,5.4,2026-12-30T13:09:38.279Z,
 PUT /fond/deposit-address,4.9,2026-12-30T13:09:38.285Z,
 GET /fond/payouts,5.0,2026-12-30T13:09:38.295Z,
 POST /fond/payouts/[id]/invoice,5.5,2026-12-30T13:09:38.290Z,
-/fonds/[username],128.0,2026-12-26T14:25:33.342Z,2027-01-25T08:00:00Z
+/fonds/[username],168.0,2026-12-31T12:57:13.501Z,2027-01-25T08:00:00Z
 GET /fonds/[username]/summary,6.1,2026-12-30T13:09:38.301Z,
 GET /forum/accounts/by-username/[username],5.1,2026-12-30T13:09:38.307Z,
 GET /forum/members/[accountId],5.0,2026-12-30T13:09:38.333Z,
@@ -150,7 +150,7 @@ POST /me/wallet-intro-seen,5.0,2026-12-30T13:09:38.783Z,
 POST /me/wallet/counterparties,4.6,2026-12-30T13:09:38.754Z,
 POST /me/wallet/hearts,4.6,2026-12-30T13:09:38.759Z,
 POST /me/wallet/report,4.6,2026-12-30T13:09:38.764Z,
-/members/[accountId],172.0,2026-12-26T14:25:44.782Z,2027-01-25T08:00:00Z
+/members/[accountId],216.0,2026-12-31T12:57:14.492Z,2027-01-25T08:00:00Z
 /members/[accountId]/verify,176.0,2026-12-26T17:37:34.262Z,2027-01-25T08:00:00Z
 /messages,160.0,2026-12-26T14:25:49.502Z,2027-01-25T08:00:00Z
 /messages/[id],184.0,2026-12-26T17:37:36.186Z,2027-01-25T08:00:00Z
@@ -223,7 +223,7 @@ GET /shops/list,4.7,2026-12-30T13:09:38.943Z,
 /stats/wallet,60.0,2026-12-30T13:09:45.892Z,
 /terms,76.0,2026-12-30T13:09:46.802Z,
 GET /translate,4.8,2026-12-30T13:09:38.948Z,
-POST /translate,4.9,2026-12-30T13:09:38.953Z,
+POST /translate,5.5,2026-12-31T11:39:00.385Z,
 /trust-chain,128.0,2026-12-26T14:26:15.831Z,2027-01-25T08:00:00Z
 POST /trust/appoint-moderator,4.5,2026-12-30T13:09:38.958Z,
 POST /trust/confirm-moderator,5.9,2026-12-30T13:09:38.962Z,
@@ -240,8 +240,8 @@ GET /view-key/[viewKey]/credits,6.3,2026-12-30T13:09:39.024Z,
 GET /view-key/[viewKey]/posts,7.2,2026-12-30T13:09:39.030Z,
 GET /view-key/[viewKey]/replies,6.5,2026-12-30T13:09:39.037Z,
 GET /view-key/[viewKey]/shops,5.7,2026-12-30T13:09:39.053Z,
-/view/[viewKey],152.0,2026-12-26T14:26:16.737Z,2027-01-25T08:00:00Z
-/wallet,156.0,2026-12-26T14:26:17.668Z,2027-01-25T08:00:00Z
+/view/[viewKey],160.0,2026-12-31T12:57:15.495Z,2027-01-25T08:00:00Z
+/wallet,180.0,2026-12-31T12:57:16.423Z,2027-01-25T08:00:00Z
 /wallet/payment,224.0,2026-12-26T17:38:07.794Z,2027-01-25T08:00:00Z
 /wallet/phrase,140.0,2026-12-26T14:26:19.524Z,2027-01-25T08:00:00Z
 GET /wallets/stats,5.8,2026-12-30T13:09:39.059Z,

@@ -92,6 +92,14 @@ declare global {
        * build placeholder. Tests assign it.
        */
       CSP_MODE?: string;
+      /**
+       * Optional base URL of the api inside the deployment's own network
+       * (e.g. `http://api:3000`), read by `proxyApiRequest` on every request.
+       * With it the api gets the address of the client; unset or blank uses
+       * `NEXT_PUBLIC_API_URL` and names no client. A runtime variable, not a
+       * build placeholder. Tests assign it.
+       */
+      API_INTERNAL_URL?: string;
       /** Set by CI systems (GitHub Actions sets `"true"`); read by `playwright.config.ts`. */
       readonly CI?: string;
     }
