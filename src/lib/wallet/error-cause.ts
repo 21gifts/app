@@ -150,6 +150,7 @@ export type CauseKind =
   | 'wasm_runtime'
   | 'chunk_load_failed'
   | 'fetch_failed'
+  | 'wasm_download_failed'
   | 'storage_quota'
   | 'sdk_network'
   | 'sdk_service_connectivity'
@@ -201,6 +202,12 @@ export const CAUSE_KINDS: readonly CauseRule[] = Object.freeze(
       { kind: 'fetch_failed', message: 'Failed to fetch' },
       { kind: 'fetch_failed', message: 'NetworkError when attempting to fetch resource.' },
       { kind: 'fetch_failed', message: 'Load failed' },
+      // Chromium, when the wasm transfer breaks off while it compiles.
+      {
+        kind: 'wasm_download_failed',
+        name: 'TypeError',
+        messageStart: 'WebAssembly compilation aborted: Network error',
+      },
       { kind: 'storage_quota', name: 'QuotaExceededError' },
       { kind: 'storage_quota', message: 'The quota has been exceeded.' },
       { kind: 'sdk_network', code: 'network' },

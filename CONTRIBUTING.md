@@ -1586,7 +1586,10 @@ failures. It never carries the viewer key, wallet identity, address, SDK error
 text, or thrown value.
 A wallet that did not open is opened again automatically, in the same page:
 a failed download of the wallet code is downloaded again, and the download
-itself is not cut off by the connect deadline. Only the first
+itself is not cut off by the connect deadline. Before that, a wallet code
+download that breaks is tried again quietly, at most two more times and never
+while the browser is offline: the screen stays at **Downloading wallet…**, and
+nothing is reported unless the last try fails too. Only the first
 failure sends `wallet_open_failed` and `Wallet did not open`, and nothing more
 goes out until the wallet has been ready again or was disconnected.
 Member state (too little balance, an amount below the minimum, no wallet
@@ -1623,7 +1626,7 @@ performance traces, both through its scrubber.
 | ----------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ci.yaml`               | PR (including drafts); `workflow_dispatch`                                        | Lint (`npm run lint` + script tests on Node 22) + Check (typecheck, handbook, e2e-check, test (100% coverage), build on Node 22) + Screenshot baselines (`npm run screenshot:check`, 10 minutes) + E2E (behavior): results of the touched heavy runs and response times (to `main`: all) + four Visual (<combo>) jobs, green only when E2E (behavior) is; Check **15 minutes**, every other job **10 minutes** |
 | `auto-release-pr.yaml`  | push to `develop` or `staging`; `workflow_dispatch`                               | Open a missing release only (`staging → develop`, and `develop → main` with its checks). Leave an open release unchanged. Skip `staging → develop` when that diff has no file changes.                                                                                                                                                                                                                         |
-| `a38-guard.yml`         | `pull_request_target`; PR comments; `workflow_run`; schedule; `workflow_dispatch` | `dfx pr guard` verifies the A38 report, releases held fork runs of `ci.yaml`, and sets ready; never checks out the PR code                                                                                                                                                                                                                                                                                     |
+| `a38-guard.yml`         | PR comments; `workflow_run` (completed PR CI runs); schedule; `workflow_dispatch` | `dfx pr guard` verifies the A38 report, releases held fork runs of `ci.yaml`, and sets ready; never checks out the PR code                                                                                                                                                                                                                                                                                     |
 | `visual-baselines.yaml` | `workflow_dispatch`, and a push that changes this file                            | Regenerate Linux Chromium baselines, upload the artifact, and do not gate a pull request                                                                                                                                                                                                                                                                                                                       |
 
 No workflow of this repository builds or deploys an image, and none is pushed to
