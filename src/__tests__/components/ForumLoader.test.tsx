@@ -10222,6 +10222,73 @@ describe('ForumLoader', () => {
     expect(screen.getByText("Can't receive yet")).toBeTruthy();
   });
 
+  it('stops offering Lend on a filled and on a closed loan while New posts holds unseen notes', async () => {
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 800 });
+    const filling: ForumMessage = {
+      ...SAMPLE,
+      id: 'm-loan-filling',
+      accountId: 'acc_bob',
+      name: 'Bob',
+      text: 'A loan that others fill',
+      sats: 10_500,
+      goalSats: 21_000,
+      goalRepayable: true,
+      goalTermDays: 30,
+      payable: true,
+    };
+    const closing: ForumMessage = {
+      ...filling,
+      id: 'm-loan-closing',
+      text: 'A loan that its author ends',
+    };
+    fetchMock
+      .mockResolvedValueOnce(forumPage([filling, closing]))
+      .mockResolvedValueOnce(forumPage([filling, closing]))
+      .mockResolvedValue(
+        forumPage([
+          FRESH,
+          { ...filling, sats: 21_000, goalFundedAt: '2026-09-01T10:00:00.000Z' },
+          {
+            ...closing,
+            goalFundedAt: '2026-09-01T10:00:00.000Z',
+            goalClosedAt: '2026-09-01T10:00:00.000Z',
+          },
+        ]),
+      );
+    const states = (): (string | null)[] =>
+      screen
+        .getAllByRole('region', { name: 'Loan request' })
+        .map((block) => block.getAttribute('data-loan-block'));
+    renderWithLocale(<ForumLoader />);
+    await revealAll();
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Lend' })).toHaveLength(2);
+    });
+    expect(states()).toEqual(['collecting', 'collecting']);
+
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'hidden',
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'New posts' })).toBeTruthy();
+    });
+    expect(screen.queryByText('Fresh from refresh')).toBeNull();
+    expect(states()).toEqual(['funded', 'collecting']);
+    expect(screen.queryByRole('button', { name: 'Lend' })).toBeNull();
+  });
+
   it('holds an unseen unpaid note behind New posts without counting it on the unpaid chip', async () => {
     window.localStorage.setItem('21gifts.forum-unpaid-seen', '2026-01-01T00:00:00.000Z');
     useAuthStore.setState({

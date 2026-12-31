@@ -334,9 +334,13 @@ function appendMessages(
 }
 
 /**
- * Updates sats, payable, `authorCanReceive`, and the four payment snapshots on ids
- * already in `prev`. Does not insert unseen ids (those wait behind the New
+ * Updates sats, payable, `authorCanReceive`, and the four payment snapshots on
+ * ids already in `prev`. Does not insert unseen ids (those wait behind the New
  * posts pill while the visitor is scrolled down).
+ *
+ * A loan's `goalFundedAt` and `goalClosedAt` come along with its amounts, so a
+ * loan never shows its full amount and still offers **Lend**. The api never
+ * removes either time, so a late answer without one keeps the known one.
  *
  * @param prev - Current list, or `null` before the first successful load.
  * @param next - Fresh list from the payable poll GET.
@@ -350,15 +354,21 @@ function mergePayableStatus(prev: ForumMessage[] | null, next: ForumMessage[]): 
   const byId = new Map(next.map((message) => [message.id, message]));
   return prev.map((row) => {
     const fresh = byId.get(row.id);
+    if (fresh === undefined) {
+      return row;
+    }
+    const goalFundedAt = fresh.goalFundedAt ?? row.goalFundedAt;
+    const goalClosedAt = fresh.goalClosedAt ?? row.goalClosedAt;
     if (
-      fresh === undefined ||
-      (fresh.payable === row.payable &&
-        fresh.authorCanReceive === row.authorCanReceive &&
-        fresh.sats === row.sats &&
-        fresh.amountUsd === row.amountUsd &&
-        fresh.amountChf === row.amountChf &&
-        fresh.amountEur === row.amountEur &&
-        fresh.amountPhp === row.amountPhp)
+      fresh.payable === row.payable &&
+      fresh.authorCanReceive === row.authorCanReceive &&
+      fresh.sats === row.sats &&
+      fresh.amountUsd === row.amountUsd &&
+      fresh.amountChf === row.amountChf &&
+      fresh.amountEur === row.amountEur &&
+      fresh.amountPhp === row.amountPhp &&
+      goalFundedAt === row.goalFundedAt &&
+      goalClosedAt === row.goalClosedAt
     ) {
       return row;
     }
@@ -371,6 +381,8 @@ function mergePayableStatus(prev: ForumMessage[] | null, next: ForumMessage[]): 
       amountChf: fresh.amountChf,
       amountEur: fresh.amountEur,
       amountPhp: fresh.amountPhp,
+      goalFundedAt,
+      goalClosedAt,
     };
   });
 }
