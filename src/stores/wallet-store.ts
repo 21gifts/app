@@ -23,6 +23,13 @@ interface WalletState {
   status: WalletStatus;
   /** Confirmed balance in satoshis when ready, otherwise `null`. */
   balanceSats: number | null;
+  /**
+   * Balance of the last sync of this wallet in this browser, in satoshis,
+   * while the wallet is `connecting` and still syncs; otherwise `null`. Only
+   * for display, marked as being refreshed: it is not confirmed, so no payment
+   * may read it.
+   */
+  keptBalanceSats: number | null;
   /** Identity public key when ready, otherwise `null`. */
   identityPubkey: string | null;
   /**
@@ -49,6 +56,14 @@ interface WalletState {
   downloading: boolean;
   /** Marks the wallet as connecting and clears balance fields. */
   setConnecting(): void;
+  /**
+   * Shows the kept balance while the wallet still syncs: `connecting` with
+   * `keptBalanceSats`, also after an earlier failed open. Every other status
+   * change clears it.
+   *
+   * @param keptBalanceSats - Balance of the last sync in satoshis.
+   */
+  setKept(keptBalanceSats: number): void;
   /**
    * Marks the wallet ready with a balance and identity key, and advances
    * `syncCount`.
@@ -90,18 +105,36 @@ interface WalletState {
 export const useWalletStore = create<WalletState>((set) => ({
   status: restingStatus(),
   balanceSats: null,
+  keptBalanceSats: null,
   identityPubkey: null,
   syncCount: 0,
   setupFailedSession: null,
   retrying: false,
   downloading: false,
   setConnecting: () => {
-    set({ status: 'connecting', balanceSats: null, identityPubkey: null, retrying: false });
+    set({
+      status: 'connecting',
+      balanceSats: null,
+      keptBalanceSats: null,
+      identityPubkey: null,
+      retrying: false,
+    });
+  },
+  setKept: (keptBalanceSats) => {
+    set({
+      status: 'connecting',
+      balanceSats: null,
+      keptBalanceSats,
+      identityPubkey: null,
+      retrying: false,
+      downloading: false,
+    });
   },
   setReady: (balanceSats, identityPubkey) => {
     set((state) => ({
       status: 'ready',
       balanceSats,
+      keptBalanceSats: null,
       identityPubkey,
       syncCount: state.syncCount + 1,
       retrying: false,
@@ -109,7 +142,13 @@ export const useWalletStore = create<WalletState>((set) => ({
     }));
   },
   setError: () => {
-    set({ status: 'error', balanceSats: null, identityPubkey: null, downloading: false });
+    set({
+      status: 'error',
+      balanceSats: null,
+      keptBalanceSats: null,
+      identityPubkey: null,
+      downloading: false,
+    });
   },
   setRetrying: (retrying) => {
     set({ retrying });
@@ -121,6 +160,7 @@ export const useWalletStore = create<WalletState>((set) => ({
     set({
       status: restingStatus(),
       balanceSats: null,
+      keptBalanceSats: null,
       identityPubkey: null,
       retrying: false,
       downloading: false,

@@ -252,6 +252,31 @@ describe('ShopScreen', () => {
     expect(await screen.findByRole('img', { name: 'Open CryptoPay QR code' })).toBeTruthy();
   });
 
+  it('loads the first photo ahead of the scripts only when the photos lead the page', () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ key: null })));
+    const photos = ['one', 'two'].map((name) => ({
+      url: `https://api.21.gifts/${name}.jpg`,
+      width: null,
+      height: null,
+    }));
+    const loadingOf = (place: Shop['place']): (string | null)[][] => {
+      const view = renderWithLocale(<ShopScreen state="ready" shop={{ ...SHOP, place, photos }} />);
+      const stills = screen
+        .getAllByAltText('Photo from Cafe Luna')
+        .map((node) => [node.getAttribute('loading'), node.getAttribute('fetchpriority')]);
+      view.unmount();
+      return stills;
+    };
+    expect(loadingOf(PLACE)).toEqual([
+      ['eager', 'high'],
+      ['lazy', 'low'],
+    ]);
+    expect(loadingOf(null)).toEqual([
+      ['lazy', 'low'],
+      ['lazy', 'low'],
+    ]);
+  });
+
   it('shows the anonymous unlisted notice without a shop name', () => {
     vi.stubGlobal('fetch', vi.fn());
     renderWithLocale(<ShopScreen state="gone" />);

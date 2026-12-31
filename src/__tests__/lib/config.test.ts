@@ -113,9 +113,9 @@ describe('getAppVersion', () => {
     expect(getAppVersion()).toBe('dev');
   });
 
-  it('does not slice a long decimal run number', () => {
-    process.env.NEXT_PUBLIC_APP_VERSION = '123456789';
-    expect(getAppVersion()).toBe('123456789');
+  it('does not slice a full commit SHA', () => {
+    process.env.NEXT_PUBLIC_APP_VERSION = '0123456789abcdef0123456789abcdef01234567';
+    expect(getAppVersion()).toBe('0123456789abcdef0123456789abcdef01234567');
   });
 });
 

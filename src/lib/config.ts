@@ -36,12 +36,12 @@ export function getApiUrl(): string {
 }
 
 /**
- * Returns the Menu version of this app build: a decimal deploy run number, or `dev`.
+ * Returns the Menu version of this app build: the commit it was built from, or `dev`.
  *
  * Read exclusively through this accessor. Next.js inlines `NEXT_PUBLIC_APP_VERSION`
  * at build time from a literal `process.env.NEXT_PUBLIC_APP_VERSION` expression.
  *
- * @returns The display version (`dev` or a decimal run number string).
+ * @returns The display version (`dev` or the full commit SHA).
  * @throws Error when `NEXT_PUBLIC_APP_VERSION` is unset or empty.
  */
 export function getAppVersion(): string {

@@ -1,5 +1,6 @@
 'use client';
 
+import { Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState, type ReactElement } from 'react';
 import { useFiatPreference } from '@/components/FiatPreferenceProvider';
@@ -94,7 +95,9 @@ export const SKELETON_CLASS =
  * (or the name's initial in a circle), display name, and `@username`, which
  * truncate, together one link to `/profile`, and in the right corner the wallet balance (₿, the default fiat
  * small under it, right-aligned, never wrapping) as a link to `/wallet`; a
- * skeleton of the same size while the wallet connects, and nothing on error
+ * skeleton of the same size while the wallet connects, or the kept balance with
+ * a small spinner left of it (read out as **Updating…**) when this browser has
+ * one, and nothing on error
  * or without a wallet. A currently payable loan adds its due row under it;
  * loans re-read whenever the Menu opens while the current shared body stays
  * visible. The photo starts loading when the signed-in chrome
@@ -168,11 +171,10 @@ export function MenuAccountHeader({
   const username = account?.username ?? null;
   const initial = (name !== '' ? name : (username ?? '')).charAt(0).toUpperCase();
 
+  const refreshing = wallet.status === 'connecting' && wallet.keptBalanceSats !== null;
+  const shownSats = refreshing ? wallet.keptBalanceSats : wallet.balanceSats;
   let balance: ReactElement | null = null;
-  if (
-    wallet.status === 'connecting' ||
-    (wallet.status === 'ready' && wallet.balanceSats === null)
-  ) {
+  if ((wallet.status === 'connecting' || wallet.status === 'ready') && shownSats === null) {
     balance = (
       <div
         role="status"
@@ -187,8 +189,8 @@ export function MenuAccountHeader({
         </span>
       </div>
     );
-  } else if (wallet.status === 'ready' && wallet.balanceSats !== null) {
-    const fiatAmount = satsToFiatAmount(wallet.balanceSats, rateDay, fiat);
+  } else if ((refreshing || wallet.status === 'ready') && shownSats !== null) {
+    const fiatAmount = satsToFiatAmount(shownSats, rateDay, fiat);
     balance = (
       <Link
         href="/wallet"
@@ -196,12 +198,16 @@ export function MenuAccountHeader({
         className="flex shrink-0 flex-col items-end whitespace-nowrap rounded-lg px-1 no-underline transition hover:bg-app-hover"
       >
         <span className="sr-only">{t('wallet.balanceHeading')}</span>
-        <span className="h-6 text-base font-semibold tabular-nums lining-nums text-app-fg">
-          {formatBitcoin(wallet.balanceSats, numberFormat)}
+        <span className="flex h-6 items-center gap-1 text-base font-semibold tabular-nums lining-nums text-app-fg">
+          {refreshing ? (
+            <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-app-subtle" />
+          ) : null}
+          {formatBitcoin(shownSats, numberFormat)}
         </span>
         <span className="h-4 text-xs tabular-nums lining-nums text-app-muted">
           {fiatAmount === null ? null : formatFiatDisplay(fiatAmount, fiat, numberFormat)}
         </span>
+        {refreshing ? <span className="sr-only">{t('wallet.refreshing')}</span> : null}
       </Link>
     );
   }

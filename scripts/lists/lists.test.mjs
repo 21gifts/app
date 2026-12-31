@@ -1,0 +1,486 @@
+#!/usr/bin/env node
+/**
+ * Tests of docs/test-results.csv, docs/response-times.csv and their scripts.
+ * They start no heavy test and measure nothing. No extra packages.
+ */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import * as runCheck from '../heavy-runs/check.mjs';
+import { ROOT, readRuns, unitsOf } from '../heavy-runs/definition.mjs';
+import { enter, ignore, reportsOf, sync } from '../heavy-runs/enter.mjs';
+import { HEADER, NEVER, parseList } from '../heavy-runs/list.mjs';
+import { commandOf } from '../heavy-runs/run.mjs';
+import * as timeCheck from '../response-times/check.mjs';
+import { askedOf, resultOf } from '../response-times/measure.mjs';
+import { codeByEndpoint } from '../response-times/touched.mjs';
+import * as times from '../response-times/update.mjs';
+import { requestOf, unknownOf, visitOf } from '../response-times/visits.mjs';
+import { ignoreOf, ignoresOf } from './ignored-until.mjs';
+
+const NOW = Date.parse('2027-01-31T12:00:00Z');
+const HOUR = 3_600_000;
+const ago = (ms) => `${new Date(NOW - ms).toISOString().slice(0, 19)}Z`;
+const agoMs = (ms) => new Date(NOW - ms).toISOString();
+
+test('every heavy test belongs to one run and every source file to a topic or to central', () => {
+  const { problems, definition } = readRuns();
+  assert.deepEqual(problems, []);
+  const text = fs.readFileSync(path.join(ROOT, 'docs/test-results.csv'), 'utf8');
+  parseList(
+    text,
+    definition.runs.map((run) => run.name),
+  );
+});
+
+test('the list of the response times has exactly the pages and route handlers of the code', () => {
+  const lines = [];
+  assert.equal(times.main(['--check'], { log: (line) => lines.push(line) }), 0, lines.join('\n'));
+  assert.deepEqual([...codeByEndpoint(ROOT, []).keys()].sort(), times.endpointsOf(ROOT).sort());
+});
+
+test('a row is ignored until a time at most 30 days ahead', () => {
+  const day = 24 * HOUR;
+  const row = (until) => [{ name: 'a', until }];
+  assert.deepEqual([...ignoresOf(row(ago(-30 * day)), NOW).ignored], [['a', ago(-30 * day)]]);
+  assert.match(ignoresOf(row(ago(-31 * day)), NOW).wrong[0].problem, /more than 30 days/);
+  assert.match(ignoresOf(row('2027-02-30T00:00:00Z'), NOW).wrong[0].problem, /is no time/);
+  assert.equal(ignoresOf(row(ago(1000)), NOW).ignored.size, 0);
+  assert.equal(ignoresOf(row(''), NOW).wrong.length, 0);
+  assert.throws(() => ignoreOf(['--ignore', ago(1000), 'a'], NOW), /not in the future/);
+  assert.throws(() => ignoreOf(['--ignore', ago(-day)], NOW), /usage/);
+  assert.deepEqual(ignoreOf(['--unignore', 'a', 'b'], NOW), { names: ['a', 'b'], until: '' });
+  assert.equal(ignoreOf(['x.log'], NOW), undefined);
+});
+
+const list = (...rows) => `${[HEADER, ...rows].join('\n')}\n`;
+const report = (extra = {}) => ({
+  test: 'a',
+  last_run: ago(HOUR),
+  duration_seconds: '9.0',
+  cpu_cores: 1,
+  result: 'pass',
+  content: 'x',
+  ...extra,
+});
+
+test('a result comes only from the report of a run of this content', () => {
+  const names = ['a', 'b'];
+  const options = { names, contentOfRun: () => 'x', now: NOW };
+  const until = ago(-HOUR);
+  const text = list(`a,${NEVER},${until}`, `b,${NEVER},`);
+  const line = `2027-01-31 | heavy-run-report ${JSON.stringify(report())}`;
+  assert.equal(
+    enter(text, reportsOf(`noise\n${line}\n`), options),
+    list(`a,${ago(HOUR)},9.0,1,pass,`, `b,${NEVER},`),
+  );
+  // A red result keeps the row ignored.
+  const red = enter(text, [report({ result: 'fail' })], options);
+  assert.equal(red, list(`a,${ago(HOUR)},9.0,1,fail,${until}`, `b,${NEVER},`));
+  assert.throws(() => enter(red, [report()], options), /not older/);
+  assert.throws(() => enter(text, [report({ content: 'y' })], options), /changed since/);
+  assert.throws(() => enter(text, [report({ last_run: ago(-1000) })], options), /future/);
+  assert.throws(() => enter(text, [report({ result: 'ok' })], options), /not the report/);
+  assert.throws(() => enter(text, [report({ test: 'c' })], options), /not the report/);
+  assert.throws(() => ignore(text, { names: ['c'], until: '' }, names), /no such run/);
+  assert.equal(sync(red, ['b', 'c', 'a']).split('\n')[2], `c,${NEVER},`);
+  assert.throws(() => parseList(list(`a,${NEVER},`), names), /no row for b/);
+  assert.throws(() => parseList(list(`b,${NEVER},`, `a,${NEVER},`), names), /order/);
+});
+
+test('a release takes a green row of up to 72 hours and nothing else', () => {
+  const reasonOf = (values) =>
+    runCheck.judgeAge([{ name: 'a', row: `a,${values}` }], NOW)[0]?.reason;
+  assert.equal(reasonOf(`${ago(72 * HOUR)},9.0,1,pass`), undefined);
+  assert.equal(reasonOf(`${ago(72 * HOUR + 1000)},9.0,1,pass`), 'older than 72 h');
+  assert.equal(reasonOf(`${ago(-1000)},9.0,1,pass`), 'in the future');
+  assert.equal(reasonOf(`${ago(0)},9.0,1,fail`), 'red');
+  assert.equal(reasonOf(NEVER), 'never run');
+});
+
+test('a release takes a response time of up to 72 hours within 100 ms', () => {
+  const reasonOf = (duration, measuredAt) => timeCheck.releaseReason({ duration, measuredAt }, NOW);
+  assert.equal(reasonOf('100.0', agoMs(72 * HOUR)), undefined);
+  assert.equal(reasonOf('100.1', agoMs(0)), 'over 100 ms');
+  assert.equal(reasonOf('1.0', agoMs(72 * HOUR + 1)), 'older than 72 h');
+  assert.equal(reasonOf('1.0', agoMs(-1)), 'in the future');
+  assert.equal(reasonOf('', ''), 'not measured');
+  const changed = (measuredAt, before) =>
+    timeCheck.changeReason({ duration: '900.0', measuredAt }, before, NOW);
+  assert.equal(changed(agoMs(1), { measuredAt: agoMs(2) }), undefined);
+  assert.equal(changed(agoMs(1), { measuredAt: agoMs(1) }), 'not renewed');
+  assert.equal(changed(agoMs(1), undefined), undefined);
+});
+
+test('only an answered request of an endpoint renews its row', () => {
+  const record = (ms, status, endpoint, at = 1) =>
+    `response-time ${agoMs(at)} ${ms}ms ${status} ${endpoint}`;
+  const until = ago(-HOUR);
+  const old = new Map([
+    ['GET /a', { duration: '200.0', measuredAt: agoMs(HOUR), until }],
+    ['GET /gone', { duration: '1.0', measuredAt: agoMs(HOUR), until: '' }],
+  ]);
+  const log = [
+    record('100.04', 200, 'GET /a', 5),
+    record('3', 200, 'GET /a', 2 * HOUR),
+    record('3', 404, 'GET /a'),
+    record('3', 200, 'GET /unknown'),
+    record('3', 200, 'GET /a', -1000),
+    `client text ${record('3', 200, 'GET /a')}`,
+  ].join('\n');
+  const { rows, skipped } = times.renew(old, ['POST /a', 'GET /a'], times.parseRecords(log), NOW);
+  assert.deepEqual([...rows.keys()], ['GET /a', 'POST /a']);
+  assert.deepEqual(rows.get('GET /a'), { duration: '100.1', measuredAt: agoMs(5), until });
+  assert.deepEqual(skipped, { refused: 1, unknown: 1, time: 1 });
+  const green = times.renew(rows, ['GET /a'], times.parseRecords(record('9', 200, 'GET /a')), NOW);
+  assert.equal(green.rows.get('GET /a').until, '');
+  assert.deepEqual(times.parseCsv(times.formatCsv(rows)), rows);
+  assert.throws(() => times.parseCsv(`${times.HEADER}\nGET /a,1,0,\n`), /not a row/);
+});
+
+test('a measurement enters the asked endpoints and names each one without a value', () => {
+  const all = ['GET /a', 'GET /b', 'GET /c'];
+  const touched = (base) => (base === 'develop' ? ['GET /b'] : []);
+  assert.deepEqual(askedOf([], all, touched), all);
+  assert.deepEqual(askedOf(['--base', 'develop'], all, touched), ['GET /b']);
+  assert.deepEqual(askedOf(['GET /a'], all, touched), ['GET /a']);
+  assert.throws(() => askedOf(['GET /d'], all, touched), /no endpoint: GET \/d/);
+  assert.throws(() => askedOf(['--base'], all, touched), /usage/);
+
+  const good = `response-time ${agoMs(1)} 3.000ms 200 GET /a`;
+  const other = `response-time ${agoMs(1)} 3.000ms 200 GET /other`;
+  const refused = `response-time ${agoMs(1)} 3.000ms 403 GET /b`;
+  const output = ['api listening', good, other, refused, 'refused GET /b: {"error":"no"}'];
+  const { records, missing } = resultOf(output.join('\n'), all);
+  assert.deepEqual(records, [good, refused]);
+  assert.equal(missing[0], 'refused GET /b: {"error":"no"}');
+  assert.match(missing[1], /^not asked GET \/c/);
+  assert.equal(missing.length, 2);
+});
+
+test('every page has a visit and every handler a request without an open segment', () => {
+  const endpoints = times.endpointsOf(ROOT);
+  assert.deepEqual(unknownOf(endpoints), []);
+  for (const name of endpoints) {
+    const { path: opened } = name.startsWith('/') ? visitOf(name) : requestOf(name);
+    assert.match(opened, /^\/[^[\]]*$/, name);
+    assert.doesNotMatch(opened, /undefined/, name);
+  }
+  assert.equal(requestOf('GET /healthz').body, undefined);
+  assert.equal(requestOf('DELETE /me/held-shares/[id]').body, '{}');
+  assert.equal(times.isAnswer({ status: 404, endpoint: '/404' }), true);
+  assert.equal(times.isAnswer({ status: 404, endpoint: '/shops' }), false);
+});
+
+test('a run starts exactly its tests', () => {
+  const read = () => "test('a', f);\nfor (const x of y) {\n  test('b', f);\n}\ntest('a', g);\n";
+  const tests = new Map([
+    ['e2e/x.spec.ts', null],
+    ['e2e/y.spec.ts', ['a', 'b']],
+  ]);
+  assert.deepEqual(commandOf({ projects: ['p', 'q'] }, tests, read).slice(3), [
+    '--forbid-only',
+    '--project=p',
+    '--project=q',
+    'e2e/x.spec.ts',
+    'e2e/y.spec.ts:1',
+    'e2e/y.spec.ts:5',
+    'e2e/y.spec.ts:3',
+  ]);
+});
+
+test('the parts of a test file are its tests, also in groups and loops', () => {
+  const units = unitsOf(
+    "const x = 1;\ntest('a', f);\ntest.describe('g', () => {\n  for (const y of z) {\n    test(`b ${y}`, f);\n  }\n});",
+    'x',
+  );
+  assert.deepEqual([...units.keys()], ['a', '`b ${y}`']);
+
+  // A test holds the helpers it uses, those of the helpers, and the hooks.
+  const codeOf = (text, more = '') => {
+    const head = `const a = 1;\nconst b = () => ${text};\nconst c = 2;\ntest.beforeEach(h);\n`;
+    return unitsOf(`${head}test('x', () => b());${more}`, 'x').get('x').code;
+  };
+  assert.notEqual(codeOf('a'), codeOf('c'));
+  assert.equal(codeOf('a'), codeOf('a', "\nconst d = 1;\ntest('y', () => d);"));
+  assert.notEqual(codeOf('a'), codeOf('a', '\ntest.afterEach(h);'));
+
+  const shots =
+    "const s = (p) => shot(p, 'screen-b');\ntest('x', () => { s(1); shot(1, 'state-c'); });";
+  assert.deepEqual(unitsOf(shots, 'x').get('x').shots.sort(), ['screen-b', 'state-c']);
+});
+
+const runs = {
+  heavy: '^e2e/.*\\.spec\\.ts$',
+  central: ['src/lib/shared.ts'],
+  kinds: { behavior: { projects: ['p'], byTitle: 'e2e/x.spec.ts' } },
+  topics: {
+    a: ['src/lib/a.ts', 'src/app/a'],
+    b: ['src/components/B.tsx', 'src/app/b', 'src/app/not-found.tsx'],
+  },
+  runs: [
+    { name: 'a', kind: 'behavior', topic: 'a', files: ['e2e/a.spec.ts'] },
+    { name: 'b', kind: 'behavior', topic: 'b' },
+  ],
+};
+const functionOf = (name, value = 'x') => `export function ${name}(x) {\n  return ${value};\n}\n`;
+const handler = (body = '1') =>
+  `import { a } from '@/lib/a';\nexport async function GET() {\n  return a(${body});\n}\n`;
+const page = (body = '') =>
+  "import { B } from '@/components/B';\n" +
+  `export default function Page() {\n  return <main>${body}<B /></main>;\n}\n`;
+const specOf = (a, b) =>
+  `test('Function: a — x', ${a});\ntest('screen /b', () => shot(${b}, 'screen-b'));\n`;
+
+/** A repository with the branch `develop` and, checked out, a branch from it. */
+function repository(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lists-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' };
+  const user = ['-c', 'user.name=test', '-c', 'user.email=test@example.com'];
+  const git = (...args) => execFileSync('git', [...user, ...args], { cwd: root, env });
+  const commit = (files, date = ago(100 * HOUR)) => {
+    env.GIT_COMMITTER_DATE = date;
+    for (const [file, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), text);
+    }
+    git('add', '-A');
+    git('commit', '-q', '-m', 'x');
+  };
+  const judgeWith =
+    ({ main }) =>
+    (...args) => {
+      const lines = [];
+      const code = main(['--root', root, ...args], { log: (l) => lines.push(l), now: NOW });
+      return { code, text: lines.join('\n') };
+    };
+  git('init', '-q', '-b', 'develop');
+  commit({
+    'scripts/heavy-runs/runs.json': JSON.stringify(runs),
+    'docs/test-results.csv': list(`a,${ago(90 * HOUR)},9.0,1,pass,`, `b,${NEVER},`),
+    'docs/response-times.csv': `${times.HEADER}\n/404,1.0,${agoMs(9 * HOUR)},\nGET /a,1.0,${agoMs(9 * HOUR)},\n/b,0,0,\n`,
+    'e2e/x.spec.ts': specOf(1, 1),
+    'e2e/a.spec.ts': '',
+    'src/lib/shared.ts': '',
+    'src/lib/a.ts': functionOf('a'),
+    'src/components/B.tsx': functionOf('B'),
+    'src/app/a/route.ts': handler(),
+    'src/app/b/page.tsx': page(),
+    'src/app/not-found.tsx': 'export default function NotFound() {\n  return null;\n}\n',
+  });
+  git('checkout', '-q', '-b', 'feature');
+  return { commit, git, runs: judgeWith(runCheck), times: judgeWith(timeCheck) };
+}
+
+test('a change must renew exactly the runs it touches, after its last change', (t) => {
+  const { commit, git, runs: check } = repository(t);
+  const rows = (ms, result = 'pass', until = '') => ({
+    'docs/test-results.csv': list(`a,${ago(ms)},9.0,1,${result},${until}`, `b,${NEVER},`),
+  });
+  commit({ 'src/lib/shared.ts': '//' });
+  const shared = check('--base', 'develop');
+  assert.equal(shared.code, 0);
+  assert.match(shared.text, /^0 of 0 touched [^]*- src\/lib\/shared\.ts$/);
+
+  commit({ 'src/lib/a.ts': functionOf('a', 'x + 1') });
+  assert.equal(check('--base', 'develop').code, 1);
+  assert.equal(check('--base', 'develop', '--due').text, 'a');
+  commit(rows(3000, 'fail'));
+  assert.match(check('--base', 'develop').text, /- a: red/);
+  commit(rows(2000));
+  assert.equal(check('--base', 'develop').code, 0);
+
+  // Only the changed test of a file counts.
+  commit({ 'e2e/x.spec.ts': specOf(2, 1) });
+  assert.match(check('--base', 'develop').text, /- a: not renewed after the last change/);
+  commit(rows(1000));
+  assert.equal(check('--base', 'develop').code, 0);
+  commit({ 'e2e/x.spec.ts': specOf(2, 2) });
+  assert.equal(check('--base', 'develop', '--due').text, 'b');
+  git('revert', '--no-edit', 'HEAD');
+  // A helper of the file counts for the tests that use it.
+  commit({ 'e2e/x.spec.ts': `const helper = 1;\n${specOf(2, 'helper')}` });
+  assert.equal(check('--base', 'develop', '--due').text, 'b');
+  git('revert', '--no-edit', 'HEAD');
+
+  // So does a baseline, for the test that compares it.
+  commit({ 'e2e/x.spec.ts-snapshots/screen-b-p-linux.png': 'x' });
+  assert.equal(check('--base', 'develop', '--due').text, 'b');
+  git('revert', '--no-edit', 'HEAD');
+
+  // An older green result does not replace a newer red one.
+  commit(rows(500, 'fail'));
+  commit(rows(1000));
+  assert.equal(check('--base', 'develop').code, 1);
+
+  const until = ago(-HOUR);
+  commit(rows(500, 'fail', until));
+  const ignored = check('--base', 'develop');
+  assert.equal(ignored.code, 0);
+  assert.match(ignored.text, /1 ignored[^]*- a: red at .*, until/);
+});
+
+test('a removed test file touches the run it belonged to', (t) => {
+  const { commit, git, runs: check } = repository(t);
+  const [a, b] = runs.runs;
+  git('rm', '-q', 'e2e/a.spec.ts');
+  commit({
+    'scripts/heavy-runs/runs.json': JSON.stringify({ ...runs, runs: [{ ...a, files: [] }, b] }),
+  });
+  assert.equal(check('--base', 'develop', '--due').text, 'a');
+  commit({ 'docs/test-results.csv': list(`a,${ago(1000)},9.0,1,pass,`, `b,${NEVER},`) });
+  assert.equal(check('--base', 'develop').code, 0);
+});
+
+test('a time copied from the base is no result of the change', (t) => {
+  const { commit, git, times: check } = repository(t);
+  const rows = (ms) => ({
+    'docs/response-times.csv': `${times.HEADER}\n/404,1.0,${agoMs(9 * HOUR)},\nGET /a,1.0,${agoMs(ms)},\n/b,0,0,\n`,
+  });
+  git('checkout', '-q', 'develop');
+  commit(rows(2000));
+  git('checkout', '-q', 'feature');
+  commit({ ...rows(2000), 'src/lib/a.ts': functionOf('a', 'x + 1') });
+  assert.equal(check('--base', 'develop', '--due').text, 'GET /a');
+  commit(rows(1000));
+  assert.equal(check('--base', 'develop').code, 0);
+
+  // Nor is one the base had before and does not have any more.
+  git('checkout', '-q', 'develop');
+  commit(rows(500));
+  commit({ 'docs/response-times.csv': `${times.HEADER}\n/404,1.0,${agoMs(9 * HOUR)},\n/b,0,0,\n` });
+  git('checkout', '-q', 'feature');
+  git('merge', '-q', '--no-edit', '-s', 'ours', 'develop');
+  commit(rows(500));
+  assert.equal(check('--base', 'develop', '--due').text, 'GET /a');
+  commit(rows(400));
+  assert.equal(check('--base', 'develop').code, 0);
+});
+
+test('what a merge brings from the base is no change and no result of the branch', (t) => {
+  const { commit, git, runs: check } = repository(t);
+  commit({ 'src/lib/a.ts': functionOf('a', 'x + 1') });
+  git('checkout', '-q', 'develop');
+  const row = { 'docs/test-results.csv': list(`a,${ago(9000)},9.0,1,pass,`, `b,${NEVER},`) };
+  commit({
+    ...row,
+    'src/components/B.tsx': functionOf('B', 'x + 1'),
+    'e2e/x.spec.ts': specOf(1, 3),
+  });
+  git('checkout', '-q', 'feature');
+  git('merge', '-q', '--no-edit', 'develop');
+  assert.equal(check('--base', 'develop', '--due').text, 'a');
+
+  // The same when the base has taken its result back.
+  git('checkout', '-q', 'develop');
+  const taken = { 'docs/test-results.csv': list(`a,${NEVER},`, `b,${NEVER},`) };
+  commit(taken);
+  git('checkout', '-q', 'feature');
+  git('merge', '-q', '--no-edit', '-s', 'ours', 'develop');
+  assert.equal(check('--base', 'develop', '--due').text, 'a');
+
+  // Nor is it one when a commit of the branch enters it again.
+  commit(taken);
+  commit(row);
+  assert.equal(check('--base', 'develop', '--due').text, 'a');
+});
+
+test('the release judges every run and every endpoint', (t) => {
+  const { commit, runs: check, times: checkTimes } = repository(t);
+  assert.match(check().text, /- a: older than 72 h\n- b: never run/);
+  assert.match(checkTimes().text, /^1 of 3 endpoints due[^]*- \/b: not measured/);
+  commit({ 'src/app/c/route.ts': handler() });
+  assert.match(checkTimes().text, /- GET \/c: without a row/);
+  assert.equal(check().code, 2);
+});
+
+test('a release names the runs that ran before a shared file changed, and none is due', (t) => {
+  const { commit, git, runs: check } = repository(t);
+  const rows = (a, b) => ({
+    'docs/test-results.csv': list(`a,${ago(a)},9.0,1,pass,`, `b,${ago(b)},9.0,1,pass,`),
+  });
+  /** The runs the note of the report names; none is due. */
+  const noted = () => {
+    const { code, text } = check();
+    assert.equal(code, 0);
+    assert.match(text, /^0 of 2 /);
+    assert.equal(check('--due').text, '');
+    const [, note] = text.split('(a note, that alone makes none due)');
+    return [...note.matchAll(/^- (\w+): (\S+) \([0-9a-f]{8}\)$/gm)].map(
+      ([, name, file]) => `${name} ${file}`,
+    );
+  };
+  commit(rows(9 * HOUR, 9 * HOUR), ago(8 * HOUR));
+  assert.deepEqual(noted(), []);
+  // Neither a file of a topic nor a test nor a check is shared.
+  commit(
+    {
+      'src/lib/a.ts': functionOf('a', 'x + 1'),
+      'e2e/x.spec.ts': specOf(2, 2),
+      'scripts/heavy-runs/check.mjs': '//',
+    },
+    ago(7 * HOUR),
+  );
+  assert.deepEqual(noted(), []);
+  // Also in the commit that enters a row: the change may be newer than the run.
+  commit({ ...rows(7 * HOUR, 9 * HOUR), 'src/lib/shared.ts': '//' }, ago(6 * HOUR));
+  assert.deepEqual(noted(), ['a src/lib/shared.ts', 'b src/lib/shared.ts']);
+  commit(rows(5 * HOUR, 5 * HOUR), ago(4 * HOUR));
+  assert.deepEqual(noted(), []);
+
+  // What a merge brings counts from the merge.
+  git('checkout', '-q', '-b', 'other');
+  commit({ 'package.json': '{}' }, ago(6 * HOUR));
+  git('checkout', '-q', 'feature');
+  commit({ 'README.md': 'x' }, ago(3 * HOUR));
+  git('merge', '-q', '--no-edit', 'other');
+  assert.deepEqual(noted(), ['a package.json', 'b package.json']);
+
+  // The configuration of the emulated browser is shared as well.
+  commit(rows(2 * HOUR, 2 * HOUR), ago(2 * HOUR));
+  assert.deepEqual(noted(), []);
+  commit({ 'playwright.emulated.config.ts': '//' }, ago(HOUR));
+  assert.equal(noted().length, 2);
+});
+
+test('a change touches a page or handler through what it calls and renders itself', (t) => {
+  const { commit, times: check } = repository(t);
+  commit({ 'src/components/B.tsx': '// moved\n\nexport function B(x) { return x; }\n' });
+  assert.equal(check('--base', 'develop').code, 0);
+  commit({ 'src/lib/a.ts': functionOf('a', 'x + 1') });
+  assert.equal(check('--base', 'develop', '--due').text, 'GET /a');
+  commit({ 'src/components/B.tsx': functionOf('B', 'x + 1') });
+  assert.equal(check('--base', 'develop', '--due').text, 'GET /a\n/b');
+  commit({
+    'docs/response-times.csv':
+      `${times.HEADER}\n/404,1.0,${agoMs(9 * HOUR)},\n` +
+      `GET /a,300.0,${agoMs(1)},\n/b,1.0,${agoMs(1)},\n`,
+  });
+  const renewed = check('--base', 'develop');
+  assert.equal(renewed.code, 0);
+  assert.match(renewed.text, /1 over 100 ms[^]*- GET \/a: 300\.0 ms/);
+  commit({ 'src/lib/a.ts': functionOf('a', 'x + 2') });
+  assert.match(
+    check('--base', 'develop').text,
+    /^1 of 2 [^]*- GET \/a: not renewed after the last change/,
+  );
+});
+
+test('what more than three pages render is the frame and touches none of them', (t) => {
+  const { commit, git, times: check } = repository(t);
+  git('checkout', '-q', 'develop');
+  const rows = ['/404', 'GET /a', '/b', '/c', '/d', '/e'].map((name) => `${name},0,0,`);
+  commit({
+    ...Object.fromEntries(['c', 'd', 'e'].map((name) => [`src/app/${name}/page.tsx`, page()])),
+    'docs/response-times.csv': `${[times.HEADER, ...rows].join('\n')}\n`,
+  });
+  git('checkout', '-q', '-B', 'feature');
+  commit({ 'src/components/B.tsx': functionOf('B', 'x + 1') });
+  assert.equal(check('--base', 'develop', '--due').text, '');
+  commit({ 'src/app/c/page.tsx': page('c') });
+  assert.equal(check('--base', 'develop', '--due').text, '/c');
+});
