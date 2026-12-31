@@ -6,6 +6,25 @@
  */
 
 import { scaleDecimalTo8 } from '@/lib/forum-goal';
+import {
+  fetchOcpInvoice,
+  OCP_PAY_REQUEST_QUERY,
+  type OcpMethod,
+  type OcpPayRequest,
+  readOcpPayLink,
+} from '@/lib/open-crypto-pay';
+
+/** The methods and assets the page names; any other one in a pay link is ignored. */
+const SHOP_METHODS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['Lightning', ['BTC']],
+  ['Spark', ['BTC']],
+  ['Ethereum', ['USDT', 'USDC']],
+  ['Arbitrum', ['USDT', 'USDC']],
+  ['Optimism', ['USDT', 'USDC']],
+  ['Polygon', ['USDT', 'USDC']],
+  ['Base', ['USDT', 'USDC']],
+  ['BinanceSmartChain', ['USDT', 'USDC']],
+]);
 
 /** The standard a pay link names when it carries a shop payment. */
 const OPEN_CRYPTO_PAY = 'OpenCryptoPay';
@@ -44,6 +63,8 @@ export interface ShopTransferLine {
 
 /** An OpenCryptoPay pay request for one shop payment. */
 export interface ShopPayRequest {
+  /** OpenCryptoPay version of the answer; its quote is used only with that version. */
+  version: 1 | 2;
   /** Callback URL for the transaction details. */
   callback: string;
   /** `quote.id`. */
@@ -53,19 +74,39 @@ export interface ShopPayRequest {
   /** `quote.payment`: the shop payment id. */
   payment: string;
   /**
-   * Whole sats of the payment, read from this pay request: the BTC amount of
-   * the `Lightning` entry of `transferAmounts`, or `requestedAmount` (asset
-   * `BTC`) when that entry has none. It is the amount the BOLT11 of this
-   * payment pays.
+   * Whole sats of the payment, read from this pay request: in version 2
+   * `requestedAmount` (asset `BTC`); in version 1 the BTC amount of the
+   * `Lightning` entry of `transferAmounts`, or `requestedAmount` when that
+   * entry has none. It is the amount the BOLT11 of this payment pays.
    */
   amountSats: number;
-  /** Every method and asset of `transferAmounts` except the Lightning entry. */
+  /** Version 2: the available methods the page names, Lightning included. Empty in version 1. */
+  methods: OcpMethod[];
+  /** Version 1: every method and asset of `transferAmounts` except Lightning. Empty in version 2. */
   lines: ShopTransferLine[];
 }
 
-/** What the pay link answered. */
+/** What the pay link answered; `retryAfterMs` is the wait an error answer asked for. */
 export type ShopPayLink =
-  { kind: 'payment'; request: ShopPayRequest } | { kind: 'plain' } | { kind: 'error' };
+  | { kind: 'payment'; request: ShopPayRequest }
+  | { kind: 'plain' }
+  | { kind: 'error'; retryAfterMs?: number };
+
+/** One read of the callback's Lightning detail. */
+type ShopInvoiceRead =
+  | { kind: 'invoice'; pr: string }
+  | { kind: 'unavailable' }
+  | { kind: 'failed' }
+  /** The quote expired or its payment is no longer pending: read the pay link again. */
+  | { kind: 'expired' };
+
+/**
+ * What `fetchShopInvoice` returns, with the pay request it used last:
+ * `unavailable` means that Lightning cannot pay under that request's quote.
+ */
+export type ShopInvoice = Exclude<ShopInvoiceRead, { kind: 'expired' }> & {
+  request: ShopPayRequest;
+};
 
 /** Outcome of `POST /pay/:username/payment`. */
 export type ShopPaymentStart =
@@ -115,6 +156,7 @@ function fields<K extends string>(value: unknown): { [P in K]?: unknown } | null
 }
 
 type PayLinkField =
+  | 'version'
   | 'standard'
   | 'possibleStandards'
   | 'callback'
@@ -259,38 +301,84 @@ function readPayRequest(body: { [P in PayLinkField]?: unknown }): ShopPayRequest
     return null;
   }
   return {
+    version: 1,
     callback: body.callback,
     quoteId: quote.id,
     quoteExpiresAt: quote.expiration,
     payment: quote.payment,
     amountSats,
+    methods: [],
     lines: transferLines(body.transferAmounts),
   };
 }
 
+/** The shop payment of a version 2 pay request, or `null` without a readable bitcoin price. */
+function shopPayRequest(request: OcpPayRequest): ShopPayRequest | null {
+  const amountSats = request.priceAsset === 'BTC' ? btcAmountSats(request.priceAmount) : null;
+  if (amountSats === null) {
+    return null;
+  }
+  const methods = request.methods.flatMap(({ method, assets }) => {
+    const known = SHOP_METHODS.get(method);
+    const named = known === undefined ? [] : assets.filter((asset) => known.includes(asset));
+    return named.length === 0 ? [] : [{ method, assets: named }];
+  });
+  return {
+    version: 2,
+    callback: request.callback,
+    quoteId: request.quoteId,
+    quoteExpiresAt: request.quoteExpiresAt,
+    payment: request.payment,
+    amountSats,
+    methods,
+    lines: [],
+  };
+}
+
 /**
- * Fetch the shop's pay link on this site's origin, without `timeout`, and read
- * whether it carries a shop payment.
+ * Fetch the shop's pay link on this site's origin as OpenCryptoPay version 2
+ * (`?version=2&timeout=0`), and read whether it carries a shop payment. An api
+ * that ignores `version` answers in version 1 or with the plain Lightning pay
+ * request, and both are read as they are.
  *
  * @param username - The shop's username.
- * @returns `payment` with the OpenCryptoPay pay request, `plain` for the plain
- *   Lightning pay request (`tag` `payRequest`, a `callback`, whole
- *   `minSendable` above 0 and `maxSendable` not below it, and `metadata`), or
- *   `error` for a failed request, an error status, an unreadable body, any
- *   other body, or an OpenCryptoPay body without a usable quote or without a
- *   readable bitcoin amount.
+ * @returns `payment` with the OpenCryptoPay pay request; `plain` when no shop
+ *   payment is open: the version 2 error `NO_PENDING_PAYMENT`, the version 1
+ *   404 for it (an OpenCryptoPay body), or the plain Lightning pay request
+ *   (`tag` `payRequest`, a `callback`, whole `minSendable` above 0 and
+ *   `maxSendable` not below it, and `metadata`); or `error` for any other
+ *   error answer (with the wait it asked for), a failed request, an unreadable
+ *   body, any other body, or an OpenCryptoPay body without a usable quote or
+ *   without a readable bitcoin amount.
  */
 export async function fetchShopPayLink(username: string): Promise<ShopPayLink> {
   try {
-    const response = await fetch(`/.well-known/lnurlp/${encodeURIComponent(username)}`, {
-      cache: 'no-store',
-    });
-    if (!response.ok) {
+    const response = await fetch(
+      `/.well-known/lnurlp/${encodeURIComponent(username)}?${OCP_PAY_REQUEST_QUERY}`,
+      { cache: 'no-store' },
+    );
+    const body = fields<PayLinkField>(await response.json());
+    const answer = readOcpPayLink(response.ok, body);
+    if (answer?.kind === 'error') {
+      if (answer.code === 'NO_PENDING_PAYMENT') {
+        return { kind: 'plain' };
+      }
+      return answer.retryAfterMs === null
+        ? { kind: 'error' }
+        : { kind: 'error', retryAfterMs: answer.retryAfterMs };
+    }
+    if (answer !== null) {
+      const request = shopPayRequest(answer.request);
+      return request === null ? { kind: 'error' } : { kind: 'payment', request };
+    }
+    // Without `version` the api answered in version 1; any other version is not read.
+    if (body === null || body.version !== undefined) {
       return { kind: 'error' };
     }
-    const body = fields<PayLinkField>(await response.json());
-    if (body === null) {
-      return { kind: 'error' };
+    if (!response.ok) {
+      return response.status === 404 && isOpenCryptoPay(body)
+        ? { kind: 'plain' }
+        : { kind: 'error' };
     }
     if (!isOpenCryptoPay(body)) {
       return isPlainPayRequest(body) ? { kind: 'plain' } : { kind: 'error' };
@@ -302,14 +390,68 @@ export async function fetchShopPayLink(username: string): Promise<ShopPayLink> {
   }
 }
 
+/** Codes of the callback after which the pay request is fetched again. */
+const EXPIRED_CODES: readonly (string | null)[] = ['QUOTE_EXPIRED', 'PAYMENT_NOT_PENDING'];
+
+/** One read of the Lightning detail; a version 2 invoice must be for the payment's sats. */
+async function readInvoice(request: ShopPayRequest): Promise<ShopInvoiceRead> {
+  if (request.version === 1) {
+    const pr = await readInvoiceVersion1(request);
+    return pr === null ? { kind: 'failed' } : { kind: 'invoice', pr };
+  }
+  if (!request.methods.some(({ method }) => method === 'Lightning')) {
+    return { kind: 'unavailable' };
+  }
+  const answer = await fetchOcpInvoice(request);
+  if (answer.kind === 'invoice') {
+    return btcAmountSats(answer.amount) === request.amountSats
+      ? { kind: 'invoice', pr: answer.pr }
+      : { kind: 'failed' };
+  }
+  if (answer.code === 'METHOD_UNAVAILABLE') {
+    return { kind: 'unavailable' };
+  }
+  return { kind: EXPIRED_CODES.includes(answer.code) ? 'expired' : 'failed' };
+}
+
 /**
- * Fetch the BOLT11 of a shop payment from the callback's Lightning detail
- * (`<callback>?quote=<id>&method=Lightning&asset=BTC`). Never mints.
+ * Fetch the BOLT11 of a shop payment from the callback's Lightning detail, in
+ * the version of the pay request. Never mints. When the version 2 callback
+ * says that the quote expired or its payment is no longer pending, the pay
+ * link is read again and, while it still names this payment for these sats,
+ * the callback is asked once more with the new quote.
  *
+ * @param username - The shop's username.
  * @param request - The pay request whose current quote names the payment.
- * @returns The payment request, or `null` when it could not be read.
+ * @returns `invoice` with the BOLT11, `unavailable` when Lightning cannot pay
+ *   under this quote, or `failed` when the invoice could not be read (also
+ *   while the api is temporarily unavailable or limits the rate); each with the
+ *   pay request used last. Never throws.
  */
-export async function fetchShopInvoice(request: ShopPayRequest): Promise<string | null> {
+export async function fetchShopInvoice(
+  username: string,
+  request: ShopPayRequest,
+): Promise<ShopInvoice> {
+  const first = await readInvoice(request);
+  if (first.kind !== 'expired') {
+    return { ...first, request };
+  }
+  const link = await fetchShopPayLink(username);
+  if (
+    link.kind !== 'payment' ||
+    link.request.payment !== request.payment ||
+    link.request.amountSats !== request.amountSats
+  ) {
+    return { kind: 'failed', request };
+  }
+  const second = await readInvoice(link.request);
+  return second.kind === 'expired'
+    ? { kind: 'failed', request: link.request }
+    : { ...second, request: link.request };
+}
+
+/** The version 1 Lightning detail (`<callback>?quote=<id>&method=Lightning&asset=BTC`). */
+async function readInvoiceVersion1(request: ShopPayRequest): Promise<string | null> {
   try {
     const url = new URL(request.callback);
     url.searchParams.set('quote', request.quoteId);
@@ -538,9 +680,9 @@ export async function openShopPayment(
  * @param since - The last `paymentStatus` seen, or `null` for the first call.
  * @param signal - Aborts the request when the page leaves the payment.
  * @returns The status; `missing` for a 404 with the api's error body
- *   (`status` `ERROR`, `reason` `Not found`), when the api does not know this
- *   payment; `null` for any other 404 or error status, a failed request, or an
- *   unreadable answer.
+ *   (`status` `ERROR` with `reason` `Not found`, or the OpenCryptoPay version 2
+ *   `code` `UNKNOWN_LINK`), when the api does not know this payment; `null` for
+ *   any other 404 or error status, a failed request, or an unreadable answer.
  */
 export async function waitShopPayment(
   payment: string,
@@ -556,8 +698,11 @@ export async function waitShopPayment(
     if (response.status === 404) {
       // Only the api's own error body says it does not know the payment; another 404
       // (for example a page that did not reach the api) is read again.
-      const error = fields<'status' | 'reason'>(await response.json());
-      return error?.status === 'ERROR' && error.reason === 'Not found' ? 'missing' : null;
+      const error = fields<'status' | 'reason' | 'code'>(await response.json());
+      return error?.status === 'ERROR' &&
+        (error.reason === 'Not found' || error.code === 'UNKNOWN_LINK')
+        ? 'missing'
+        : null;
     }
     if (!response.ok) {
       return null;

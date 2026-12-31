@@ -9,8 +9,8 @@
 
 ## Endpoint: GET /.well-known/lnurlp/[username]
 
-- **Purpose:** Proxies LUD-16 payRequest from the api onto the site apex so wallets can pay `username@21.gifts`. CORS `*`. Once the member's in-app wallet is verified the api answers with the callback `GET /lnurlp/[username]/invoice`, so payments to that address settle in the member's own in-app wallet. While the account has an open shop payment the api answers an OpenCryptoPay pay request instead (`quote.payment`, `transferAmounts`); the query string is forwarded.
-- **Errors:** Upstream 404/502.
+- **Purpose:** Proxies LUD-16 payRequest from the api onto the site apex so wallets can pay `username@21.gifts`. CORS `*`. Once the member's in-app wallet is verified the api answers with the callback `GET /lnurlp/[username]/invoice`, so payments to that address settle in the member's own in-app wallet. While the account has an open shop payment the api answers an OpenCryptoPay pay request instead: in version 2 for `version=2` (`quote.payment`, `requestedAmount`, `methods` without amounts), otherwise in the version the api still serves or as the plain pay request. The query string, the status, and the body are passed on unchanged. USDT and USDC need a wallet that speaks version 2; Tether Wallet 1.11.0 does not, so it cannot pay them here until it supports version 2.
+- **Errors:** Upstream 404 (in version 2 also `NO_PENDING_PAYMENT`), 503 (in version 2 with `code` and an optional `retryAfter`), 502 when the api cannot be reached.
 - **Used by:** Lightning wallets; `fetchShopPayLink` for `PayLinkScreen` (an open till, the check after **Continue**, the re-read while the opened payment waits, and the quote refetch).
 - **Auth:** none.
 

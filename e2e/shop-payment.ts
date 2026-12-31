@@ -39,6 +39,44 @@ const STABLECOIN_AMOUNTS = [
   },
 ];
 
+/** The chains of a version 2 pay request; each takes USDT and USDC. */
+const STABLECOIN_CHAINS = [
+  'Ethereum',
+  'Arbitrum',
+  'Optimism',
+  'Polygon',
+  'Base',
+  'BinanceSmartChain',
+];
+
+/** `methods` of a version 2 pay request: names and assets, without an amount. */
+function methodsV2(options: { lightning: boolean; lightningOnly: boolean }): object[] {
+  const entry = (method: string, assets: string[], available = true): object => ({
+    method,
+    available,
+    assets: assets.map((asset) => ({ asset })),
+  });
+  return [
+    entry('Lightning', ['BTC'], options.lightning),
+    ...(options.lightningOnly
+      ? []
+      : [
+          entry('Spark', ['BTC']),
+          ...STABLECOIN_CHAINS.map((chain) => entry(chain, ['USDT', 'USDC'])),
+        ]),
+  ];
+}
+
+/** A version 2 error answer; the callback is on another origin, so it carries CORS. */
+async function fulfillErrorV2(route: Route, status: number, code: string): Promise<void> {
+  await route.fulfill({
+    status,
+    contentType: 'application/json',
+    headers: { 'access-control-allow-origin': '*' },
+    body: JSON.stringify({ version: 2, status: 'ERROR', code, reason: code }),
+  });
+}
+
 /** The stub's price of one bitcoin in USD, the suite's spot rate (`100000.00`). */
 const USD_PER_BTC = 100_000;
 
@@ -66,6 +104,11 @@ function stablecoinAmounts(sats: number): typeof STABLECOIN_AMOUNTS {
 /** The BOLT11 of a shop payment for `sats`, its amount in nano-bitcoin as BOLT11 writes it. */
 function shopInvoice(sats: number): string {
   return `lnbc${sats * 10}n1shop`;
+}
+
+/** The pay link of `ada`, whatever its query (the page asks with `?version=2&timeout=0`). */
+function isAdaPayLink(url: URL): boolean {
+  return url.pathname === '/.well-known/lnurlp/ada';
 }
 
 /** One answer of `GET /lnurlp/wait/:payment`. */
@@ -158,6 +201,13 @@ async function pageNow(page: Page): Promise<number> {
  *   current or previous quote whose expiration has not passed, 404 for any
  *   other quote, and 400 otherwise. `pr` names the pay link's sats
  *   (`lnbc2380930n1shop` for the till, `lnbc210n1shop` for 21 sats).
+ * - `api` is the api's OpenCryptoPay version. `v2` (the default) answers
+ *   `version=2` in version 2: the pay request names Lightning, Spark, and USDT
+ *   and USDC on six chains without amounts, no open amount is 404
+ *   `NO_PENDING_PAYMENT`, and the callback answers the Lightning transaction
+ *   details or an error with its `code`. `v1` is an api that ignores `version`:
+ *   it answers as described above.
+ * - `lightningUnavailable` (version 2) marks Lightning as not available.
  * - `GET /lnurlp/wait/p1` answers the current entry of `waits`; a `since` equal
  *   to its `paymentStatus` moves to the next entry, held until the page's clock
  *   reaches that entry's `at`.
@@ -168,7 +218,7 @@ async function pageNow(page: Page): Promise<number> {
  *   every Lightning detail; `detailHangs` never answers the Lightning detail.
  *   `openedWithoutWindow` opens the payment without `expiresAt`, so the page
  *   has no window time to show.
- * - `lightningAsNumber` writes the Lightning entry's BTC amount as a JSON
+ * - `lightningAsNumber` (version 1) writes the Lightning entry's BTC amount as a JSON
  *   number in plain notation, like `requestedAmount` (`0.00000021` for 21
  *   sats, which `JSON.parse` reads as `2.1e-7`).
  * - `GET /lnurlp/wait/p1` with a `since` equal to the last entry's
@@ -193,8 +243,11 @@ export async function stubShopPayment(
     detailHangs?: boolean;
     openedWithoutWindow?: boolean;
     lightningAsNumber?: boolean;
+    api?: 'v1' | 'v2';
+    lightningUnavailable?: boolean;
   },
 ): Promise<void> {
+  const version2 = options.api !== 'v1';
   const posts = options.posts ?? [options.charge === true ? 409 : 'opened'];
   let post = 0;
   let till = options.charge === true;
@@ -270,7 +323,7 @@ export async function stubShopPayment(
   );
   const issued: { id: string; expiration: number }[] = [];
   let payLinkRead = 0;
-  await page.route('**/.well-known/lnurlp/ada', async (route) => {
+  await page.route(isAdaPayLink, async (route) => {
     const scripted =
       options.payLinks === undefined
         ? undefined
@@ -281,6 +334,10 @@ export async function stubShopPayment(
       return;
     }
     if (scripted === 'plain' || (scripted === undefined && plain)) {
+      if (version2) {
+        await fulfillErrorV2(route, 404, 'NO_PENDING_PAYMENT');
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -305,6 +362,29 @@ export async function stubShopPayment(
     }
     const quote = issued.at(-1) ?? { id: 'q1', expiration: 0 };
     const sats = openedSats ?? TILL_SATS;
+    const quoteBody = {
+      id: quote.id,
+      expiration: new Date(quote.expiration).toISOString(),
+      payment: options.payLinkPayment ?? 'p1',
+    };
+    if (version2) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          version: 2,
+          tag: 'payRequest',
+          callback: 'https://21.gifts/lnurlp/cb/ada',
+          quote: quoteBody,
+          requestedAmount: { asset: 'BTC', amount: btcAmount(sats) },
+          methods: methodsV2({
+            lightning: options.lightningUnavailable !== true,
+            lightningOnly: options.lightningOnly === true,
+          }),
+        }),
+      });
+      return;
+    }
     const stablecoins = openedSats === null ? STABLECOIN_AMOUNTS : stablecoinAmounts(openedSats);
     const body = JSON.stringify({
       tag: 'payRequest',
@@ -313,11 +393,7 @@ export async function stubShopPayment(
       maxSendable: sats * 1000,
       standard: 'OpenCryptoPay',
       possibleStandards: ['OpenCryptoPay'],
-      quote: {
-        id: quote.id,
-        expiration: new Date(quote.expiration).toISOString(),
-        payment: options.payLinkPayment ?? 'p1',
-      },
+      quote: quoteBody,
       requestedAmount: { asset: 'BTC', amount: '<requested>' },
       transferAmounts: [
         {
@@ -356,6 +432,33 @@ export async function stubShopPayment(
       const known = issued.slice(-2).some((quote) => quote.id === id && quote.expiration > now);
       const status =
         options.detailFails === true ? 503 : id === null || !lightning ? 400 : known ? 200 : 404;
+      if (version2 && query.get('version') === '2') {
+        if (status !== 200) {
+          const code =
+            status === 503
+              ? 'TEMPORARILY_UNAVAILABLE'
+              : status === 404
+                ? 'QUOTE_EXPIRED'
+                : 'METHOD_UNAVAILABLE';
+          await fulfillErrorV2(route, status, code);
+          return;
+        }
+        const sats = openedSats ?? TILL_SATS;
+        await route.fulfill({
+          status,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify({
+            version: 2,
+            method: 'Lightning',
+            asset: 'BTC',
+            amount: btcAmount(sats),
+            expiryDate: '2026-09-24T12:17:00.000Z',
+            pr: shopInvoice(sats),
+          }),
+        });
+        return;
+      }
       await route.fulfill({
         status,
         contentType: 'application/json',
@@ -403,7 +506,7 @@ export async function stubShopPayment(
  * open till mints its amount as before.
  */
 export async function stubPlainPayLink(page: Page): Promise<void> {
-  await page.route('**/.well-known/lnurlp/ada', async (route) => {
+  await page.route(isAdaPayLink, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

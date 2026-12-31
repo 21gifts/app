@@ -404,6 +404,7 @@
       "src/lib/countries.ts",
       "src/lib/google-maps-loader.ts",
       "src/lib/maps-key.ts",
+      "src/lib/open-crypto-pay.ts",
       "src/lib/pay-link.ts",
       "src/lib/pos.ts",
       "src/lib/shop-country.ts",

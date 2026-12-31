@@ -983,6 +983,8 @@ describe('PayLinkScreen', () => {
 const FIXED = 1_700_000_000_000;
 const CALLBACK = 'https://21.gifts/lnurlp/cb/ada';
 const DETAIL = `${CALLBACK}?quote=q1&method=Lightning&asset=BTC`;
+/** The page always asks for version 2; an api that ignores it answers in version 1. */
+const ADA_LINK = '/.well-known/lnurlp/ada?version=2&timeout=0';
 
 /** The api's 404 body of `GET /lnurlp/wait/:payment` for a payment it does not know. */
 const API_NOT_FOUND = {
@@ -1034,6 +1036,63 @@ function shopPayLink(
       },
     ],
   };
+}
+
+/** The Lightning detail url of the version 2 callback. */
+function detailV2(quote = 'q1'): string {
+  return `${CALLBACK}?version=2&quote=${quote}&method=Lightning&asset=BTC`;
+}
+
+/** The version 2 Lightning transaction details for 21 sats. */
+function detailsV2(): Response {
+  return Response.json({
+    version: 2,
+    method: 'Lightning',
+    asset: 'BTC',
+    amount: '0.00000021',
+    expiryDate: '2999-01-01T00:00:00.000Z',
+    pr: 'lnbc210n1shop',
+  });
+}
+
+/** An OpenCryptoPay version 2 pay request for one shop payment of 21 sats. */
+function shopPayLinkV2(
+  options: { quote?: string; expiresInMs?: number; methods?: [string, string[], boolean?][] } = {},
+): object {
+  const methods = options.methods ?? [
+    ['Lightning', ['BTC']],
+    ['Spark', ['BTC']],
+    ['Ethereum', ['USDT', 'USDC']],
+    ['Arbitrum', ['USDT', 'USDC']],
+    ['Optimism', ['USDT', 'USDC']],
+    ['Polygon', ['USDT', 'USDC'], false],
+    ['Base', ['USDC']],
+    ['BinanceSmartChain', ['USDT', 'USDC']],
+  ];
+  return {
+    version: 2,
+    tag: 'payRequest',
+    callback: CALLBACK,
+    quote: {
+      id: options.quote ?? 'q1',
+      expiration: new Date(FIXED + (options.expiresInMs ?? 90_000)).toISOString(),
+      payment: 'p1',
+    },
+    requestedAmount: { asset: 'BTC', amount: '0.00000021' },
+    methods: methods.map(([method, assets, available]) => ({
+      method,
+      available: available ?? true,
+      assets: assets.map((asset) => ({ asset })),
+    })),
+  };
+}
+
+/** A version 2 error answer. */
+function errorV2(code: string, status: number, retryAfter?: number): Response {
+  return Response.json(
+    { version: 2, status: 'ERROR', code, reason: 'text', retryAfter },
+    { status },
+  );
 }
 
 /** The plain Lightning pay request (LUD-06): the pay link without an open amount. */
@@ -1096,7 +1155,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url.endsWith('/invoice')) {
         throw new Error('should not mint');
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink());
       }
       if (url === DETAIL) {
@@ -1117,7 +1176,9 @@ describe('PayLinkScreen shop payment', () => {
     expect(screen.queryByText('Lightning')).toBeNull();
     expect(screen.getByText('1:30 left')).toBeTruthy();
     expect(
-      screen.getByText('To pay with USDT or USDC, scan the sticker with an OpenCryptoPay wallet.'),
+      screen.getByText(
+        'To pay with USDT, scan the sticker with a wallet that supports OpenCryptoPay version 2.',
+      ),
     ).toBeTruthy();
     expect(fetchedUrls().filter((url) => url.startsWith('/lnurlp/wait/'))).toEqual([
       '/lnurlp/wait/p1',
@@ -1136,7 +1197,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url.endsWith('/invoice')) {
         throw new Error('should not mint');
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json({
           ...shopPayLink(),
           transferAmounts: [
@@ -1183,7 +1244,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url.endsWith('/invoice')) {
         throw new Error('should not mint');
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         // The till already replaced the 21-sat charge with a 50-sat one and its payment p2.
         return Response.json(shopPayLink({ payment: 'p2', sats: 50 }));
       }
@@ -1231,7 +1292,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url.endsWith('/invoice') || url.startsWith(CALLBACK) || url.startsWith('/lnurlp/')) {
         throw new Error(`unexpected ${url}`);
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink({ payment: 'p2', sats: 50 }));
       }
       if (url === '/pay/ada') {
@@ -1250,7 +1311,7 @@ describe('PayLinkScreen shop payment', () => {
     expect(pay.disabled).toBe(false);
     fireEvent.click(pay);
     await waitFor(() => {
-      expect(fetchedUrls().filter((url) => url === '/.well-known/lnurlp/ada')).toHaveLength(3);
+      expect(fetchedUrls().filter((url) => url === ADA_LINK)).toHaveLength(3);
     });
     expect((await screen.findByRole('alert')).textContent).toBe('Could not create the invoice.');
     expect(profiles).toBe(2);
@@ -1263,7 +1324,7 @@ describe('PayLinkScreen shop payment', () => {
     let releasePaid: (response: Response) => void = () => undefined;
     mockShopFetch(async (input) => {
       const url = String(input);
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink());
       }
       if (url === DETAIL) {
@@ -1313,7 +1374,7 @@ describe('PayLinkScreen shop payment', () => {
     const mints: string[] = [];
     mockShopFetch(async (input, init) => {
       const url = String(input);
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         // Once the payment closed, the pending charge is today's plain Lightning request.
         return Response.json(links === 1 ? shopPayLink() : plainPayLink());
@@ -1390,7 +1451,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url.endsWith('/invoice')) {
         throw new Error('should not mint');
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         return Response.json(shopPayLink());
       }
@@ -1432,7 +1493,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url.endsWith('/invoice')) {
         throw new Error('should not mint');
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         return Response.json(shopPayLink());
       }
@@ -1492,7 +1553,7 @@ describe('PayLinkScreen shop payment', () => {
           expiresAt: new Date(FIXED + 300_000).toISOString(),
         });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink());
       }
       if (url === DETAIL) {
@@ -1541,7 +1602,7 @@ describe('PayLinkScreen shop payment', () => {
     const waitUrls: string[] = [];
     mockShopFetch(async (input) => {
       const url = String(input);
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         return Response.json(shopPayLink());
       }
@@ -1592,7 +1653,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url === '/pay/ada/payment') {
         return Response.json({ payment: 'p1' });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         if (links === 2) {
           return new Promise((resolve) => {
@@ -1649,7 +1710,7 @@ describe('PayLinkScreen shop payment', () => {
     let waits = 0;
     mockShopFetch(async (input) => {
       const url = String(input);
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         return Response.json(shopPayLink({ payment: links === 1 ? 'p1' : 'p2' }));
       }
@@ -1689,7 +1750,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url === '/pay/ada/payment') {
         return Response.json({ payment: 'p1', expiresAt: new Date(FIXED + 300_000).toISOString() });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         // The first read after opening fails, so the restart's read brings the pay request.
         return links === 1 ? new Response('busy', { status: 503 }) : Response.json(shopPayLink());
@@ -1746,7 +1807,7 @@ describe('PayLinkScreen shop payment', () => {
         if (url === '/pay/ada/payment') {
           return Response.json({ payment: 'p1' });
         }
-        if (url === '/.well-known/lnurlp/ada') {
+        if (url === ADA_LINK) {
           links += 1;
           return links === 1 ? Response.json(shopPayLink()) : restartLink();
         }
@@ -1785,7 +1846,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url === '/pay/ada/payment') {
         return Response.json({ payment: 'p1' });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         if (links === 1) {
           // The till's read fails; its charge then runs out on the page.
@@ -1840,7 +1901,7 @@ describe('PayLinkScreen shop payment', () => {
       let releaseWait: (response: Response) => void = () => undefined;
       mockShopFetch(async (input) => {
         const url = String(input);
-        if (url === '/.well-known/lnurlp/ada') {
+        if (url === ADA_LINK) {
           links += 1;
           if (links === 1) {
             return Response.json(shopPayLink());
@@ -1926,7 +1987,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url === '/pay/ada/payment') {
         return Response.json({ payment: 'p1' });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         return links === 2 ? new Response('busy', { status: 503 }) : Response.json(shopPayLink());
       }
@@ -1964,7 +2025,7 @@ describe('PayLinkScreen shop payment', () => {
     let waits = 0;
     mockShopFetch(async (input) => {
       const url = String(input);
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink());
       }
       if (url === DETAIL) {
@@ -1999,7 +2060,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url === '/pay/ada/payment') {
         return Response.json({ payment: 'p1' });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         return links === 1 ? new Response('busy', { status: 503 }) : Response.json(plainPayLink());
       }
@@ -2028,7 +2089,7 @@ describe('PayLinkScreen shop payment', () => {
     vi.spyOn(Date, 'now').mockReturnValue(FIXED);
     mockShopFetch(async (input) => {
       const url = String(input);
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink());
       }
       if (url === DETAIL) {
@@ -2061,7 +2122,7 @@ describe('PayLinkScreen shop payment', () => {
     let releaseOlder: (response: Response) => void = () => undefined;
     mockShopFetch(async (input) => {
       const url = String(input);
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink());
       }
       if (url === DETAIL) {
@@ -2102,7 +2163,7 @@ describe('PayLinkScreen shop payment', () => {
     let releaseOlder: (response: Response) => void = () => undefined;
     mockShopFetch(async (input) => {
       const url = String(input);
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink());
       }
       if (url === DETAIL) {
@@ -2148,7 +2209,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url.endsWith('/invoice')) {
         throw new Error('should not mint');
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink());
       }
       if (url === DETAIL) {
@@ -2177,7 +2238,7 @@ describe('PayLinkScreen shop payment', () => {
     let links = 0;
     mockShopFetch(async (input) => {
       const url = String(input);
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         if (links === 1) {
           return Response.json(shopPayLink({ expiresInMs: 300 }));
@@ -2222,7 +2283,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url.endsWith('/invoice')) {
         throw new Error('should not mint');
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         return links === 1 ? new Response('busy', { status: 503 }) : Response.json(shopPayLink());
       }
@@ -2252,7 +2313,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url.endsWith('/invoice')) {
         throw new Error('should not mint');
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         if (links === 1) {
           return Response.json(shopPayLink({ expiresInMs: 600 }));
@@ -2295,7 +2356,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url.endsWith('/invoice')) {
         throw new Error('should not mint');
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         return Response.json(
           links === 1
@@ -2332,7 +2393,7 @@ describe('PayLinkScreen shop payment', () => {
     let release: (response: Response) => void = () => undefined;
     mockShopFetch(async (input) => {
       const url = String(input);
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         if (links === 1) {
           return Response.json(shopPayLink({ expiresInMs: 300 }));
@@ -2385,7 +2446,7 @@ describe('PayLinkScreen shop payment', () => {
           expiresAt: new Date(FIXED + 300_000).toISOString(),
         });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink());
       }
       if (url === DETAIL) {
@@ -2431,7 +2492,7 @@ describe('PayLinkScreen shop payment', () => {
         starts.push(String(init?.body));
         return Response.json({ payment: 'p1', expiresAt: new Date(FIXED + 300_000).toISOString() });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         const last = starts.at(-1);
         const started =
           last === undefined ? 21 : (JSON.parse(last) as { amountSats: number }).amountSats;
@@ -2556,7 +2617,7 @@ describe('PayLinkScreen shop payment', () => {
           expiresAt: new Date(FIXED + 300_000).toISOString(),
         });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink({ payment: 'p2' }));
       }
       if (url.endsWith('/invoice') || url.startsWith(CALLBACK) || url.startsWith('/lnurlp/')) {
@@ -2583,7 +2644,7 @@ describe('PayLinkScreen shop payment', () => {
           expiresAt: new Date(FIXED + 300_000).toISOString(),
         });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         // The same payment id, but 50 sats instead of the 21 entered.
         return Response.json(shopPayLink({ sats: 50 }));
       }
@@ -2615,7 +2676,7 @@ describe('PayLinkScreen shop payment', () => {
           expiresAt: new Date(FIXED + 300_000).toISOString(),
         });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         return Response.json(plainPayLink());
       }
@@ -2654,7 +2715,7 @@ describe('PayLinkScreen shop payment', () => {
             expiresAt: new Date(FIXED + 300_000).toISOString(),
           });
         }
-        if (url === '/.well-known/lnurlp/ada') {
+        if (url === ADA_LINK) {
           links += 1;
           return links === 1
             ? new Response('busy', { status: 503 })
@@ -2728,7 +2789,7 @@ describe('PayLinkScreen shop payment', () => {
           expiresAt: new Date(FIXED + 300_000).toISOString(),
         });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         return links <= 2 ? new Response('busy', { status: 503 }) : Response.json(shopPayLink());
       }
@@ -2766,7 +2827,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url === '/pay/ada/payment') {
         return Response.json({ payment: 'p1' });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         return links === 1
           ? new Response('busy', { status: 503 })
@@ -2798,7 +2859,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url === '/pay/ada/payment') {
         return Response.json({ payment: 'p1' });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         return links === 1
           ? new Response('busy', { status: 503 })
@@ -2833,7 +2894,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url === '/pay/ada/payment') {
         return Response.json({ payment: 'p1' });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         if (links === 1) {
           return new Response('busy', { status: 503 });
@@ -2884,7 +2945,7 @@ describe('PayLinkScreen shop payment', () => {
           expiresAt: new Date(FIXED + 300_000).toISOString(),
         });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink());
       }
       if (url === DETAIL) {
@@ -2918,7 +2979,7 @@ describe('PayLinkScreen shop payment', () => {
           { status: 409 },
         );
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(plainPayLink());
       }
       if (url.endsWith('/invoice')) {
@@ -2949,7 +3010,7 @@ describe('PayLinkScreen shop payment', () => {
           { status: 409 },
         );
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(plainPayLink());
       }
       if (url.endsWith('/invoice')) {
@@ -3009,7 +3070,7 @@ describe('PayLinkScreen shop payment', () => {
     const signals: (AbortSignal | null | undefined)[] = [];
     mockShopFetch(async (input, init) => {
       const url = String(input);
-      if (url === '/pay/ada/payment' || url === '/.well-known/lnurlp/ada') {
+      if (url === '/pay/ada/payment' || url === ADA_LINK) {
         signals.push(init?.signal);
         return new Promise((resolve) => {
           releases.push(resolve);
@@ -3055,7 +3116,7 @@ describe('PayLinkScreen shop payment', () => {
           expiresAt: new Date(Date.now() + 300_000).toISOString(),
         });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return new Promise((resolve) => {
           releaseLink = resolve;
         });
@@ -3074,7 +3135,7 @@ describe('PayLinkScreen shop payment', () => {
     const view = renderWithLocale(<PayLinkScreen lightning={ADA} />);
     await enterAmount();
     await waitFor(() => {
-      expect(fetchedUrls()).toContain('/.well-known/lnurlp/ada');
+      expect(fetchedUrls()).toContain(ADA_LINK);
     });
     view.rerender(<PayLinkScreen lightning={bob} />);
     expect(await screen.findByRole('heading', { name: 'Bob' })).toBeTruthy();
@@ -3099,7 +3160,7 @@ describe('PayLinkScreen shop payment', () => {
     let mints = 0;
     mockShopFetch(async (input) => {
       const url = String(input);
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         round += 1;
         if (round === 1) {
           return new Promise((resolve) => {
@@ -3166,7 +3227,7 @@ describe('PayLinkScreen shop payment', () => {
     let releaseWait: (response: Response) => void = () => undefined;
     mockShopFetch(async (input, init) => {
       const url = String(input);
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink());
       }
       if (url === DETAIL) {
@@ -3211,7 +3272,7 @@ describe('PayLinkScreen shop payment', () => {
     let waits = 0;
     mockShopFetch(async (input) => {
       const url = String(input);
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink());
       }
       if (url === DETAIL) {
@@ -3253,7 +3314,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url === '/pay/ada/payment') {
         return Response.json({ payment: 'p1' });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink());
       }
       if (url === DETAIL) {
@@ -3282,7 +3343,7 @@ describe('PayLinkScreen shop payment', () => {
           expiresAt: new Date(FIXED + 300_000).toISOString(),
         });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink());
       }
       if (url === DETAIL) {
@@ -3327,7 +3388,7 @@ describe('PayLinkScreen shop payment', () => {
     let links = 0;
     mockShopFetch(async (input) => {
       const url = String(input);
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         if (links <= 2) {
           return Response.json(shopPayLink({ expiresInMs: 300 }));
@@ -3368,7 +3429,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url.endsWith('/invoice')) {
         throw new Error('should not mint');
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink());
       }
       if (url === DETAIL) {
@@ -3407,7 +3468,7 @@ describe('PayLinkScreen shop payment', () => {
       if (url.endsWith('/invoice')) {
         throw new Error('should not mint');
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json({ status: 'ERROR', reason: 'Busy' });
       }
       return Response.json(chargeProfile);
@@ -3417,6 +3478,210 @@ describe('PayLinkScreen shop payment', () => {
     expect(screen.queryByRole('img', { name: 'Bitcoin invoice' })).toBeNull();
     expect(postedInvoice()).toBe(false);
   });
+});
+
+describe('PayLinkScreen OpenCryptoPay version 2', () => {
+  const PAY = { name: 'Pay with a Bitcoin wallet app' };
+
+  /** Answers the pay link and the callback in turn (the last answer repeats), and never mints. */
+  function mockV2(
+    links: (() => Response)[],
+    details: (() => Response)[],
+  ): { links: () => number; details: () => string[] } {
+    let read = 0;
+    const called: string[] = [];
+    mockShopFetch(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/invoice')) {
+        throw new Error('should not mint');
+      }
+      if (url === ADA_LINK) {
+        read += 1;
+        return (links[Math.min(read, links.length) - 1] as () => Response)();
+      }
+      if (url.startsWith(CALLBACK)) {
+        called.push(url);
+        return (details[Math.min(called.length, details.length) - 1] as () => Response)();
+      }
+      if (url.startsWith('/lnurlp/wait/')) {
+        return pending();
+      }
+      return Response.json(chargeProfile);
+    });
+    return { links: () => read, details: () => called };
+  }
+
+  function rows(): (string | null)[][] {
+    return screen
+      .queryAllByRole('listitem')
+      .map((item) => [...item.children].map((child) => child.textContent));
+  }
+
+  it('names every available method without an amount and pays its Lightning invoice', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    const calls = mockV2([() => Response.json(shopPayLinkV2())], [detailsV2]);
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
+    expect(calls.details()).toEqual([detailV2()]);
+    // Polygon is marked unavailable, so it is not named.
+    expect(rows()).toEqual([
+      ['Lightning', 'BTC'],
+      ['Spark', 'BTC'],
+      ['Ethereum', 'USDT, USDC'],
+      ['Arbitrum', 'USDT, USDC'],
+      ['Optimism', 'USDT, USDC'],
+      ['Base', 'USDC'],
+      ['BNB Smart Chain', 'USDT, USDC'],
+    ]);
+    expect(
+      screen.getByText(
+        'To pay with Spark, USDT, or USDC, scan the sticker with a wallet that supports OpenCryptoPay version 2.',
+      ),
+    ).toBeTruthy();
+    // Without an amount a quote's time left says nothing: only the payment's own window shows.
+    expect(screen.getAllByText(/left/).map((left) => left.textContent)).toEqual(['5:00 left']);
+    const hrefs = captureHrefs(() => {
+      fireEvent.click(screen.getByRole('button', PAY));
+    });
+    expect(hrefs).toEqual(['lightning:lnbc210n1shop']);
+  });
+
+  it("names the methods in the visitor's language", async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    mockV2([() => Response.json(shopPayLinkV2())], [detailsV2]);
+    renderWithLocale(<PayLinkScreen lightning={ADA} />, 'de');
+    expect(
+      await screen.findByText(
+        'Um mit Spark, USDT oder USDC zu zahlen, scannen Sie den Sticker mit einer Wallet, die OpenCryptoPay Version 2 unterstützt.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('names no other wallet when only Lightning is available', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    mockV2([() => Response.json(shopPayLinkV2({ methods: [['Lightning', ['BTC']]] }))], [detailsV2]);
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
+    expect(rows()).toEqual([['Lightning', 'BTC']]);
+    expect(screen.queryByText(/scan the sticker/)).toBeNull();
+  });
+
+  it('mints for a till charge when no payment is pending', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    mockShopFetch(async (input) => {
+      const url = String(input);
+      if (url === ADA_LINK) {
+        return errorV2('NO_PENDING_PAYMENT', 404);
+      }
+      return url === '/pay/ada/invoice'
+        ? Response.json({ pr: 'lnbc210n1mint', amountSats: 21 })
+        : Response.json(chargeProfile);
+    });
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
+    expect(postedInvoice()).toBe(true);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('says that Lightning is unavailable and asks again with the next quote', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    const calls = mockV2(
+      [
+        () => Response.json(shopPayLinkV2({ expiresInMs: 700 })),
+        () => Response.json(shopPayLinkV2({ quote: 'q2' })),
+      ],
+      [() => errorV2('METHOD_UNAVAILABLE', 400), detailsV2],
+    );
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Lightning is not available for this payment right now.',
+    );
+    expect(screen.queryByRole('button', PAY)).toBeNull();
+    expect(screen.queryByText('Lightning')).toBeNull();
+    expect(screen.getByText('Spark')).toBeTruthy();
+    expect(
+      await screen.findByRole('img', { name: 'Bitcoin invoice' }, { timeout: 3000 }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', PAY)).toBeTruthy();
+    expect(screen.getByText('Lightning')).toBeTruthy();
+    expect(calls.details()).toEqual([detailV2(), detailV2('q2')]);
+  });
+
+  it('shows no way to pay and asks for no invoice when no method is available', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    const calls = mockV2(
+      [() => Response.json(shopPayLinkV2({ methods: [['Lightning', ['BTC'], false]] }))],
+      [detailsV2],
+    );
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Lightning is not available for this payment right now.',
+    );
+    expect(rows()).toEqual([]);
+    expect(calls.details()).toEqual([]);
+  });
+
+  it('goes on with the new quote when the quote expired before the invoice was read', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    const calls = mockV2(
+      [
+        () => Response.json(shopPayLinkV2()),
+        () => Response.json(shopPayLinkV2({ quote: 'q2', methods: [['Lightning', ['BTC']]] })),
+      ],
+      [() => errorV2('QUOTE_EXPIRED', 404), detailsV2],
+    );
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
+    expect(calls.details()).toEqual([detailV2(), detailV2('q2')]);
+    expect(rows()).toEqual([['Lightning', 'BTC']]);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each(['TEMPORARILY_UNAVAILABLE', 'RATE_LIMITED'])(
+    'shows the invoice error on %s and lets Pay ask again',
+    async (code) => {
+      vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+      const calls = mockV2(
+        [() => Response.json(shopPayLinkV2())],
+        [() => errorV2(code, 503, 1), detailsV2],
+      );
+      renderWithLocale(<PayLinkScreen lightning={ADA} />);
+      expect((await screen.findByRole('alert')).textContent).toBe('Could not create the invoice.');
+      expect(calls.details()).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', PAY));
+      expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(calls.links()).toBe(1);
+    },
+  );
+
+  it('waits as long as the pay link asks before it reads it again', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    const calls = mockV2(
+      [
+        () => Response.json(shopPayLinkV2({ expiresInMs: 200 })),
+        () => errorV2('RATE_LIMITED', 503, 4),
+        () => Response.json(shopPayLinkV2({ quote: 'q2' })),
+      ],
+      [detailsV2],
+    );
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    await waitFor(() => {
+      expect(calls.links()).toBe(2);
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 2_800);
+    });
+    expect(calls.links()).toBe(2);
+    await waitFor(
+      () => {
+        expect(calls.links()).toBe(3);
+      },
+      { timeout: 4_000 },
+    );
+    expect(screen.getByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
+  }, 10_000);
 });
 
 /** A start that never answers until its signal aborts, as a lost request does. */
@@ -3443,7 +3708,7 @@ function mintBodies(): string[] {
 }
 
 function linkReads(): number {
-  return fetchedUrls().filter((url) => url === '/.well-known/lnurlp/ada').length;
+  return fetchedUrls().filter((url) => url === ADA_LINK).length;
 }
 
 describe('PayLinkScreen ambiguous start', () => {
@@ -3460,7 +3725,7 @@ describe('PayLinkScreen ambiguous start', () => {
         starts += 1;
         return starts === 1 ? hangingStart(init) : stablecoinUnavailable();
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(plainPayLink());
       }
       if (url === '/pay/ada/invoice') {
@@ -3504,7 +3769,7 @@ describe('PayLinkScreen ambiguous start', () => {
           ? new Response('bad gateway', { status: 502 })
           : stablecoinUnavailable();
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         links += 1;
         // Another payer's open amount, until it is gone on the third read.
         return Response.json(links < 3 ? shopPayLink({ payment: 'p9' }) : plainPayLink());
@@ -3557,7 +3822,7 @@ describe('PayLinkScreen ambiguous start', () => {
           ? new Response('bad gateway', { status: 502 })
           : hangingStart(init);
       }
-      if (url === '/.well-known/lnurlp/ada' || url.endsWith('/invoice')) {
+      if (url === ADA_LINK || url.endsWith('/invoice')) {
         throw new Error(`unexpected ${url}`);
       }
       return Response.json(profile);
@@ -3592,7 +3857,7 @@ describe('PayLinkScreen ambiguous start', () => {
           ? Response.json({ payment: 'p1', expiresAt: new Date(FIXED + 300_000).toISOString() })
           : stablecoinUnavailable();
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(shopPayLink());
       }
       if (url === DETAIL) {
@@ -3649,7 +3914,7 @@ describe('PayLinkScreen ambiguous start', () => {
       if (url === '/pay/ada/invoice') {
         return Response.json({ pr: 'lnbc210n1ada', amountSats: 21 });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(plainPayLink());
       }
       if (url.endsWith('/pay/bob')) {
@@ -3705,7 +3970,7 @@ describe('PayLinkScreen ambiguous start', () => {
       if (url === '/pay/ada/invoice') {
         return Response.json({ pr: 'lnbc210n1ada', amountSats: 21 });
       }
-      if (url === '/.well-known/lnurlp/ada') {
+      if (url === ADA_LINK) {
         return Response.json(plainPayLink());
       }
       if (url.endsWith('/pay/bob')) {

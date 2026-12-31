@@ -504,7 +504,21 @@ export const SCREEN_VARIANTS = [
     id: 'shop',
     image: 'pl-shop.png',
     visual: 'state-pl-shop',
-    needle: 'scan the sticker with an OpenCryptoPay wallet',
+    needle: 'To pay with Spark, USDT, or USDC, scan the sticker',
+  },
+  {
+    route: '/pl',
+    id: 'shop-version-1',
+    image: 'pl-shop-version-1.png',
+    visual: 'state-pl-shop-version-1',
+    needle: '238.21 USDT',
+  },
+  {
+    route: '/pl',
+    id: 'shop-lightning-unavailable',
+    image: 'pl-shop-lightning-unavailable.png',
+    visual: 'state-pl-shop-lightning-unavailable',
+    needle: 'Lightning is not available for this payment right now.',
   },
   {
     route: '/pl',

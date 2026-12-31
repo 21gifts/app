@@ -3384,15 +3384,20 @@ test.describe('screen baselines', () => {
     );
     await expect(page.getByText('Waiting for payment…')).toBeVisible();
     await expect(page.getByText('5:00 left')).toBeVisible();
-    await expect(page.getByText('1:30 left')).toBeVisible();
+    await expect(page.getByText(/\d+:\d\d left/)).toHaveCount(1);
     await expect(page.getByText("₿238'093")).toBeVisible();
     // The till stored no figure, so the amount shows the current spot.
     await expect(page.getByText('$238.09', { exact: true })).toBeVisible();
     await expect(page.getByText(/\$/)).toHaveCount(1);
-    await expect(page.getByText('238.21 USDT')).toBeVisible();
-    await expect(page.getByText('238.19 USDT')).toBeVisible();
+    // Every available method with its assets, and no amount: only the callback tells one.
+    await expect(page.getByRole('listitem')).toHaveCount(8);
+    await expect(page.getByText('Spark', { exact: true })).toBeVisible();
+    await expect(page.getByText('BNB Smart Chain')).toBeVisible();
+    await expect(page.getByText('USDT, USDC', { exact: true })).toHaveCount(6);
     await expect(
-      page.getByText('To pay with USDT or USDC, scan the sticker with an OpenCryptoPay wallet.'),
+      page.getByText(
+        'To pay with Spark, USDT, or USDC, scan the sticker with a wallet that supports OpenCryptoPay version 2.',
+      ),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toBeEnabled();
     if (isMobileProject(testInfo)) {
@@ -3401,6 +3406,61 @@ test.describe('screen baselines', () => {
       await expect(page.getByRole('img', { name: 'Bitcoin invoice' })).toBeVisible();
     }
     await shotScreen(page, 'state-pl-shop');
+  });
+
+  test('screen /pl shop-version-1', async ({ page }, testInfo) => {
+    await fulfillRateDay(page);
+    await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
+    await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
+    await stubShopPayment(page, { charge: true, api: 'v1' });
+    await page.goto(
+      `/pl?lightning=${'LNURL1DP68GURN8GHJ7V339ENKJEN5WVHJUAM9D3KZ66MWDAMKUTMVDE6HYMRS9ASKGCGMXDMGQ'}`,
+    );
+    await expect(page.getByText('Waiting for payment…')).toBeVisible();
+    await expect(page.getByText('5:00 left')).toBeVisible();
+    await expect(page.getByText('1:30 left')).toBeVisible();
+    await expect(page.getByText("₿238'093")).toBeVisible();
+    // The till stored no figure, so the amount shows the current spot.
+    await expect(page.getByText('$238.09', { exact: true })).toBeVisible();
+    await expect(page.getByText(/\$/)).toHaveCount(1);
+    await expect(page.getByText('238.21 USDT')).toBeVisible();
+    await expect(page.getByText('238.19 USDT')).toBeVisible();
+    await expect(
+      page.getByText(
+        'To pay with USDT or USDC, scan the sticker with a wallet that supports OpenCryptoPay version 2.',
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toBeEnabled();
+    if (isMobileProject(testInfo)) {
+      await expect(page.getByRole('img', { name: 'Bitcoin invoice' })).toHaveCount(0);
+    } else {
+      await expect(page.getByRole('img', { name: 'Bitcoin invoice' })).toBeVisible();
+    }
+    await shotScreen(page, 'state-pl-shop-version-1');
+  });
+
+  test('screen /pl shop-lightning-unavailable', async ({ page }) => {
+    await fulfillRateDay(page);
+    await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
+    await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
+    await stubShopPayment(page, { charge: true, lightningUnavailable: true });
+    await page.goto(
+      `/pl?lightning=${'LNURL1DP68GURN8GHJ7V339ENKJEN5WVHJUAM9D3KZ66MWDAMKUTMVDE6HYMRS9ASKGCGMXDMGQ'}`,
+    );
+    await expect(page.getByText('Waiting for payment…')).toBeVisible();
+    await expect(
+      page.getByText('Lightning is not available for this payment right now.'),
+    ).toBeVisible();
+    await expect(page.getByText("₿238'093")).toBeVisible();
+    // The till stored no figure, so the amount shows the current spot.
+    await expect(page.getByText('$238.09', { exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem')).toHaveCount(7);
+    await expect(page.getByText('Spark', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toHaveCount(
+      0,
+    );
+    await expect(page.getByRole('img', { name: 'Bitcoin invoice' })).toHaveCount(0);
+    await shotScreen(page, 'state-pl-shop-lightning-unavailable');
   });
 
   test('screen /pl lightning-only', async ({ page }, testInfo) => {
@@ -3418,6 +3478,8 @@ test.describe('screen baselines', () => {
     await expect(page.getByText('$238.09', { exact: true })).toBeVisible();
     await expect(page.getByText(/\$/)).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toBeEnabled();
+    await expect(page.getByRole('listitem')).toHaveCount(1);
+    await expect(page.getByText('Lightning', { exact: true })).toBeVisible();
     await expect(page.getByText(/USDT|USDC/)).toHaveCount(0);
     await expect(page.getByText(/OpenCryptoPay/)).toHaveCount(0);
     await expect(page.getByText(/\d+:\d\d left/)).toHaveCount(1);
@@ -3443,7 +3505,7 @@ test.describe('screen baselines', () => {
     // The till stored no figure, so the amount shows the current spot.
     await expect(page.getByText('$238.09', { exact: true })).toBeVisible();
     await expect(page.getByText(/\$/)).toHaveCount(1);
-    await expect(page.getByText('238.21 USDT')).toBeVisible();
+    await expect(page.getByText('USDT, USDC', { exact: true })).toHaveCount(6);
     await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toBeEnabled();
     await expect(page.getByRole('img', { name: 'Bitcoin invoice' })).toHaveCount(0);
     await shotScreen(page, 'state-pl-shop-invoice-failed');
@@ -3463,7 +3525,7 @@ test.describe('screen baselines', () => {
     // The till stored no figure, so the amount shows the current spot.
     await expect(page.getByText('$238.09', { exact: true })).toBeVisible();
     await expect(page.getByText(/\$/)).toHaveCount(1);
-    await expect(page.getByText('238.21 USDT')).toBeVisible();
+    await expect(page.getByText('USDT, USDC', { exact: true })).toHaveCount(6);
     await expect(
       page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' }),
     ).toBeDisabled();
@@ -3507,14 +3569,11 @@ test.describe('screen baselines', () => {
     await page.getByLabel('Amount').fill('21');
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByText('Waiting for payment…')).toBeVisible();
-    // The pay link names the 21 sats the payer entered: 0.021 USD at 100'000.00 USD per bitcoin.
-    await expect(page.getByText('0.021 USDT')).toHaveCount(2);
-    await expect(page.getByText('0.021 USDC')).toBeVisible();
-    await expect(page.getByText(/238\./)).toHaveCount(0);
+    await expect(page.getByText('USDT, USDC', { exact: true })).toHaveCount(6);
     await expect(page.getByText('₿21', { exact: true })).toBeVisible();
     await expect(page.getByText(/\$/)).toHaveCount(0);
-    await expect(page.getByText('1:30 left')).toBeVisible();
-    await expect(page.getByText(/\d+:\d\d left/)).toHaveCount(1);
+    // Without a window end there is no time to show, and version 2 shows no quote's time.
+    await expect(page.getByText(/\d+:\d\d left/)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toBeEnabled();
     if (isMobileProject(testInfo)) {
       await expect(page.getByRole('img', { name: 'Bitcoin invoice' })).toHaveCount(0);
@@ -3546,10 +3605,7 @@ test.describe('screen baselines', () => {
     // The payer typed fiat: that typed figure shows under the bitcoin, as typed.
     await expect(page.getByText('$12.50', { exact: true })).toBeVisible();
     await expect(page.getByText(/\$/)).toHaveCount(1);
-    // The pay link names the entered 12'500 sats, so the lines carry the same 12.50 USD.
-    await expect(page.getByText('12.5 USDT')).toHaveCount(2);
-    await expect(page.getByText('12.5 USDC')).toBeVisible();
-    await expect(page.getByText(/238\./)).toHaveCount(0);
+    await expect(page.getByText('USDT, USDC', { exact: true })).toHaveCount(6);
     await expect(page.getByLabel('Amount')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toBeEnabled();
     if (isMobileProject(testInfo)) {

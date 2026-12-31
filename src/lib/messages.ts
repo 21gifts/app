@@ -599,7 +599,9 @@ const en = {
   'pay.startFailed': 'This payment could not be started. Try again.',
   'pay.replaced': 'Another payer entered an amount first. Enter yours again.',
   'pay.onItsWay': 'On its way',
-  'pay.stablecoinScan': 'To pay with USDT or USDC, scan the sticker with an OpenCryptoPay wallet.',
+  'pay.stablecoinScan':
+    'To pay with {names}, scan the sticker with a wallet that supports OpenCryptoPay version 2.',
+  'pay.lightningUnavailable': 'Lightning is not available for this payment right now.',
   'pay.waiting': 'Waiting for payment…',
   'pay.ended': 'Ended',
   'forum.attach': 'Add a photo or video',
@@ -2500,7 +2502,8 @@ const de = {
     'Eine andere Person hat zuerst einen Betrag eingegeben. Bitte geben Sie Ihren Betrag erneut ein.',
   'pay.onItsWay': 'Unterwegs',
   'pay.stablecoinScan':
-    'Um mit USDT oder USDC zu zahlen, scannen Sie den Sticker mit einer OpenCryptoPay-Wallet.',
+    'Um mit {names} zu zahlen, scannen Sie den Sticker mit einer Wallet, die OpenCryptoPay Version 2 unterstützt.',
+  'pay.lightningUnavailable': 'Lightning ist für diese Zahlung gerade nicht verfügbar.',
   'pay.waiting': 'Zahlung wird erwartet…',
   'pay.ended': 'Beendet',
   'forum.attach': 'Foto oder Video hinzufügen',
@@ -4456,7 +4459,8 @@ const es = {
   'pay.replaced': 'Otra persona introdujo un importe primero. Introduce el tuyo de nuevo.',
   'pay.onItsWay': 'En camino',
   'pay.stablecoinScan':
-    'Para pagar con USDT o USDC, escanea el adhesivo con una billetera OpenCryptoPay.',
+    'Para pagar con {names}, escanea el adhesivo con una billetera compatible con la versión 2 de OpenCryptoPay.',
+  'pay.lightningUnavailable': 'Lightning no está disponible para este pago en este momento.',
   'pay.waiting': 'Esperando el pago…',
   'pay.ended': 'Finalizado',
   'forum.attach': 'Añadir una foto o un vídeo',
@@ -6379,7 +6383,8 @@ const fil = {
   'pay.replaced': 'May ibang tao na naglagay muna ng halaga. Ilagay muli ang sa iyo.',
   'pay.onItsWay': 'Papunta na',
   'pay.stablecoinScan':
-    'Para magbayad gamit ang USDT o USDC, i-scan ang sticker gamit ang isang OpenCryptoPay wallet.',
+    'Para magbayad gamit ang {names}, i-scan ang sticker gamit ang wallet na sumusuporta sa OpenCryptoPay version 2.',
+  'pay.lightningUnavailable': 'Hindi available ang Lightning para sa bayad na ito sa ngayon.',
   'pay.waiting': 'Naghihintay ng bayad…',
   'pay.ended': 'Hindi na aktibo',
   'forum.attach': 'Magdagdag ng litrato o bidyo',

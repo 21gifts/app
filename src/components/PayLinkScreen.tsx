@@ -39,6 +39,7 @@ import {
   fetchShopInvoice,
   fetchShopPayLink,
   openShopPayment,
+  type ShopPayLink,
   type ShopPayRequest,
   type ShopPaymentStatus,
   waitShopPayment,
@@ -258,6 +259,48 @@ function refetchDelay(quoteExpiresAt: string): number {
   return left > 0 ? left : PAY_POLL_MS;
 }
 
+/** Time until a failed pay link read is repeated: the poll pause, or a longer wait the api asked for. */
+function retryDelay(link: Exclude<ShopPayLink, { kind: 'payment' }>): number {
+  return Math.max(PAY_POLL_MS, link.kind === 'error' ? (link.retryAfterMs ?? 0) : 0);
+}
+
+/** One way to pay under the invoice. */
+interface ShopPayRow {
+  /** Method name as the page writes it. */
+  method: string;
+  /** The assets (version 2), or the amount and its asset (version 1). */
+  value: string;
+  /** What the scan sentence calls it: `Spark`, or the stablecoins. */
+  names: string[];
+}
+
+/** Method name as the page writes it; every other registered name is already readable. */
+function methodName(method: string): string {
+  return method === 'BinanceSmartChain' ? 'BNB Smart Chain' : method;
+}
+
+/**
+ * The ways to pay a pay request names: in version 2 each available method with its assets and
+ * without an amount, because only the callback tells one; in version 1 each method and asset
+ * with its amount, without Lightning.
+ */
+function shopPayRows(request: ShopPayRequest, lightningOff: boolean): ShopPayRow[] {
+  if (request.version === 1) {
+    return request.lines.map((line) => ({
+      method: methodName(line.method),
+      value: `${line.amount} ${line.asset}`,
+      names: [line.asset],
+    }));
+  }
+  return request.methods
+    .filter(({ method }) => method !== 'Lightning' || !lightningOff)
+    .map(({ method, assets }) => ({
+      method: methodName(method),
+      value: assets.join(', '),
+      names: method === 'Lightning' ? [] : method === 'Spark' ? [method] : assets,
+    }));
+}
+
 /** A shop payment the page shows (`quote.payment` of the pay link). */
 interface ShopPaymentView {
   /** Shop payment id. */
@@ -281,8 +324,8 @@ interface ShopPaymentView {
   typedFiat: { amount: string; code: FiatCode } | null;
   /**
    * End of the payment's window: the charge's `expiresAt`, or the payer's
-   * `expiresAt`; `null` when the opening answer had none (the quote's own
-   * time left still shows).
+   * `expiresAt`; `null` when the opening answer had none (only a version 1
+   * quote still shows its own time left).
    */
   windowEndsAt: string | null;
   /**
@@ -296,6 +339,8 @@ interface ShopPaymentView {
   invoice: string | null;
   /** The Lightning detail could not be read. */
   invoiceFailed: boolean;
+  /** `quote.id` under which Lightning cannot pay this payment, or `null` when none said so. */
+  unavailableQuote: string | null;
   /** Last `paymentStatus` from `GET /lnurlp/wait/:payment`. */
   paymentStatus: ShopPaymentStatus;
   /** `status` is no longer `Pending`: the payment is paid or closed and never changes again. */
@@ -341,10 +386,10 @@ function ShopStickerIcon(): ReactElement {
  * Public LNURL payment page for one shop or member.
  *
  * @param props - Encoded LNURL from the `lightning` query parameter.
- * @returns Public payment chrome. A valid link shows the shop sticker, then the amount form or the active payment (locked sats, default fiat, and Pay). A shop payment of the pay link (an open till, or an entered amount through `POST /pay/:username/payment`) shows that payment's bitcoin amount (a till charge shows the stored figure from `committedFiatFigure`, typed pair over the visitor snapshot, and the current spot when none was stored, not written back; an amount typed in fiat shows that typed figure; an amount typed in bitcoin shows bitcoin only), its invoice, one line per stablecoin method and asset with the quote's time left, and its status; an open till's pay request whose sats differ from the charge (the till replaced it after the profile was read) loads the pay profile again once per payment instead of showing that pair, and shows the invoice error when it still differs; an entered amount whose pay request names another payment or other sats than the payer entered returns to the amount field and asks for the amount again; once that payment closed without being paid, the page returns to the amount form, or reads the pay link of a till that is still open again; when the wait route first answers that the api does not know the payment, the page reads the pay link once: the same payment for the same sats stays shown and its status is followed from the start, while anything else loads the pay profile again for a payment the page showed for the till's charge, or asks the payer for the amount again for a payment the payer opened (also after a till charge ran out on the page); otherwise the page mints with `POST /pay/:username/invoice`. Pay hands the invoice to the device's Bitcoin wallet app through a generic `lightning:` link. The invoice QR mounts only when one exists and the visitor is not a smartphone. An invalid link shows the gift glyph.
+ * @returns Public payment chrome. A valid link shows the shop sticker, then the amount form or the active payment (locked sats, default fiat, and Pay). A shop payment of the pay link (an open till, or an entered amount through `POST /pay/:username/payment`) shows that payment's bitcoin amount (a till charge shows the stored figure from `committedFiatFigure`, typed pair over the visitor snapshot, and the current spot when none was stored, not written back; an amount typed in fiat shows that typed figure; an amount typed in bitcoin shows bitcoin only), its invoice, its status, and one line per available payment method with its assets and no amount (an api that answers in OpenCryptoPay version 1: one line per stablecoin method and asset with its amount and the quote's time left); when Lightning cannot pay under the quote it says so without Pay and QR, and asks again once per new quote; an open till's pay request whose sats differ from the charge (the till replaced it after the profile was read) loads the pay profile again once per payment instead of showing that pair, and shows the invoice error when it still differs; an entered amount whose pay request names another payment or other sats than the payer entered returns to the amount field and asks for the amount again; once that payment closed without being paid, the page returns to the amount form, or reads the pay link of a till that is still open again; when the wait route first answers that the api does not know the payment, the page reads the pay link once: the same payment for the same sats stays shown and its status is followed from the start, while anything else loads the pay profile again for a payment the page showed for the till's charge, or asks the payer for the amount again for a payment the payer opened (also after a till charge ran out on the page); otherwise the page mints with `POST /pay/:username/invoice`. Pay hands the invoice to the device's Bitcoin wallet app through a generic `lightning:` link. The invoice QR mounts only when one exists and the visitor is not a smartphone. An invalid link shows the gift glyph.
  */
 export function PayLinkScreen({ lightning }: { lightning: string }): ReactElement {
-  const { t } = useTranslations();
+  const { locale, t } = useTranslations();
   const { fiat } = useFiatPreference();
   const { numberFormat } = useNumberFormat();
   const [unit, setUnit] = useState<AmountUnit>('btc');
@@ -516,17 +561,23 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
 
   /**
    * Read the shop payment's BOLT11 from the callback's Lightning detail.
-   * Drop a load superseded by a newer one.
+   * Drop a load superseded by a newer one. An expired quote was replaced by
+   * then, so the page goes on with the pay request the answer belongs to.
    */
   const loadShopInvoice = useCallback(
-    async (request: ShopPayRequest, generation: number): Promise<void> => {
+    async (username: string, request: ShopPayRequest, generation: number): Promise<void> => {
       invoiceLoadRef.current += 1;
       const load = invoiceLoadRef.current;
-      const pr = await fetchShopInvoice(request);
+      const result = await fetchShopInvoice(username, request);
       if (generationRef.current !== generation || invoiceLoadRef.current !== load) {
         return;
       }
-      patchShop(pr === null ? { invoiceFailed: true } : { invoice: pr, invoiceFailed: false });
+      patchShop({
+        ...(result.request === request ? {} : { request: result.request, quoteLive: true }),
+        ...(result.kind === 'invoice' ? { invoice: result.pr } : {}),
+        invoiceFailed: result.kind === 'failed',
+        unavailableQuote: result.kind === 'unavailable' ? result.request.quoteId : null,
+      });
     },
     [patchShop],
   );
@@ -534,6 +585,7 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
   /** Show a shop payment of the pay link and read its invoice; never mints. */
   const showShopPayment = useCallback(
     (
+      username: string,
       id: string,
       sats: number,
       till: boolean,
@@ -554,11 +606,12 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
         quoteLive: true,
         invoice: null,
         invoiceFailed: false,
+        unavailableQuote: null,
         paymentStatus: 'open',
         final: false,
       });
       if (request !== null) {
-        void loadShopInvoice(request, generation);
+        void loadShopInvoice(username, request, generation);
       }
     },
     [loadShopInvoice],
@@ -608,6 +661,7 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
           // own window end, and the charge has no id to compare, so a charge the till replaced
           // with one for the same sats after the profile was read keeps the old time left.
           showShopPayment(
+            profile.username,
             link.request.payment,
             charge.amountSats,
             true,
@@ -674,7 +728,7 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
           // A failed read says nothing, and the plain request also answers once the payment was
           // accepted or its window passed: keep it, the status poll tells which, and a status
           // other than `open` ends these reads.
-          timer = setTimeout(read, PAY_POLL_MS);
+          timer = setTimeout(read, retryDelay(link));
           return;
         }
         if (link.request.payment !== shopId || link.request.amountSats !== shopSats) {
@@ -685,7 +739,7 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
           return;
         }
         patchShop({ request: link.request, quoteLive: true });
-        void loadShopInvoice(link.request, generation);
+        void loadShopInvoice(username, link.request, generation);
       });
     };
     timer = setTimeout(read, PAY_POLL_MS);
@@ -710,7 +764,7 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
         if (link.kind === 'error') {
           // A failed read says nothing about the payment: keep it and read again. Its lines stay
           // hidden once the quote has run out, until a read returns a new quote.
-          timer = setTimeout(refetch, PAY_POLL_MS);
+          timer = setTimeout(refetch, retryDelay(link));
           return;
         }
         if (link.kind === 'plain' || link.request.payment !== shopId) {
@@ -732,6 +786,22 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
   }, [shopId, quoteExpiresAt, profile, patchShop]);
 
   const payUsername = profile?.username ?? null;
+  const shopRequest = shop !== null && shop.paymentStatus === 'open' ? shop.request : null;
+  const unavailableQuote = shop?.unavailableQuote ?? null;
+
+  useEffect(() => {
+    if (
+      payUsername === null ||
+      shopRequest === null ||
+      unavailableQuote === null ||
+      shopRequest.quoteId === unavailableQuote
+    ) {
+      return;
+    }
+    // Lightning could not pay under an earlier quote: ask again once per new quote.
+    void loadShopInvoice(payUsername, shopRequest, generationRef.current);
+  }, [payUsername, shopRequest, unavailableQuote, loadShopInvoice]);
+
   // Fixed when the payment was shown: a till charge that ran out on the page stays in `charge`,
   // and the payer's own payment opened after it is still the payer's.
   const shopTill = shop?.till ?? false;
@@ -770,7 +840,7 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
               // The pay link still names this payment for these sats: show it from this pay
               // request and follow its status from the start.
               patchShop({ request: link.request, quoteLive: true });
-              void loadShopInvoice(link.request, generation);
+              void loadShopInvoice(payUsername, link.request, generation);
               since = null;
               continue;
             }
@@ -929,6 +999,7 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
         // An unreadable pay link keeps the opened payment: it is read again, the status poll
         // tells whether it moved on, and Continue would replace the live payment.
         showShopPayment(
+          username,
           start.payment,
           amountSats,
           false,
@@ -1002,8 +1073,11 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
   // Only the status hides the invoice: a transfer made in time can still move the payment.
   const shopOpen = shop !== null && shop.paymentStatus === 'open';
   const quoteLeft = quoteExpiresAt === null ? 0 : Date.parse(quoteExpiresAt) - now;
-  const shopLines =
-    shop !== null && shopOpen && shop.request !== null && quoteLeft > 0 ? shop.request.lines : [];
+  // An invoice read earlier stays payable, whatever a newer quote says about Lightning.
+  const lightningOff = shop !== null && shop.invoice === null && unavailableQuote !== null;
+  const shopRows =
+    shopRequest !== null && quoteLeft > 0 ? shopPayRows(shopRequest, lightningOff) : [];
+  const scanNames = [...new Set(shopRows.flatMap((row) => row.names))];
 
   return (
     <PageChrome
@@ -1051,53 +1125,66 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
                         {t('pay.failed')}
                       </p>
                     ) : null}
+                    {lightningOff ? (
+                      <p role="alert" className="text-center text-sm text-app-danger">
+                        {t('pay.lightningUnavailable')}
+                      </p>
+                    ) : null}
                     <div className={`flex max-w-full flex-col gap-3 ${INVOICE_QR_PLATE_WIDTH}`}>
                       {shop.invoice !== null && showInvoiceQr ? (
                         <QrCode value={shop.invoice} label={t('pay.invoiceQr')} />
                       ) : null}
-                      <Button
-                        type="button"
-                        className="w-full"
-                        aria-label={t('forum.payOpenWalletAria')}
-                        disabled={shop.invoice === null && !shop.invoiceFailed}
-                        onClick={() => {
-                          if (shop.invoice !== null) {
-                            openWallet(shop.invoice);
-                            return;
-                          }
-                          const request = shop.request;
-                          /* v8 ignore next 3 -- a failed invoice read always had a pay request */
-                          if (request === null) {
-                            return;
-                          }
-                          patchShop({ invoiceFailed: false });
-                          void loadShopInvoice(request, generationRef.current);
-                        }}
-                      >
-                        {t('forum.payOpenWallet')}
-                      </Button>
-                      {shopLines.length > 0 ? (
-                        <>
-                          <ul className="flex w-full flex-col gap-1 text-sm">
-                            {shopLines.map((line) => (
-                              <li
-                                key={`${line.method}-${line.asset}`}
-                                className="flex justify-between gap-3"
-                              >
-                                <span className="text-app-subtle">{line.method}</span>
-                                <span className="tabular-nums lining-nums text-app-fg">
-                                  {`${line.amount} ${line.asset}`}
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                          <p className="text-center text-sm text-app-subtle">
-                            {t('pay.timeLeft', { time: formatLeft(quoteLeft) })}
-                          </p>
-                          <p className="text-center text-sm text-app-subtle">
-                            {t('pay.stablecoinScan')}
-                          </p>
-                        </>
+                      {lightningOff ? null : (
+                        <Button
+                          type="button"
+                          className="w-full"
+                          aria-label={t('forum.payOpenWalletAria')}
+                          disabled={shop.invoice === null && !shop.invoiceFailed}
+                          onClick={() => {
+                            if (shop.invoice !== null) {
+                              openWallet(shop.invoice);
+                              return;
+                            }
+                            const request = shop.request;
+                            /* v8 ignore next 3 -- a failed invoice read always had a pay request */
+                            if (request === null) {
+                              return;
+                            }
+                            patchShop({ invoiceFailed: false });
+                            void loadShopInvoice(profile.username, request, generationRef.current);
+                          }}
+                        >
+                          {t('forum.payOpenWallet')}
+                        </Button>
+                      )}
+                      {shopRows.length > 0 ? (
+                        <ul className="flex w-full flex-col gap-1 text-sm">
+                          {shopRows.map((row) => (
+                            <li
+                              key={`${row.method}-${row.value}`}
+                              className="flex justify-between gap-3"
+                            >
+                              <span className="text-app-subtle">{row.method}</span>
+                              <span className="tabular-nums lining-nums text-app-fg">
+                                {row.value}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      {shopRows.length > 0 && shopRequest?.version === 1 ? (
+                        <p className="text-center text-sm text-app-subtle">
+                          {t('pay.timeLeft', { time: formatLeft(quoteLeft) })}
+                        </p>
+                      ) : null}
+                      {scanNames.length > 0 ? (
+                        <p className="text-center text-sm text-app-subtle">
+                          {t('pay.stablecoinScan', {
+                            names: new Intl.ListFormat(locale, { type: 'disjunction' }).format(
+                              scanNames,
+                            ),
+                          })}
+                        </p>
                       ) : null}
                     </div>
                   </>

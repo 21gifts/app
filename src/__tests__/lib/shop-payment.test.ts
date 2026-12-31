@@ -56,13 +56,60 @@ const PLAIN = {
 };
 
 const REQUEST: ShopPayRequest = {
+  version: 1,
   callback: 'https://21.gifts/lnurlp/cb/ada',
   quoteId: 'q1',
   quoteExpiresAt: EXPIRATION,
   payment: 'p1',
   amountSats: 21_000,
+  methods: [],
   lines: [],
 };
+
+const STABLECOINS = [{ asset: 'USDT' }, { asset: 'USDC' }];
+
+/** The version 2 pay request of an open amount: the price once, and no amount per method. */
+const OPEN_AMOUNT_V2 = {
+  version: 2,
+  tag: 'payRequest',
+  callback: 'https://21.gifts/lnurlp/cb/ada',
+  quote: { id: 'q1', expiration: EXPIRATION, payment: 'p1' },
+  requestedAmount: { asset: 'BTC', amount: '0.00021' },
+  methods: [{ method: 'Lightning', available: true, assets: [{ asset: 'BTC' }] }],
+};
+
+const REQUEST_V2: ShopPayRequest = {
+  ...REQUEST,
+  version: 2,
+  methods: [{ method: 'Lightning', assets: ['BTC'] }],
+};
+
+/** A version 2 error answer. */
+function errorV2(code: string, status: number, retryAfter?: number): Response {
+  return Response.json(
+    {
+      version: 2,
+      status: 'ERROR',
+      code,
+      reason: 'text',
+      ...(retryAfter === undefined ? {} : { retryAfter }),
+    },
+    { status },
+  );
+}
+
+/** The version 2 Lightning transaction details for 21'000 sats. */
+function detailsV2(patch: object = {}): Response {
+  return Response.json({
+    version: 2,
+    method: 'Lightning',
+    asset: 'BTC',
+    amount: '0.00021',
+    expiryDate: '2999-01-01T00:00:00.000Z',
+    pr: 'lnbc210u1shop',
+    ...patch,
+  });
+}
 
 function stubFetch(handler: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) {
   const mock = vi.fn(handler);
@@ -75,23 +122,116 @@ afterEach(() => {
 });
 
 describe('fetchShopPayLink', () => {
-  it('reads an OpenCryptoPay pay request on this origin without timeout', async () => {
+  it('asks this origin for version 2 without a wait and reads a version 1 answer', async () => {
     const mock = stubFetch(async () => Response.json(OPEN_AMOUNT));
     expect(await fetchShopPayLink('a da')).toEqual({
       kind: 'payment',
       request: {
+        version: 1,
         callback: 'https://21.gifts/lnurlp/cb/ada',
         quoteId: 'q1',
         quoteExpiresAt: EXPIRATION,
         payment: 'p1',
         amountSats: 21_000,
+        methods: [],
         lines: [
           { method: 'Polygon', asset: 'USDT', amount: '0.2' },
           { method: 'Polygon', asset: 'USDC', amount: '0.21' },
         ],
       },
     });
-    expect(mock).toHaveBeenCalledWith('/.well-known/lnurlp/a%20da', { cache: 'no-store' });
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(mock).toHaveBeenCalledWith('/.well-known/lnurlp/a%20da?version=2&timeout=0', {
+      cache: 'no-store',
+    });
+  });
+
+  it('reads the price and Lightning of a version 2 pay request', async () => {
+    stubFetch(async () => Response.json(OPEN_AMOUNT_V2));
+    expect(await fetchShopPayLink('ada')).toEqual({ kind: 'payment', request: REQUEST_V2 });
+  });
+
+  it.each([
+    ['Spark', [{ asset: 'BTC' }], ['BTC']],
+    ['Ethereum', STABLECOINS, ['USDT', 'USDC']],
+    ['Arbitrum', STABLECOINS, ['USDT', 'USDC']],
+    ['Optimism', STABLECOINS, ['USDT', 'USDC']],
+    ['Polygon', STABLECOINS, ['USDT', 'USDC']],
+    ['Base', STABLECOINS, ['USDT', 'USDC']],
+    ['BinanceSmartChain', STABLECOINS, ['USDT', 'USDC']],
+  ])('names %s in version 2 only while it is available', async (method, assets, names) => {
+    stubFetch(async () =>
+      Response.json({ ...OPEN_AMOUNT_V2, methods: [{ method, available: true, assets }] }),
+    );
+    const available = await fetchShopPayLink('ada');
+    expect(available.kind === 'payment' ? available.request.methods : null).toEqual([
+      { method, assets: names },
+    ]);
+    stubFetch(async () =>
+      Response.json({ ...OPEN_AMOUNT_V2, methods: [{ method, available: false, assets }] }),
+    );
+    const unavailable = await fetchShopPayLink('ada');
+    expect(unavailable.kind === 'payment' ? unavailable.request.methods : null).toEqual([]);
+  });
+
+  it('leaves out methods and assets it does not name', async () => {
+    stubFetch(async () =>
+      Response.json({
+        ...OPEN_AMOUNT_V2,
+        methods: [
+          { method: 'Solana', available: true, assets: STABLECOINS },
+          { method: 'Polygon', available: true, assets: [{ asset: 'ZCHF' }, { asset: 'USDC' }] },
+          { method: 'Base', available: true, assets: [{ asset: 'ZCHF' }] },
+        ],
+      }),
+    );
+    const link = await fetchShopPayLink('ada');
+    expect(link.kind === 'payment' ? link.request.methods : null).toEqual([
+      { method: 'Polygon', assets: ['USDC'] },
+    ]);
+  });
+
+  it('reports a version 2 pay request without a bitcoin price, and another version, as an error', async () => {
+    for (const patch of [
+      { requestedAmount: { asset: 'USD', amount: '12.5' } },
+      { requestedAmount: { asset: 'BTC', amount: 'much' } },
+      { version: 3 },
+    ]) {
+      stubFetch(async () => Response.json({ ...OPEN_AMOUNT_V2, ...patch }));
+      expect(await fetchShopPayLink('ada')).toEqual({ kind: 'error' });
+    }
+  });
+
+  it('calls no pending payment plain, in version 2 and in the version 1 answer to timeout=0', async () => {
+    stubFetch(async () => errorV2('NO_PENDING_PAYMENT', 404));
+    expect(await fetchShopPayLink('ada')).toEqual({ kind: 'plain' });
+    const noPending = {
+      ...OPEN_AMOUNT,
+      quote: undefined,
+      requestedAmount: undefined,
+      transferAmounts: undefined,
+      status: 'ERROR',
+      message: 'No pending payment found',
+    };
+    stubFetch(async () => Response.json(noPending, { status: 404 }));
+    expect(await fetchShopPayLink('ada')).toEqual({ kind: 'plain' });
+    // The same body with another status, or another 404, says nothing about a payment.
+    stubFetch(async () => Response.json(noPending, { status: 503 }));
+    expect(await fetchShopPayLink('ada')).toEqual({ kind: 'error' });
+    stubFetch(async () => Response.json({ error: 'Not found' }, { status: 404 }));
+    expect(await fetchShopPayLink('ada')).toEqual({ kind: 'error' });
+  });
+
+  it('reports every other version 2 error, with the wait it asks for', async () => {
+    const cases: [Response, object][] = [
+      [errorV2('TEMPORARILY_UNAVAILABLE', 503, 5), { kind: 'error', retryAfterMs: 5_000 }],
+      [errorV2('RATE_LIMITED', 503, 30), { kind: 'error', retryAfterMs: 30_000 }],
+      [errorV2('UNKNOWN_LINK', 404), { kind: 'error' }],
+    ];
+    for (const [answer, expected] of cases) {
+      stubFetch(async () => answer);
+      expect(await fetchShopPayLink('ada')).toEqual(expected);
+    }
   });
 
   it('accepts OpenCryptoPay named only in possibleStandards and skips unusable entries', async () => {
@@ -326,9 +466,15 @@ describe('jsonAmountText', () => {
 });
 
 describe('fetchShopInvoice', () => {
-  it("reads the BOLT11 from the callback's Lightning detail", async () => {
+  const failed = { kind: 'failed', request: REQUEST };
+
+  it("reads the BOLT11 from the version 1 callback's Lightning detail", async () => {
     const mock = stubFetch(async () => Response.json({ pr: 'lnbc210n1shop' }));
-    expect(await fetchShopInvoice(REQUEST)).toBe('lnbc210n1shop');
+    expect(await fetchShopInvoice('ada', REQUEST)).toEqual({
+      kind: 'invoice',
+      pr: 'lnbc210n1shop',
+      request: REQUEST,
+    });
     const url = mock.mock.calls[0]?.[0] as URL;
     expect(url.toString()).toBe(
       'https://21.gifts/lnurlp/cb/ada?quote=q1&method=Lightning&asset=BTC',
@@ -336,22 +482,118 @@ describe('fetchShopInvoice', () => {
     expect(mock.mock.calls[0]?.[1]).toEqual({ cache: 'no-store' });
   });
 
-  it('returns null for an error, an empty or missing pr, a failed request, or a bad callback', async () => {
+  it('fails in version 1 for an error, an empty or missing pr, a failed request, or a bad callback', async () => {
     stubFetch(async () => new Response('expired', { status: 404 }));
-    expect(await fetchShopInvoice(REQUEST)).toBeNull();
+    expect(await fetchShopInvoice('ada', REQUEST)).toEqual(failed);
     stubFetch(async () => Response.json({ pr: '' }));
-    expect(await fetchShopInvoice(REQUEST)).toBeNull();
+    expect(await fetchShopInvoice('ada', REQUEST)).toEqual(failed);
     stubFetch(async () => Response.json({ pr: 7 }));
-    expect(await fetchShopInvoice(REQUEST)).toBeNull();
+    expect(await fetchShopInvoice('ada', REQUEST)).toEqual(failed);
     stubFetch(async () => Response.json(null));
-    expect(await fetchShopInvoice(REQUEST)).toBeNull();
+    expect(await fetchShopInvoice('ada', REQUEST)).toEqual(failed);
     stubFetch(async () => {
       throw new Error('offline');
     });
-    expect(await fetchShopInvoice(REQUEST)).toBeNull();
+    expect(await fetchShopInvoice('ada', REQUEST)).toEqual(failed);
     const mock = stubFetch(async () => Response.json({ pr: 'lnbc' }));
-    expect(await fetchShopInvoice({ ...REQUEST, callback: 'not a url' })).toBeNull();
+    const badCallback = { ...REQUEST, callback: 'not a url' };
+    expect(await fetchShopInvoice('ada', badCallback)).toEqual({
+      kind: 'failed',
+      request: badCallback,
+    });
     expect(mock).not.toHaveBeenCalled();
+  });
+
+  it('reads the version 2 invoice, and refuses one for other sats than the payment', async () => {
+    const mock = stubFetch(async () => detailsV2());
+    expect(await fetchShopInvoice('ada', REQUEST_V2)).toEqual({
+      kind: 'invoice',
+      pr: 'lnbc210u1shop',
+      request: REQUEST_V2,
+    });
+    expect(String(mock.mock.calls[0]?.[0])).toBe(
+      'https://21.gifts/lnurlp/cb/ada?version=2&quote=q1&method=Lightning&asset=BTC',
+    );
+    stubFetch(async () => detailsV2({ amount: '0.00022', pr: 'lnbc220u1shop' }));
+    expect(await fetchShopInvoice('ada', REQUEST_V2)).toEqual({
+      kind: 'failed',
+      request: REQUEST_V2,
+    });
+  });
+
+  it('reports Lightning as unavailable without a call when the quote does not offer it', async () => {
+    const mock = stubFetch(async () => detailsV2());
+    const request = { ...REQUEST_V2, methods: [{ method: 'Spark', assets: ['BTC'] }] };
+    expect(await fetchShopInvoice('ada', request)).toEqual({ kind: 'unavailable', request });
+    expect(mock).not.toHaveBeenCalled();
+  });
+
+  it('tells METHOD_UNAVAILABLE from every other version 2 error, and repeats none of them', async () => {
+    const cases: [Response, string][] = [
+      [errorV2('METHOD_UNAVAILABLE', 400), 'unavailable'],
+      [errorV2('TEMPORARILY_UNAVAILABLE', 503, 5), 'failed'],
+      [errorV2('RATE_LIMITED', 503, 5), 'failed'],
+      [new Response('busy', { status: 502 }), 'failed'],
+    ];
+    for (const [answer, kind] of cases) {
+      const mock = stubFetch(async () => answer);
+      expect(await fetchShopInvoice('ada', REQUEST_V2)).toEqual({ kind, request: REQUEST_V2 });
+      expect(mock).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it.each(['QUOTE_EXPIRED', 'PAYMENT_NOT_PENDING'])(
+    'reads the pay link again on %s and asks once more with the new quote',
+    async (code) => {
+      const answers = [
+        errorV2(code, 404),
+        Response.json({ ...OPEN_AMOUNT_V2, quote: { ...OPEN_AMOUNT_V2.quote, id: 'q2' } }),
+        detailsV2(),
+      ];
+      const mock = stubFetch(async () => answers.shift() ?? Response.error());
+      expect(await fetchShopInvoice('ada', REQUEST_V2)).toEqual({
+        kind: 'invoice',
+        pr: 'lnbc210u1shop',
+        request: { ...REQUEST_V2, quoteId: 'q2' },
+      });
+      expect(mock.mock.calls.map(([input]) => String(input))).toEqual([
+        'https://21.gifts/lnurlp/cb/ada?version=2&quote=q1&method=Lightning&asset=BTC',
+        '/.well-known/lnurlp/ada?version=2&timeout=0',
+        'https://21.gifts/lnurlp/cb/ada?version=2&quote=q2&method=Lightning&asset=BTC',
+      ]);
+    },
+  );
+
+  it('stops after a second expired quote', async () => {
+    const mock = stubFetch(async (input) =>
+      String(input).startsWith('/')
+        ? Response.json({ ...OPEN_AMOUNT_V2, quote: { ...OPEN_AMOUNT_V2.quote, id: 'q2' } })
+        : errorV2('QUOTE_EXPIRED', 404),
+    );
+    expect(await fetchShopInvoice('ada', REQUEST_V2)).toEqual({
+      kind: 'failed',
+      request: { ...REQUEST_V2, quoteId: 'q2' },
+    });
+    expect(mock).toHaveBeenCalledTimes(3);
+  });
+
+  it('asks for no other payment, no other sats, and nothing without a pending payment', async () => {
+    for (const link of [
+      () => errorV2('NO_PENDING_PAYMENT', 404),
+      () =>
+        Response.json({ ...OPEN_AMOUNT_V2, quote: { ...OPEN_AMOUNT_V2.quote, payment: 'p2' } }),
+      () =>
+        Response.json({ ...OPEN_AMOUNT_V2, requestedAmount: { asset: 'BTC', amount: '0.0003' } }),
+    ]) {
+      const mock = stubFetch(async (input) =>
+        String(input).startsWith('/') ? link() : errorV2('PAYMENT_NOT_PENDING', 404),
+      );
+      expect(await fetchShopInvoice('ada', REQUEST_V2)).toEqual({
+        kind: 'failed',
+        request: REQUEST_V2,
+      });
+      expect(mock).toHaveBeenCalledTimes(2);
+    }
   });
 });
 
@@ -819,6 +1061,8 @@ describe('waitShopPayment', () => {
     expect(await waitShopPayment('p1', 'open')).toBeNull();
     stubFetch(async () => Response.json({ error: 'Not found' }, { status: 404 }));
     expect(await waitShopPayment('p1', 'open')).toBeNull();
+    stubFetch(async () => errorV2('UNKNOWN_LINK', 404));
+    expect(await waitShopPayment('p1', 'open')).toBe('missing');
     stubFetch(async () => Response.json({ status: 'ERROR', reason: 'Other' }, { status: 404 }));
     expect(await waitShopPayment('p1', 'open')).toBeNull();
     stubFetch(async () => Response.json(null, { status: 404 }));

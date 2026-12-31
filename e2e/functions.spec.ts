@@ -8188,14 +8188,56 @@ test('Function: fetchShopPayLink — an open till shows the shop payment of the 
   await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
   await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
   const opens = recordRequests(page, '/pay/ada/payment');
-  await stubShopPayment(page, { charge: true });
+  const links = recordRequests(page, '/.well-known/lnurlp/ada');
+  // An api that ignores `version=2` answers in version 1: its amounts show as they are.
+  await stubShopPayment(page, { charge: true, api: 'v1' });
   await page.goto(`/pl?lightning=${ADA_LNURL}`);
   await expect(page.getByText('Waiting for payment…')).toBeVisible();
   await expect(page.getByText('238.21 USDT')).toBeVisible();
   await expect(page.getByText('Polygon')).toHaveCount(2);
   await expect(page.getByText('Arbitrum')).toHaveCount(1);
   await expect(page.getByText('Lightning')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toBeEnabled();
+  expect(links.map((url) => new URL(url).search)).toEqual(['?version=2&timeout=0']);
   expect(opens).toEqual([]);
+});
+
+test('Function: readOcpPayLink — a version 2 pay link names the ways to pay without amounts', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
+  await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
+  await stubShopPayment(page, { charge: true, lightningUnavailable: true });
+  await page.goto(`/pl?lightning=${ADA_LNURL}`);
+  await expect(
+    page.getByText('Lightning is not available for this payment right now.'),
+  ).toBeVisible();
+  await expect(page.getByRole('listitem')).toHaveText([
+    'SparkBTC',
+    'EthereumUSDT, USDC',
+    'ArbitrumUSDT, USDC',
+    'OptimismUSDT, USDC',
+    'PolygonUSDT, USDC',
+    'BaseUSDT, USDC',
+    'BNB Smart ChainUSDT, USDC',
+  ]);
+  await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toHaveCount(0);
+});
+
+test('Function: fetchOcpInvoice — a version 2 callback error shows, and Pay asks again', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
+  await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
+  const details = recordRequests(page, '/lnurlp/cb/ada?');
+  await stubShopPayment(page, { charge: true, detailFails: true });
+  await page.goto(`/pl?lightning=${ADA_LNURL}`);
+  await expect(page.getByText('Could not create the invoice.')).toBeVisible();
+  await page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' }).click();
+  await expect.poll(() => details.length).toBe(2);
+  expect(new Set(details.map((url) => new URL(url).search))).toEqual(
+    new Set(['?version=2&quote=q1&method=Lightning&asset=BTC']),
+  );
 });
 
 test("Function: scaleDecimalTo8 — the pay link's bitcoin amount is the till's exact sats", async ({
@@ -8226,7 +8268,9 @@ test("Function: fetchShopInvoice — Pay opens the callback's invoice, never a m
   const detail = page.waitForRequest((request) => request.url().includes('/lnurlp/cb/ada?'));
   await stubShopPayment(page, { charge: true });
   await page.goto(`/pl?lightning=${ADA_LNURL}`);
-  expect(new URL((await detail).url()).search).toBe('?quote=q1&method=Lightning&asset=BTC');
+  expect(new URL((await detail).url()).search).toBe(
+    '?version=2&quote=q1&method=Lightning&asset=BTC',
+  );
   const pay = page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' });
   await expect(pay).toBeEnabled();
   await pay.click();
@@ -8244,7 +8288,7 @@ test('Function: jsonAmountText — 21 sats written as JSON numbers open the shop
   const minted = recordRequests(page, '/invoice');
   // Both bitcoin amounts of the pay link are the JSON number 0.00000021, which JSON.parse
   // reads as 2.1e-7: the page still reads them as the 21 sats the payer entered.
-  await stubShopPayment(page, { lightningAsNumber: true });
+  await stubShopPayment(page, { lightningAsNumber: true, api: 'v1' });
   await page.goto(`/pl?lightning=${ADA_LNURL}`);
   await page.getByLabel('Amount').fill('21');
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -8282,8 +8326,7 @@ test('Function: openShopPayment — Continue opens a shop payment, a repeat fail
   await stubShopPayment(page, {});
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByText('Waiting for payment…')).toBeVisible();
-  // The pay link names the 21 sats posted: 0.021 USD at 100'000.00 USD per bitcoin.
-  await expect(page.getByText('0.021 USDT')).toHaveCount(2);
+  await expect(page.getByText('₿21', { exact: true })).toBeVisible();
   // Pay opens the BOLT11 of the 21 sats the payer entered.
   const pay = page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' });
   await expect(pay).toBeEnabled();
@@ -8339,8 +8382,8 @@ test('Function: PayLinkScreen — a shop payment shows the fiat typed on the pag
   await expect(page.getByText("₿12'500")).toBeVisible();
   await expect(page.getByText('$12.50', { exact: true })).toBeVisible();
   await expect(page.getByText(/\$/)).toHaveCount(1);
-  // The pay link carries the posted sats, so the page shows the payment and its lines.
-  await expect(page.getByText('12.5 USDT')).toHaveCount(2);
+  // The pay link carries the posted sats, so the page shows the payment and its ways to pay.
+  await expect(page.getByRole('listitem')).toHaveCount(8);
   await expect(
     page.getByText('Another payer entered an amount first. Enter yours again.'),
   ).toHaveCount(0);
