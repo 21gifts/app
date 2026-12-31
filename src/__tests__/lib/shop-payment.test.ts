@@ -580,8 +580,7 @@ describe('fetchShopInvoice', () => {
   it('asks for no other payment, no other sats, and nothing without a pending payment', async () => {
     for (const link of [
       () => errorV2('NO_PENDING_PAYMENT', 404),
-      () =>
-        Response.json({ ...OPEN_AMOUNT_V2, quote: { ...OPEN_AMOUNT_V2.quote, payment: 'p2' } }),
+      () => Response.json({ ...OPEN_AMOUNT_V2, quote: { ...OPEN_AMOUNT_V2.quote, payment: 'p2' } }),
       () =>
         Response.json({ ...OPEN_AMOUNT_V2, requestedAmount: { asset: 'BTC', amount: '0.0003' } }),
     ]) {

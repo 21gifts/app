@@ -501,6 +501,7 @@ app/
 │   │   ├── note-translate.ts    # Browser translation availability cache + POST helper
 │   │   ├── note-links.ts        # splitNoteLinks + isInternalAppUrl for note bodies
 │   │   ├── payment-link.ts      # Generic lightning: link + smartphone detection (public pay link, move-funds)
+│   │   ├── open-crypto-pay.ts   # OpenCryptoPay version 2 reader: pay request, error body, Lightning invoice (no page, no shop)
 │   │   ├── project-donate.ts    # Donation address: platform account username @ app host
 │   │   ├── utc-day.ts           # UTC YYYY-MM-DD calendar check
 │   │   ├── visual-pin.ts        # The one ?visual= screenshot pin reader (Playwright builds only)

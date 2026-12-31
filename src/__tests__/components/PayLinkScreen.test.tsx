@@ -3559,7 +3559,10 @@ describe('PayLinkScreen OpenCryptoPay version 2', () => {
 
   it('names no other wallet when only Lightning is available', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(FIXED);
-    mockV2([() => Response.json(shopPayLinkV2({ methods: [['Lightning', ['BTC']]] }))], [detailsV2]);
+    mockV2(
+      [() => Response.json(shopPayLinkV2({ methods: [['Lightning', ['BTC']]] }))],
+      [detailsV2],
+    );
     renderWithLocale(<PayLinkScreen lightning={ADA} />);
     expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
     expect(rows()).toEqual([['Lightning', 'BTC']]);
