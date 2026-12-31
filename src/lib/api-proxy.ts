@@ -17,6 +17,14 @@ const FORWARDED_HEADERS = [
   'x-breez-timestamp',
 ] as const;
 
+/**
+ * Headers in which the edge names the client: its address, country, and request
+ * id. They go to the api only on the internal path. There the api believes
+ * them, because the app is its direct peer; on the public path the edge in
+ * front of the api names the app's own server instead.
+ */
+const CLIENT_HEADERS = ['cf-connecting-ip', 'cf-ipcountry', 'cf-ray'] as const;
+
 /** Upstream response headers copied onto the client response when present. */
 const RESPONSE_HEADERS = [
   'content-type',
@@ -31,12 +39,28 @@ const RESPONSE_HEADERS = [
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /**
+ * Base URL of the api inside the deployment's own network (`API_INTERNAL_URL`),
+ * read on every request.
+ *
+ * @returns The trimmed URL, or `null` when unset or blank.
+ */
+function internalApiUrl(): string | null {
+  const value = process.env.API_INTERNAL_URL?.trim() ?? '';
+  return value === '' ? null : value;
+}
+
+/**
  * Forwards an App Router request to the 21.gifts api.
  *
  * Used so the browser talks to the public apex (`21.gifts`) while the api
  * process still listens at `api.21.gifts`. Multipart video uploads stream
  * with `duplex: 'half'`; JSON and other bodies are buffered so Node fetch
  * does not throw. `Range` is forwarded for partial GETs.
+ *
+ * With `API_INTERNAL_URL` the request goes to the api directly and carries the
+ * client the edge named ({@link CLIENT_HEADERS}), so the api counts and logs
+ * each client by its own address. Without it the request goes to the public api
+ * URL and names no client.
  *
  * @param request - Incoming request (query string and body are forwarded).
  * @param apiPath - Path on the api beginning with `/` (e.g. `/me`).
@@ -52,11 +76,14 @@ export async function proxyApiRequest(
 ): Promise<Response> {
   try {
     const incoming = new URL(request.url);
-    const destination = new URL(apiPath, `${getApiUrl()}/`);
+    const internalUrl = internalApiUrl();
+    const destination = new URL(apiPath, `${internalUrl ?? getApiUrl()}/`);
     destination.search = incoming.search;
 
     const headers = new Headers();
-    for (const name of FORWARDED_HEADERS) {
+    const names =
+      internalUrl === null ? FORWARDED_HEADERS : [...FORWARDED_HEADERS, ...CLIENT_HEADERS];
+    for (const name of names) {
       const value = request.headers.get(name);
       if (value !== null) {
         headers.set(name, value);
