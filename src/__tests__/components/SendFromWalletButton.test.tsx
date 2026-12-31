@@ -19,6 +19,7 @@ vi.mock('@/hooks/useWallet', () => ({
   useWallet: (): UseWalletResult => ({
     status: mocks.status,
     balanceSats: mocks.status === 'ready' ? 21_000 : null,
+    keptBalanceSats: null,
     retry: vi.fn(),
     downloading: false,
     setupFailed: false,
