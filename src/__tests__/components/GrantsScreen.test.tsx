@@ -341,7 +341,9 @@ describe('GrantsScreen', () => {
     const SHOP_BLOCKED = { state: 'blocked', reason: 'shop_payment' } as const;
 
     function seedShop(
-      extra: Partial<Pick<OwnerFunding, 'shopPaymentSats' | 'shopPaymentRequiredSats'>>,
+      extra: Partial<
+        Pick<OwnerFunding, 'shopPaymentSats' | 'shopPaymentPendingSats' | 'shopPaymentRequiredSats'>
+      >,
     ): void {
       useAuthStore.setState({
         session: 'sess',
@@ -428,6 +430,140 @@ describe('GrantsScreen', () => {
       expect(payoutParagraph().textContent).toBe(sentence);
       expect(spotMock).toHaveBeenCalledWith(false);
       expect(spotMock).not.toHaveBeenCalledWith(true);
+    });
+
+    describe('with sats the shop has not received', () => {
+      const AMOUNT_SENTENCE =
+        'Your payments in 21.gifts shops yesterday and today must add up to at least ₿500 · $0.50, half of your daily gift.';
+      const HALF_SENTENCE =
+        'Your payments in 21.gifts shops yesterday and today must add up to at least half of your daily gift.';
+
+      it.each([[{}], [{ shopPaymentPendingSats: null }], [{ shopPaymentPendingSats: 0 }]])(
+        'keeps both sentences unchanged for %o',
+        (pending) => {
+          spotMock.mockReturnValue(RATE_DAY);
+          seedShop({ shopPaymentSats: 200, shopPaymentRequiredSats: 500, ...pending });
+          const first = renderWithLocale(<GrantsScreen />);
+          expect(payoutParagraph().textContent).toBe(
+            `${AMOUNT_SENTENCE} Spent so far: ₿200 · $0.20. Still missing: ₿300 · $0.30.`,
+          );
+          first.unmount();
+
+          spotMock.mockClear();
+          seedShop(pending);
+          renderWithLocale(<GrantsScreen />);
+          expect(payoutParagraph().textContent).toBe(HALF_SENTENCE);
+          expect(spotMock).not.toHaveBeenCalledWith(true);
+        },
+      );
+
+      it('names what is still missing after they arrive, below the minimum', () => {
+        spotMock.mockReturnValue(RATE_DAY);
+        seedShop({
+          shopPaymentSats: 100,
+          shopPaymentPendingSats: 150,
+          shopPaymentRequiredSats: 500,
+        });
+        renderWithLocale(<GrantsScreen />);
+        expect(screen.getByRole('link', { name: AMOUNT_SENTENCE }).getAttribute('href')).toBe(
+          '/shops',
+        );
+        expect(payoutParagraph().textContent).toBe(
+          `${AMOUNT_SENTENCE} Spent so far: ₿100 · $0.10. ₿150 · $0.15 is paid and waiting for the shop to receive it. It counts as soon as it arrives. Once it has arrived, ₿250 · $0.25 is still missing.`,
+        );
+      });
+
+      it.each([
+        [0, 500, 'Spent so far: ₿0 · $0.00. ₿500 · $0.50'],
+        [100, 400, 'Spent so far: ₿100 · $0.10. ₿400 · $0.40'],
+        [100, 600, 'Spent so far: ₿100 · $0.10. ₿600 · $0.60'],
+      ])(
+        'names nothing missing when %i paid and %i on the way reach the minimum',
+        (paid, pending, amounts) => {
+          spotMock.mockReturnValue(RATE_DAY);
+          seedShop({
+            shopPaymentSats: paid,
+            shopPaymentPendingSats: pending,
+            shopPaymentRequiredSats: 500,
+          });
+          renderWithLocale(<GrantsScreen />);
+          expect(payoutParagraph().textContent).toBe(
+            `${AMOUNT_SENTENCE} ${amounts} is paid and waiting for the shop to receive it. It counts as soon as it arrives.`,
+          );
+        },
+      );
+
+      it.each([
+        [{}],
+        [{ shopPaymentSats: 200, shopPaymentRequiredSats: null }],
+        [{ shopPaymentSats: null, shopPaymentRequiredSats: 500 }],
+      ])('names them after the sentence without a figure for %o', (sums) => {
+        spotMock.mockReturnValue(RATE_DAY);
+        seedShop({ ...sums, shopPaymentPendingSats: 150 });
+        renderWithLocale(<GrantsScreen />);
+        expect(screen.getByRole('link', { name: HALF_SENTENCE }).getAttribute('href')).toBe(
+          '/shops',
+        );
+        expect(payoutParagraph().textContent).toBe(
+          `${HALF_SENTENCE} ₿150 · $0.15 is paid and waiting for the shop to receive it. It counts as soon as it arrives.`,
+        );
+        expect(spotMock).toHaveBeenCalledWith(true);
+      });
+
+      it('shows bitcoin alone while the spot is not available', () => {
+        seedShop({
+          shopPaymentSats: 100,
+          shopPaymentPendingSats: 150,
+          shopPaymentRequiredSats: 500,
+        });
+        const first = renderWithLocale(<GrantsScreen />);
+        expect(payoutParagraph().textContent).toContain(
+          'Spent so far: ₿100. ₿150 is paid and waiting for the shop to receive it. It counts as soon as it arrives. Once it has arrived, ₿250 is still missing.',
+        );
+        first.unmount();
+
+        seedShop({ shopPaymentPendingSats: 150 });
+        renderWithLocale(<GrantsScreen />);
+        expect(payoutParagraph().textContent).toBe(
+          `${HALF_SENTENCE} ₿150 is paid and waiting for the shop to receive it. It counts as soon as it arrives.`,
+        );
+      });
+
+      it('uses the visitor currency and catalog of the UI language', () => {
+        spotMock.mockReturnValue(RATE_DAY);
+        seedShop({
+          shopPaymentSats: 0,
+          shopPaymentPendingSats: 250,
+          shopPaymentRequiredSats: 500,
+        });
+        renderWithLocale(<GrantsScreen />, 'de');
+        const group = screen.getByRole('group', { name: 'Heutige Auszahlung' });
+        expect(group.querySelector('p')?.textContent).toContain(
+          'Bisher ausgegeben: ₿0 · CHF 0.00. Sie haben ₿250 · CHF 0.20 bezahlt; der Shop hat den Betrag noch nicht empfangen. Er zählt, sobald er angekommen ist. Danach fehlen noch ₿250 · CHF 0.20.',
+        );
+      });
+
+      it.each([
+        [{ state: 'blocked', reason: 'wallet' }, 'Set up your wallet to receive payouts.'],
+        [{ state: 'paid', reason: null }, 'Payout made today.'],
+      ] as const)('ignores them for %o', (payoutToday, copy) => {
+        useAuthStore.setState({
+          session: 'sess',
+          account: {
+            ...account,
+            funding: {
+              ...account.funding!,
+              payoutToday,
+              shopPaymentSats: 200,
+              shopPaymentPendingSats: 150,
+              shopPaymentRequiredSats: 500,
+            },
+          },
+        });
+        renderWithLocale(<GrantsScreen />);
+        expect(payoutParagraph().textContent).toBe(copy);
+        expect(spotMock).not.toHaveBeenCalledWith(true);
+      });
     });
 
     it('names half the daily grant for a basis account blocked by the shop payment', () => {

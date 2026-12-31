@@ -7784,6 +7784,27 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/grants',
+    id: 'shop-payment-pending-below',
+    image: 'grants-shop-payment-pending-below.png',
+    visual: 'state-grants-shop-payment-pending-below',
+    needle: 'state-grants-shop-payment-pending-below',
+  },
+  {
+    route: '/grants',
+    id: 'shop-payment-pending-reached',
+    image: 'grants-shop-payment-pending-reached.png',
+    visual: 'state-grants-shop-payment-pending-reached',
+    needle: 'state-grants-shop-payment-pending-reached',
+  },
+  {
+    route: '/grants',
+    id: 'shop-payment-pending-no-sums',
+    image: 'grants-shop-payment-pending-no-sums.png',
+    visual: 'state-grants-shop-payment-pending-no-sums',
+    needle: 'state-grants-shop-payment-pending-no-sums',
+  },
+  {
+    route: '/grants',
     id: 'no-applications',
     image: 'grants-no-applications.png',
     visual: 'state-grants-no-applications',

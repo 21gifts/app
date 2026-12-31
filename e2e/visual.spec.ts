@@ -29591,6 +29591,65 @@ test.describe('profile funding states', () => {
     await shotScreen(page, 'state-grants-open-applications');
   });
 
+  /**
+   * Opens `/grants` as an admitted owner whose payout the shop payment blocks, with these shop
+   * sums, and waits until the payout panel ends with `note`.
+   */
+  async function openShopPaymentPending(
+    page: Page,
+    sums: {
+      shopPaymentSats: number | null;
+      shopPaymentPendingSats: number;
+      shopPaymentRequiredSats: number | null;
+    },
+    note: string,
+  ): Promise<void> {
+    await fulfillSpot(page);
+    await seedFundingProfile(page, {
+      funding: {
+        status: 'admitted',
+        trialUtcDate: null,
+        admittedAt: Date.parse('2026-08-28T12:00:00.000Z'),
+        reviewedByName: 'Ada',
+        shopPaymentDue: true,
+        ...sums,
+        payoutToday: { state: 'blocked', reason: 'shop_payment' },
+      },
+    });
+    await page.goto('/grants');
+    await expect(page.getByRole('group', { name: "Today's payout" }).getByText(note)).toBeVisible();
+    await expect(
+      page.getByRole('group', { name: 'Grant places' }).getByText('10 of 10 places are free.'),
+    ).toBeVisible();
+  }
+
+  test('state /grants shop-payment-pending-below', async ({ page }) => {
+    await openShopPaymentPending(
+      page,
+      { shopPaymentSats: 100, shopPaymentPendingSats: 150, shopPaymentRequiredSats: 500 },
+      'Spent so far: ₿100 · $0.10. ₿150 · $0.15 is paid and waiting for the shop to receive it. It counts as soon as it arrives. Once it has arrived, ₿250 · $0.25 is still missing.',
+    );
+    await shotScreen(page, 'state-grants-shop-payment-pending-below');
+  });
+
+  test('state /grants shop-payment-pending-reached', async ({ page }) => {
+    await openShopPaymentPending(
+      page,
+      { shopPaymentSats: 0, shopPaymentPendingSats: 500, shopPaymentRequiredSats: 500 },
+      'Spent so far: ₿0 · $0.00. ₿500 · $0.50 is paid and waiting for the shop to receive it. It counts as soon as it arrives.',
+    );
+    await shotScreen(page, 'state-grants-shop-payment-pending-reached');
+  });
+
+  test('state /grants shop-payment-pending-no-sums', async ({ page }) => {
+    await openShopPaymentPending(
+      page,
+      { shopPaymentSats: null, shopPaymentPendingSats: 500, shopPaymentRequiredSats: null },
+      'at least half of your daily gift. ₿500 · $0.50 is paid and waiting for the shop to receive it. It counts as soon as it arrives.',
+    );
+    await shotScreen(page, 'state-grants-shop-payment-pending-no-sums');
+  });
+
   test('state /grants daily-payments', async ({ page }) => {
     await seedFundingProfile(page, { role: 'founder' });
     await page.route('**/funding/applications', async (route) => {
