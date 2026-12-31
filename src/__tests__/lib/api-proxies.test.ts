@@ -1754,4 +1754,30 @@ describe('api proxy wrappers', () => {
     });
     expect(new Headers(init.headers).get('authorization')).toBe('Bearer tok');
   });
+
+  it.each([
+    ['proxyTranslateNotePost', proxyTranslateNotePost],
+    [
+      'proxyTranslateConversationMessagePost',
+      (request: Request) => proxyTranslateConversationMessagePost(request, 'c1', 'm1'),
+    ],
+  ])('%s names the client to the api on the internal path', async (_name, proxy) => {
+    vi.stubEnv('API_INTERNAL_URL', 'http://api.internal:3000');
+    try {
+      const fetchMock = stubApi();
+      await proxy(
+        new Request('http://localhost/translate', {
+          method: 'POST',
+          headers: { 'cf-connecting-ip': '203.0.113.1', 'content-length': '9999' },
+          body: JSON.stringify({ messageId: 'm1', target: 'en' }),
+        }),
+      );
+      const headers = new Headers((fetchMock.mock.calls[0]?.[1] as RequestInit).headers);
+      expect(headers.get('cf-connecting-ip')).toBe('203.0.113.1');
+      expect(headers.get('content-type')).toBe('application/json');
+      expect(headers.get('content-length')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

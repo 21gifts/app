@@ -31,6 +31,7 @@
     "src/components/PreferredFiatSuffix.tsx",
     "src/components/QrCode.tsx",
     "src/components/ScrollSurfaceGuard.tsx",
+    "src/components/SendFromWalletButton.tsx",
     "src/components/SignedInChrome.tsx",
     "src/components/Swap.tsx",
     "src/components/ThemeProvider.tsx",
@@ -357,6 +358,7 @@
       "src/components/WalletTour.tsx",
       "src/hooks/useIncomingPayment.ts",
       "src/hooks/usePaymentCounterparty.ts",
+      "src/hooks/useSendLink.ts",
       "src/hooks/useWallet.ts",
       "src/hooks/useWalletHistory.ts",
       "src/hooks/useWalletOpen.ts",
@@ -615,7 +617,7 @@
       "name": "members: behavior",
       "kind": "behavior",
       "topic": "members",
-      "files": ["e2e/view.spec.ts"]
+      "files": ["e2e/profile-send.spec.ts", "e2e/view.spec.ts"]
     },
     {
       "name": "sign-in: behavior",
