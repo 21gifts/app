@@ -1,5 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toWalletPayment, toWalletReportPayment } from '@/lib/wallet/wallet-sdk';
+
+/** What the wallet service reports; shared by every fresh module of a test. */
+const reports = vi.hoisted(() => ({ captureMessage: vi.fn(), logInteraction: vi.fn() }));
+
+vi.mock('@/lib/interaction-log', () => ({ logInteraction: reports.logInteraction }));
+vi.mock('@sentry/nextjs', () => ({ captureMessage: reports.captureMessage }));
+vi.mock('@/lib/sentry', () => ({
+  traceWallet: (_name: string, work: () => Promise<unknown>) => work(),
+}));
 
 /** A fresh adapter per test, so its shared SDK start begins empty. */
 let loadWalletSdk: typeof import('@/lib/wallet/wallet-sdk').loadWalletSdk;
@@ -1187,7 +1196,234 @@ describe('loadWalletSdk start', () => {
     expect(mocks.init).toHaveBeenCalledTimes(2);
     expect(mocks.connect).toHaveBeenCalledTimes(1);
   });
+});
 
+/** What Chromium rejects with when the wasm transfer breaks off. */
+const BROKEN_TRANSFER =
+  'WebAssembly compilation aborted: Network error: Response body loading was aborted';
+
+/**
+ * Sets what `navigator.onLine` answers, and tells the page like a browser does.
+ *
+ * @param online - Whether the browser is online.
+ */
+function setOnline(online: boolean): void {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online);
+  window.dispatchEvent(new Event(online ? 'online' : 'offline'));
+}
+
+/** The real timer, also while a test runs on fake ones. */
+const realSetTimeout = globalThis.setTimeout;
+
+/**
+ * Lets fake time pass, then real time until the wallet code was started
+ * `starts` times in all (importing a module takes real time) and the outcome
+ * of the last start was handled. Fails when it was started more or less often.
+ *
+ * @param ms - Fake milliseconds to pass.
+ * @param starts - Starts expected since the test began.
+ */
+async function pass(ms: number, starts: number): Promise<void> {
+  await vi.advanceTimersByTimeAsync(ms);
+  for (let turn = 0; turn < 500 && mocks.init.mock.calls.length < starts; turn += 1) {
+    await new Promise((resolve) => realSetTimeout(resolve, 1));
+  }
+  await new Promise((resolve) => realSetTimeout(resolve, 5));
+  expect(mocks.init).toHaveBeenCalledTimes(starts);
+}
+
+describe('loadWalletSdk quiet retries', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['a wasm transfer that broke off in Chromium', new TypeError(BROKEN_TRANSFER)],
+    ['a wasm transfer that broke off in WebKit', new TypeError('Load failed')],
+    [
+      'a wasm transfer that broke off in Firefox',
+      new DOMException('The operation was aborted. ', 'AbortError'),
+    ],
+    ['a wasm request without an answer', new TypeError('Failed to fetch')],
+    [
+      'a script chunk that did not load',
+      Object.assign(new Error('Loading chunk 868 failed.'), { name: 'ChunkLoadError' }),
+    ],
+  ])('loads again after %s', async (_label, error) => {
+    mocks.init.mockRejectedValueOnce(error);
+    const load = loadWalletSdk();
+    await pass(0, 1);
+    await pass(999, 1);
+    await pass(1, 2);
+    await expect(load).resolves.toBeDefined();
+  });
+
+  it('gives up with the last error after two more tries, and the next call starts over', async () => {
+    mocks.init.mockRejectedValue(new TypeError(BROKEN_TRANSFER));
+    const failed = vi.fn();
+    loadWalletSdk().catch(failed);
+    await pass(0, 1);
+    await pass(1_000, 2);
+    await pass(2_999, 2);
+    expect(failed).not.toHaveBeenCalled();
+    await pass(1, 3);
+    expect(failed.mock.calls).toEqual([[new TypeError(BROKEN_TRANSFER)]]);
+    await pass(60_000, 3);
+    mocks.init.mockResolvedValue(undefined);
+    await expect(loadWalletSdk()).resolves.toBeDefined();
+    expect(mocks.init).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([
+    [
+      'a wasm that does not compile',
+      Object.assign(new Error('WebAssembly.instantiateStreaming(): bad magic'), {
+        name: 'CompileError',
+      }),
+    ],
+    ['a wasm that runs out of memory', new RangeError('WebAssembly.instantiate(): out of memory')],
+    ['an unknown failure', new TypeError('something else')],
+  ])('does not load again after %s', async (_label, error) => {
+    mocks.init.mockRejectedValueOnce(error);
+    await expect(loadWalletSdk()).rejects.toBe(error);
+    await pass(60_000, 1);
+  });
+
+  it('shares one load between callers that come before and during a retry', async () => {
+    mocks.init.mockRejectedValueOnce(new TypeError(BROKEN_TRANSFER));
+    const first = loadWalletSdk();
+    await pass(0, 1);
+    await pass(500, 1);
+    const second = loadWalletSdk();
+    await pass(500, 2);
+    await expect(Promise.all([first, second])).resolves.toHaveLength(2);
+    await pass(60_000, 2);
+  });
+
+  it('spends no try while offline and goes on when the browser is online again', async () => {
+    setOnline(false);
+    mocks.init.mockRejectedValue(new TypeError('Failed to fetch'));
+    const failed = vi.fn();
+    loadWalletSdk().catch(failed);
+    await pass(0, 1);
+    await pass(600_000, 1);
+    // Online again: loading goes on at once, and both further tries are still there.
+    setOnline(true);
+    await pass(0, 2);
+    await pass(1_000, 3);
+    expect(failed).not.toHaveBeenCalled();
+    await pass(3_000, 4);
+    expect(failed).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds a planned try back when the browser goes offline during the pause', async () => {
+    mocks.init.mockRejectedValueOnce(new TypeError(BROKEN_TRANSFER));
+    const load = loadWalletSdk();
+    await pass(0, 1);
+    await pass(500, 1);
+    setOnline(false);
+    await pass(600_000, 1);
+    setOnline(true);
+    await pass(0, 2);
+    await expect(load).resolves.toBeDefined();
+  });
+});
+
+describe('opening the wallet over a broken download', () => {
+  const originalKey = process.env.NEXT_PUBLIC_BREEZ_API_KEY;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    process.env.NEXT_PUBLIC_BREEZ_API_KEY = API_KEY;
+    reports.captureMessage.mockClear();
+    reports.logInteraction.mockClear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    if (originalKey === undefined) {
+      delete process.env.NEXT_PUBLIC_BREEZ_API_KEY;
+    } else {
+      process.env.NEXT_PUBLIC_BREEZ_API_KEY = originalKey;
+    }
+  });
+
+  /**
+   * The wallet service and its store on the fresh adapter of this test, with
+   * the phrase in the tab, and every status the store went through.
+   *
+   * @returns The service, the store, and the statuses seen.
+   */
+  async function wallet() {
+    const { rememberSessionPhrase } = await import('@/lib/tab-phrase');
+    const { useWalletStore } = await import('@/stores/wallet-store');
+    const service = await import('@/lib/wallet/wallet-service');
+    rememberSessionPhrase(MNEMONIC);
+    const statuses: string[] = [];
+    useWalletStore.subscribe((state) => statuses.push(state.status));
+    return { service, useWalletStore, statuses };
+  }
+
+  it('opens the wallet on the second load without showing or reporting an error', async () => {
+    mocks.init.mockRejectedValueOnce(new TypeError(BROKEN_TRANSFER));
+    const { service, useWalletStore, statuses } = await wallet();
+    void service.connectWallet();
+    await pass(0, 1);
+    await pass(999, 1);
+    expect(useWalletStore.getState()).toMatchObject({ status: 'connecting', downloading: true });
+    await pass(1, 2);
+    expect(useWalletStore.getState()).toMatchObject({ status: 'ready', balanceSats: 21_000 });
+    expect(statuses).not.toContain('error');
+    expect(reports.captureMessage).not.toHaveBeenCalled();
+    expect(reports.logInteraction).not.toHaveBeenCalledWith(
+      'wallet_open_failed',
+      expect.anything(),
+    );
+    await service.disconnectWallet();
+  });
+
+  it('shows and reports one error with its cause kind when every load fails', async () => {
+    mocks.init.mockRejectedValue(new TypeError(BROKEN_TRANSFER));
+    const { service, useWalletStore, statuses } = await wallet();
+    void service.connectWallet();
+    await pass(0, 1);
+    await pass(1_000, 2);
+    await pass(2_999, 2);
+    expect(statuses).not.toContain('error');
+    await pass(1, 3);
+    expect(useWalletStore.getState()).toMatchObject({ status: 'error', retrying: true });
+    // The automatic retry follows within 2 s as before, and its failure stays silent.
+    await pass(2_000, 4);
+    await pass(1_000, 5);
+    await pass(3_000, 6);
+    expect(useWalletStore.getState()).toMatchObject({ status: 'error', retrying: true });
+    const cause = {
+      stage: 'sdk_load',
+      errorName: 'TypeError',
+      errorCode: null,
+      causeKind: 'wasm_download_failed',
+    };
+    expect(reports.captureMessage.mock.calls).toEqual([
+      ['Wallet did not open', expect.objectContaining({ extra: expect.objectContaining(cause) })],
+    ]);
+    const failures = reports.logInteraction.mock.calls.filter(
+      ([name]) => name === 'wallet_open_failed',
+    );
+    expect(failures).toEqual([
+      ['wallet_open_failed', expect.objectContaining({ reason: 'error', ...cause })],
+    ]);
+    expect(JSON.stringify(failures)).not.toContain('compilation aborted');
+    await service.disconnectWallet();
+  });
+});
+
+// Last of the tests that load the SDK: it takes the package's mock away for the rest of the file.
+describe('loadWalletSdk import', () => {
   it('imports again in the same page after the package import failed', async () => {
     vi.resetModules();
     let failImport = true;
