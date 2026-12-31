@@ -49,7 +49,9 @@ each place where it does not is a defect under point 8; the handbook marks the m
   that way today, so they are a defect too.
 - **The in-app wallet.** Its SDK reports syncs, received payments and deposits to the app in the browser, and the
   balance and the payment list follow these reports today. Some waits still read the balance by timer, for example in
-  the pay sheet when the balance is too low. That is a defect: they must act on the reports.
+  the pay sheet when the balance is too low. That is a defect: they must act on the reports. The `synced` report is no
+  pure event either: the SDK also syncs by a timer of its own, about once a minute. What only such a sync finds arrives
+  by timer, and that is a defect too.
 - **Reload.** Pulling down the forum does not meet point 4 today: it reads the list the API has stored and shows no
   visible progress. That is a defect.
 - **Other rules stay in force.** A new external origin needs its entry in the policy
@@ -1131,12 +1133,14 @@ credential.
   npubs, UUIDs, and short codes are replaced with `[removed]`.
 - **Exit code:** `0` passed, `1` failed, `3` nothing is switched on for the
   environment, so no test ran.
-- **Event streams:** these limits bind the live check, not the app. The stopped
-  WebSocket and the wait for `networkidle`, which an open stream never reaches,
-  are no reason to leave an event stream out of a public page
+- **Event streams:** two limits meet them here, and both bind the live check, not the
+  app. The request guard stops every WebSocket, and a server-sent event stream as
+  long as its path is not in `allowed-requests.json`. The wait for `networkidle`
+  may not end while an HTTP response stays open; an open WebSocket does not hold
+  it up. Neither is a reason to leave events out of a public page
   ([hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)).
-  No page opens one today. The pull request that opens the first one there has
-  to adapt the request guard and that wait.
+  No page opens a stream of the api today. The pull request that opens the first
+  one there has to adapt what its kind of connection meets.
 
 `e2e/environment-run.spec.ts` proves the run mode and its request guard without a
 running system; `src/__tests__/e2e/live-check.test.ts` checks the versioned files.
@@ -1521,8 +1525,10 @@ Rules:
   fresh), so a spec fails when the policy blocks something the app needs.
   `e2e/csp.spec.ts` fails on any violation a public route reports; a new
   public route belongs in its `PUBLIC_PAGES`. It waits for `networkidle`, which
-  an open event stream never reaches, so the pull request that opens the first
-  stream on such a page has to adapt that wait.
+  an HTTP response that stays open (server-sent events or a held `fetch`) can
+  keep from being reached and an open WebSocket does not. The pull request that
+  opens the first such HTTP stream on a public page has to check that wait and
+  adapt it where it no longer ends.
 - A CDN or proxy feature that adds a script to the HTML (such as email
   address obfuscation) stays off; that script has no nonce
   ([`docs/csp.md`](docs/csp.md)).

@@ -2976,6 +2976,7 @@ Builds the country list of the Shops filter from the pins of `GET /forum/message
 - **Inputs:** Forum message `id` (UUID string). Optional `opts` with `sinceSats` and `sinceReceivedSats` (each a finite integer ≥ 0; omitted / NaN / Infinity / negatives / non-integers skip that query) and `signal` (`AbortSignal` passed to `fetch` when provided).
 - **Returns / side effects:** `ForumMessage`, or `null` on 404 or abort (`AbortError` / already-aborted signal). Throws visitor copy (`Could not load messages. Please try again.`) on other non-ok, network, or zod failures.
 - **Used by:** `PublicMessageLoader`, `ForumLoader`.
+- **Defect:** With `sinceSats` or `sinceReceivedSats` the api re-reads its database at an interval while it holds the request, and the callers that wait for a payment pause 2 s (`PAY_POLL_MS`) before they ask again. Both break the [hard rule on events](../../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). It is not the intended design.
 
 ## Function: fetchShortLink
 

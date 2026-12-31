@@ -130,9 +130,11 @@ The [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-u
 requires an open connection from the app to the api. The app has none today,
 and its kind is not decided yet. A connection to the app's own origin, like
 every other api call, is covered by `connect-src 'self'`; one to another origin
-must get its own source and row here. `e2e/csp.spec.ts` waits for `networkidle`,
-which an open stream never reaches, so the first public page with a stream has
-to adapt that wait.
+must get its own source and row here. `e2e/csp.spec.ts` waits for `networkidle`.
+An HTTP response that stays open (server-sent events or a held `fetch`) can keep
+that state from being reached; an open WebSocket does not. The pull request that
+opens the first such HTTP stream on a public page has to check that wait and
+adapt it where it no longer ends.
 
 ### Hosts behind `connect-src https:`
 
