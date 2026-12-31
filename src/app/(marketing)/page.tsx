@@ -15,6 +15,7 @@ import {
 import type { ReactElement } from 'react';
 import { HappylandSection } from '@/components/HappylandSection';
 import { PwaInstall } from '@/components/PwaInstall';
+import { HomeMain } from '@/app/(marketing)/HomeMain';
 import { HomeShops } from '@/app/(marketing)/HomeShops';
 import { ButtonLink } from '@/components/ui';
 import { getCatalog, type MessageKey } from '@/lib/messages';
@@ -150,7 +151,7 @@ export default async function Home(): Promise<ReactElement> {
   ];
 
   return (
-    <main>
+    <HomeMain>
       <section className="relative isolate overflow-hidden border-b border-paper/10 px-5 pt-16 pb-20 sm:pt-24 sm:pb-28">
         <div
           aria-hidden="true"
@@ -510,6 +511,6 @@ export default async function Home(): Promise<ReactElement> {
           </div>
         </div>
       </section>
-    </main>
+    </HomeMain>
   );
 }
