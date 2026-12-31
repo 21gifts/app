@@ -7298,7 +7298,7 @@ describe('ForumLoader', () => {
     expect(screen.getByText('50%')).toBeTruthy();
   });
 
-  it('copies the funding and close times of a loan when the payable poll brings them', async () => {
+  it('keeps a loan funded when a late payable poll answer still lacks its funding time', async () => {
     vi.useFakeTimers();
     const collecting: ForumMessage = {
       id: 'm-loan',
@@ -7319,16 +7319,10 @@ describe('ForumLoader', () => {
       heartCount: 0,
       hearted: false,
     };
-    const closed: ForumMessage = {
-      ...collecting,
-      goalFundedAt: '2026-09-01T10:00:00.000Z',
-      goalClosedAt: '2026-09-01T10:00:00.000Z',
-    };
     const funded: ForumMessage = { ...collecting, goalFundedAt: '2026-09-01T10:00:00.000Z' };
     fetchMock
-      .mockResolvedValueOnce(forumPage([collecting]))
       .mockResolvedValueOnce(forumPage([funded]))
-      .mockResolvedValue(forumPage([closed]));
+      .mockResolvedValue(forumPage([{ ...collecting, sats: 20_000 }]));
     const state = (): string | null =>
       screen.getByRole('region', { name: 'Loan request' }).getAttribute('data-loan-block');
 
@@ -7336,18 +7330,13 @@ describe('ForumLoader', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(state()).toBe('collecting');
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
-    });
     expect(state()).toBe('funded');
 
-    // The same funding time, now with the close at that instant: only `goalClosedAt` differs.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
-    expect(state()).toBe('collecting');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(state()).toBe('funded');
   });
 
   it('enables Send Bitcoin after payable poll upgrades an unsigned post', async () => {

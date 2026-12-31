@@ -334,10 +334,9 @@ function appendMessages(
 }
 
 /**
- * Updates sats, payable, `authorCanReceive`, the four payment snapshots, and a
- * loan's funding and close times on ids already in `prev`. Does not insert
- * unseen ids (those wait behind the New posts pill while the visitor is
- * scrolled down).
+ * Updates sats, payable, `authorCanReceive`, and the four payment snapshots on ids
+ * already in `prev`. Does not insert unseen ids (those wait behind the New
+ * posts pill while the visitor is scrolled down).
  *
  * @param prev - Current list, or `null` before the first successful load.
  * @param next - Fresh list from the payable poll GET.
@@ -359,9 +358,7 @@ function mergePayableStatus(prev: ForumMessage[] | null, next: ForumMessage[]): 
         fresh.amountUsd === row.amountUsd &&
         fresh.amountChf === row.amountChf &&
         fresh.amountEur === row.amountEur &&
-        fresh.amountPhp === row.amountPhp &&
-        fresh.goalFundedAt === row.goalFundedAt &&
-        fresh.goalClosedAt === row.goalClosedAt)
+        fresh.amountPhp === row.amountPhp)
     ) {
       return row;
     }
@@ -374,8 +371,6 @@ function mergePayableStatus(prev: ForumMessage[] | null, next: ForumMessage[]): 
       amountChf: fresh.amountChf,
       amountEur: fresh.amountEur,
       amountPhp: fresh.amountPhp,
-      goalFundedAt: fresh.goalFundedAt,
-      goalClosedAt: fresh.goalClosedAt,
     };
   });
 }
