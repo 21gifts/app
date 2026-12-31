@@ -49,6 +49,10 @@
 #                         error reporting is on. Optional placeholder: empty, unset, or
 #                         invalid uses 0.1.
 #
+# Runtime variable without a placeholder, read on every request:
+#   API_INTERNAL_URL — optional base URL of the api inside the deployment's own network;
+#                         the proxy then passes the client's address on (CONTRIBUTING.md, Docker).
+#
 # entrypoint.sh refuses to start when a placeholder's variable is unset or
 # empty, except for the optional ones above, which it substitutes with an
 # empty string.

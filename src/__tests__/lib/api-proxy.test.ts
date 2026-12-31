@@ -6,6 +6,7 @@ const API = 'https://api.test';
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   delete process.env.NEXT_PUBLIC_API_URL;
 });
 
@@ -50,6 +51,60 @@ describe('proxyApiRequest', () => {
     expect(headers.get('user-agent')).toBe('Copay');
     expect(headers.get('x-ignored')).toBeNull();
   });
+
+  /** A social recovery request as the edge hands it to the app. */
+  function edgeRequest(client: string): Request {
+    return new Request('http://localhost/auth/passkey/recovery/begin?x=1', {
+      method: 'POST',
+      headers: {
+        'cf-connecting-ip': client,
+        'cf-ipcountry': 'CH',
+        'cf-ray': '0123456789abcdef-ZRH',
+        'x-forwarded-for': '192.0.2.99',
+        'user-agent': 'Copay',
+      },
+      body: '{}',
+    });
+  }
+
+  it('names each client to the api on the internal path', async () => {
+    vi.stubEnv('API_INTERNAL_URL', ' http://api.internal:3000 ');
+    const fetchMock = stubFetch(new Response('{}', { status: 200 }));
+    for (const [index, client] of ['203.0.113.1', '2001:db8:1:2::9'].entries()) {
+      await proxyApiRequest(edgeRequest(client), '/auth/passkey/recovery/begin');
+      const [url, init] = fetchMock.mock.calls[index] as [URL, RequestInit];
+      expect(url.toString()).toBe('http://api.internal:3000/auth/passkey/recovery/begin?x=1');
+      const headers = init.headers as Headers;
+      expect(headers.get('cf-connecting-ip')).toBe(client);
+      expect(headers.get('cf-ipcountry')).toBe('CH');
+      expect(headers.get('cf-ray')).toBe('0123456789abcdef-ZRH');
+      expect(headers.get('user-agent')).toBe('Copay');
+      expect(headers.get('x-forwarded-for')).toBeNull();
+    }
+  });
+
+  it('adds no client on the internal path when the edge named none', async () => {
+    vi.stubEnv('API_INTERNAL_URL', 'http://api.internal:3000');
+    const fetchMock = stubFetch(new Response('{}', { status: 200 }));
+    await proxyApiRequest(new Request('http://localhost/me'), '/me');
+    const headers = (fetchMock.mock.calls[0] as [URL, RequestInit])[1].headers as Headers;
+    expect([...headers.keys()]).toEqual([]);
+  });
+
+  it.each([undefined, '', '  '])(
+    'uses the public api and names no client when API_INTERNAL_URL is %j',
+    async (value) => {
+      vi.stubEnv('API_INTERNAL_URL', value);
+      const fetchMock = stubFetch(new Response('{}', { status: 200 }));
+      await proxyApiRequest(edgeRequest('203.0.113.1'), '/auth/passkey/recovery/begin');
+      const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+      expect(url.origin).toBe(API);
+      const headers = init.headers as Headers;
+      for (const name of ['cf-connecting-ip', 'cf-ipcountry', 'cf-ray']) {
+        expect(headers.get(name)).toBeNull();
+      }
+    },
+  );
 
   it('forwards the wallet signature headers', async () => {
     const fetchMock = stubFetch(new Response('{}', { status: 200 }));
