@@ -183,7 +183,8 @@ test('Function: FondPage — public page shows the Fond totals', async ({ page }
   await expect(page.getByText("₿210'000")).toBeVisible();
   await expect(page.getByText('$210.00')).toBeVisible();
   await expect(page.getByText('Paid out')).toBeVisible();
-  await expect(page.getByText("₿21'000")).toBeVisible();
+  // The payment list below has a payment of the same amount: only the total counts here.
+  await expect(page.getByRole('definition').filter({ hasText: "₿21'000" })).toBeVisible();
   await expect(page.getByText('Fees ₿210')).toBeVisible();
   await expect(page.getByText('$0.21')).toBeVisible();
   await expect(page.getByText('Balance')).toBeVisible();
