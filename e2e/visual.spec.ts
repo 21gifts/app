@@ -2946,6 +2946,8 @@ test.describe('screen baselines', () => {
       'aria-pressed',
       'true',
     );
+    // The page has its full height once the app has started; everything above is already in the sent page.
+    await expect(page.locator('#faq')).toHaveCSS('content-visibility', 'visible');
     await shotScreen(page, 'state-root-shops-loading', true, page.locator('#shop-places-map'));
   });
 
