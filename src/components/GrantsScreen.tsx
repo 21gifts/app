@@ -26,18 +26,30 @@ interface ShopPaymentProgress {
 }
 
 /**
- * The shop amounts behind a `shop_payment` block, when the api sent both.
+ * The funding object while the shop payment blocks today's payout.
  *
  * @param funding - The owner funding object, or `null`/`undefined` without one.
- * @returns Paid and required sats while today's payout is blocked by the shop
- *   payment and both numbers are known, otherwise `null`.
+ * @returns `funding` while today's payout is blocked by the shop payment,
+ *   otherwise `null`.
  */
-function shopPaymentProgress(funding: OwnerFunding | null | undefined): ShopPaymentProgress | null {
+function shopBlockedFunding(funding: OwnerFunding | null | undefined): OwnerFunding | null {
   if (funding === null || funding === undefined) {
     return null;
   }
   const payout = funding.payoutToday;
-  if (payout?.state !== 'blocked' || payout.reason !== 'shop_payment') {
+  return payout?.state === 'blocked' && payout.reason === 'shop_payment' ? funding : null;
+}
+
+/**
+ * The shop amounts behind a `shop_payment` block, when the api sent both.
+ *
+ * @param funding - The funding object of {@link shopBlockedFunding}.
+ * @returns Paid and required sats while today's payout is blocked by the shop
+ *   payment and both numbers are known, otherwise `null`. Sats still on their
+ *   way to a shop are not part of the paid sats.
+ */
+function shopPaymentProgress(funding: OwnerFunding | null): ShopPaymentProgress | null {
+  if (funding === null) {
     return null;
   }
   const paidSats = funding.shopPaymentSats ?? null;
@@ -65,7 +77,11 @@ function shopPaymentProgress(funding: OwnerFunding | null | undefined): ShopPaym
  * the daily gift), what was spent so far, and what is still missing (never below
  * zero), each as bitcoin with the current spot in the visitor's currency
  * beside it while a spot is available. Without both amounts it names half
- * the daily gift without a figure. Accounts at least moderator,
+ * the daily gift without a figure. While shop payments are sent but not yet
+ * received by the shop, the same block also names that amount and says it
+ * counts once it arrives. It is never added to what was spent; what is still
+ * missing is then what remains after it arrives, and is left out when the
+ * amount on its way reaches the sum. Accounts at least moderator,
  * including a fond, an initiator, and a founder, see how many open grant applications
  * exist. When the count is greater than zero, a secondary link to
  * `/grants/applications` shows that count. When the count is zero, that
@@ -85,8 +101,10 @@ export function GrantsScreen(): ReactElement | null {
   const [attempt, setAttempt] = useState(0);
   const { numberFormat } = useNumberFormat();
   const { fiat } = useFiatPreference();
-  const shopProgress = shopPaymentProgress(account?.funding);
-  const rateDay = useSpotRate(shopProgress !== null);
+  const shopFunding = shopBlockedFunding(account?.funding);
+  const shopProgress = shopPaymentProgress(shopFunding);
+  const shopPendingSats = shopFunding?.shopPaymentPendingSats ?? 0;
+  const rateDay = useSpotRate(shopProgress !== null || shopPendingSats > 0);
 
   useEffect(() => {
     if (session === null) {
@@ -185,13 +203,36 @@ export function GrantsScreen(): ReactElement | null {
       payoutHref = '/shops';
       if (shopProgress === null) {
         payoutKey = 'funding.payoutToday.shopPayment';
+        if (shopPendingSats > 0) {
+          payoutNote = t('funding.payoutToday.shopPaymentWaiting', {
+            pending: money(shopPendingSats),
+          });
+        }
       } else {
         payoutKey = 'funding.payoutToday.shopPaymentAmount';
         payoutVars = { required: money(shopProgress.requiredSats) };
-        payoutNote = t('funding.payoutToday.shopPaymentProgress', {
-          paid: money(shopProgress.paidSats),
-          missing: money(Math.max(0, shopProgress.requiredSats - shopProgress.paidSats)),
-        });
+        const paid = money(shopProgress.paidSats);
+        const missingSats = Math.max(
+          0,
+          shopProgress.requiredSats - shopProgress.paidSats - shopPendingSats,
+        );
+        if (shopPendingSats === 0) {
+          payoutNote = t('funding.payoutToday.shopPaymentProgress', {
+            paid,
+            missing: money(missingSats),
+          });
+        } else if (missingSats === 0) {
+          payoutNote = t('funding.payoutToday.shopPaymentProgressWaiting', {
+            paid,
+            pending: money(shopPendingSats),
+          });
+        } else {
+          payoutNote = t('funding.payoutToday.shopPaymentProgressPending', {
+            paid,
+            pending: money(shopPendingSats),
+            missing: money(missingSats),
+          });
+        }
       }
     } else if (payoutToday.reason === 'media_post') {
       payoutKey = 'funding.payoutToday.mediaPost';
