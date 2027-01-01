@@ -1,6 +1,8 @@
-import { cleanup, render, screen, within, fireEvent, waitFor, act } from '@testing-library/react';
+import { cleanup, screen, within, fireEvent, waitFor, act } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithLocale } from '@/__tests__/render-with-locale';
 import { HomeShops } from '@/app/(marketing)/HomeShops';
 import { getCatalog } from '@/lib/messages';
 
@@ -236,8 +238,8 @@ function shopsBody(rows: readonly unknown[]): { shops: readonly unknown[] } {
   return { shops: rows };
 }
 
-function renderShops(): ReturnType<typeof render> {
-  return render(<HomeShops copy={copy} locale="en" />);
+function renderShops(): ReturnType<typeof renderWithLocale> {
+  return renderWithLocale(<HomeShops copy={copy} locale="en" />);
 }
 
 function menuButton(label: string): HTMLElement {
@@ -516,6 +518,12 @@ describe('HomeShops', () => {
     clearMapDom();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('sends no message catalog to the browser', () => {
+    // The start page would carry the messages of every language in its script.
+    const source = readFileSync('src/app/(marketing)/HomeShops.tsx', 'utf8');
+    expect(source).not.toContain("'@/lib/messages'");
   });
 
   it('loads the public shop list from the same origin and keeps the map in front', async () => {
@@ -1952,7 +1960,7 @@ describe('HomeShops', () => {
         },
       });
     });
-    render(<HomeShops copy={copy} locale="de" />);
+    renderWithLocale(<HomeShops copy={copy} locale="de" />, 'de');
     await resolveShops(shopsBody([shopRow('Ann', {}), shopRow('Bea', { country: 'DE' })]));
     const mapNode = document.getElementById('shop-places-map');
     if (mapNode === null) throw new Error('missing map');

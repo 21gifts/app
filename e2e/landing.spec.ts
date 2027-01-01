@@ -121,6 +121,36 @@ test('Happyland follows the giving journey and hides unverified claims', async (
   await expect(page.getByRole('heading', { name: 'What your gift makes possible' })).toHaveCount(0);
 });
 
+test('Function: HomeMain — the later sections wait only for the first frame', async ({
+  page,
+  browser,
+}) => {
+  const layoutOf = (target: Page): Promise<string[]> =>
+    target
+      .locator('main > section')
+      .evaluateAll((all) =>
+        all.map((section) => getComputedStyle(section).getPropertyValue('content-visibility')),
+      );
+
+  // Without scripts the page stays as the server sent it.
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const sent = await context.newPage();
+  await sent.goto('/');
+  const [first, ...later] = await layoutOf(sent);
+  expect(first).toBe('visible');
+  expect(later.length).toBeGreaterThan(0);
+  expect(new Set(later)).toEqual(new Set(['auto']));
+  await sent.goto('/#faq');
+  expect(new Set(await layoutOf(sent))).toEqual(new Set(['visible']));
+  await context.close();
+
+  await page.goto('/');
+  await expect.poll(async () => new Set(await layoutOf(page))).toEqual(new Set(['visible']));
+  await page.goto('/about');
+  await page.goto('/#faq');
+  await expect(page.locator('#faq')).toBeInViewport();
+});
+
 const SHOP_LIST = /\/forum\/messages\/shops\/public$/;
 
 function publicShop(name: string, extra: Record<string, unknown>): Record<string, unknown> {
