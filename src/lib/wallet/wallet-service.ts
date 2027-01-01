@@ -1463,9 +1463,12 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
         } catch (error) {
           failed = errorCause(error);
         }
-        // Before the deadline the answer of a newer read still makes the wallet ready.
+        // Until the deadline, and no longer, the answer of a newer read still makes the wallet ready.
         while (isUnsynced() && !awaitsSync(run) && readsInFlight.size > 0) {
-          await Promise.allSettled(readsInFlight);
+          const answered = Promise.allSettled(readsInFlight);
+          if ((await Promise.race([answered, deadline])) === timeoutSentinel) {
+            break;
+          }
         }
         // It can end without `synced`: after a sync that failed, or while the SDK still holds the
         // event back. Only the SDK's own timed sync could bring the event then, so the open ends
@@ -1534,7 +1537,8 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
  * From either on, only a read after a `synced` event makes the wallet ready. A read
  * that rejects ends the open. When the synchronized read answers without that
  * event, a sync is started at once; when that sync ends without the event too,
- * the open fails at once, or, while the kept balance shows, waits for the event
+ * the open fails at once (a newer read still running is waited for until the
+ * deadline), or, while the kept balance shows, waits for the event
  * for another {@link WALLET_RESYNC_WAIT_MS}. It ends at
  * the latest {@link WALLET_SYNC_STALL_MS} after connecting. A failed download is a failed open like any
  * other; the next attempt downloads again in the same page. No-ops when either

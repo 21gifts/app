@@ -2603,6 +2603,21 @@ describe('kept balance while the wallet still syncs', () => {
       expect(captureMessage).not.toHaveBeenCalled();
     });
 
+    it('fails at the deadline when the started sync ended without synced and a newer read hangs', async () => {
+      const { loadSdk, connection, endSyncUnsynced } = syncingSdk(21_000);
+      connection.syncWallet.mockResolvedValueOnce(undefined);
+      void connectWallet(loadSdk);
+      await vi.advanceTimersByTimeAsync(0);
+      connection.getInfo.mockImplementationOnce(() => new Promise<never>(() => undefined));
+      void refreshWallet();
+      endSyncUnsynced();
+      await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS - 1);
+      expect(useWalletStore.getState().status).toBe('connecting');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(useWalletStore.getState()).toMatchObject({ status: 'error', retrying: true });
+      expectWalletOpenReport('timeout', { stage: 'first_sync' });
+    });
+
     it('starts a sync also when a newer read, still open past the deadline, overtook the first one', async () => {
       const { loadSdk, connect, connection, endSyncUnsynced, finishSync } = syncingSdk(21_000);
       void connectWallet(loadSdk);
