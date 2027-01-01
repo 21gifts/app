@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppShellContext } from '@/components/AppShell';
 import { useWalletPanel, type UseWalletPanelOptions } from '@/hooks/useWalletPanel';
 import type { UseWalletSendResult, WalletSendState } from '@/hooks/useWalletSend';
+import type { OcpPayment } from '@/stores/ocp-payment-store';
 
 const ORIGINAL_E2E_NOW = process.env.NEXT_PUBLIC_E2E_NOW;
 
@@ -25,6 +26,8 @@ function sendWith(
     sendTo: vi.fn(),
     submitAmount: vi.fn(),
     setSpeed: vi.fn(),
+    setMethod: vi.fn(),
+    submitMethod: vi.fn(),
     confirm: vi.fn(),
     cancel: vi.fn(() => state.step !== 'input'),
     abandon: vi.fn(),
@@ -159,6 +162,10 @@ describe('useWalletPanel open and Back', () => {
     });
     expect(result.current.shown).toBe('send');
     rerender({ send: sendWith({ step: 'sent', amountSats: 1, recipient: 'r' }) });
+    expect(result.current.shown).toBe('send');
+    rerender({ send: sendWith() });
+    expect(result.current.shown).toBe('none');
+    rerender({ send: sendWith({ step: 'ocp', payment: {} as OcpPayment }) });
     expect(result.current.shown).toBe('send');
     rerender({ send: sendWith() });
     expect(result.current.shown).toBe('none');

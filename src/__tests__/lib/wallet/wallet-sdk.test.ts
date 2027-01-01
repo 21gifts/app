@@ -748,6 +748,28 @@ describe('payments', () => {
     });
   });
 
+  it('sends to a Spark address and a BOLT11 under the transfer ID the caller chose', async () => {
+    const transferId = '0190a8c2-3f4b-7d1e-8a6c-5b2f9e0d4c71';
+    const address = { amount: 21n, paymentMethod: { type: 'sparkAddress', fee: '0' } };
+    const invoice = { amount: 21n, paymentMethod: { type: 'bolt11Invoice', lightningFeeSats: 2 } };
+    sdkPay.prepareSendPayment.mockResolvedValueOnce(address).mockResolvedValueOnce(invoice);
+    sdkPay.sendPayment.mockResolvedValue({ payment: {} });
+    const conn = await connection();
+    await (
+      await conn.prepare({ type: 'input', input: 'spark1x', amountSats: 21, transferId })
+    ).send();
+    expect(sdkPay.sendPayment).toHaveBeenLastCalledWith({
+      prepareResponse: address,
+      idempotencyKey: transferId,
+    });
+    await (await conn.prepare({ type: 'input', input: 'lnbc1', transferId })).send();
+    expect(sdkPay.sendPayment).toHaveBeenLastCalledWith({
+      prepareResponse: invoice,
+      options: { type: 'bolt11Invoice', preferSpark: false },
+      idempotencyKey: transferId,
+    });
+  });
+
   it('prepare rejects a payment that would send a token rather than Bitcoin', async () => {
     sdkPay.prepareSendPayment
       .mockResolvedValueOnce({

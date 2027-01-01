@@ -1,5 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchOcpInvoice, OCP_PAY_REQUEST_QUERY, readOcpPayLink } from '@/lib/open-crypto-pay';
+import { bolt11, sparkAddress } from '@/__tests__/ocp-fixture';
+import {
+  fetchOcpDetails,
+  fetchOcpInvoice,
+  fetchOcpPayRequest,
+  OCP_DETAILS_WAIT_MS,
+  OCP_PAY_REQUEST_QUERY,
+  OCP_PROOF_WAIT_MS,
+  OCP_SCAN_WAIT_MS,
+  OCP_STATUS_WAIT_MS,
+  ocpPriceSats,
+  readOcpPayLink,
+  sendOcpProof,
+  waitOcpStatus,
+  type OcpPayRequest,
+} from '@/lib/open-crypto-pay';
 
 const EXPIRATION = '2026-10-17T12:02:00.000Z';
 
@@ -27,13 +42,23 @@ const DETAILS = {
 
 const NO_CODE = { kind: 'error', code: null, retryAfterMs: null };
 
-function stubFetch(handler: () => Promise<Response>) {
-  const mock = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => handler());
+function stubFetch(handler: (init?: RequestInit) => Promise<Response>) {
+  const mock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => handler(init));
   vi.stubGlobal('fetch', mock);
   return mock;
 }
 
+/** An answer that never comes; the request ends only when the wallet gives up. */
+function noAnswer(init?: RequestInit): Promise<Response> {
+  return new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => {
+      reject(new Error('aborted'));
+    });
+  });
+}
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -53,10 +78,33 @@ describe('readOcpPayLink', () => {
         priceAsset: 'CHF',
         priceAmount: '10',
         methods: [
-          { method: 'Lightning', assets: ['BTC'] },
-          { method: 'Polygon', assets: ['USDT', 'USDC'] },
+          { method: 'Lightning', assets: ['BTC'], proofKinds: [] },
+          { method: 'Polygon', assets: ['USDT', 'USDC'], proofKinds: [] },
         ],
+        displayName: null,
+        metadata: null,
       },
+    });
+  });
+
+  it('reads the shop name, the metadata, and the proof kinds', () => {
+    const spark = { method: 'Spark', available: true, assets: [{ asset: 'BTC' }] };
+    expect(
+      readOcpPayLink(true, {
+        ...PAY_REQUEST,
+        displayName: 'Ada',
+        metadata: '[]',
+        methods: [{ ...spark, proofKinds: ['tx', 7] }],
+      }),
+    ).toMatchObject({
+      request: {
+        displayName: 'Ada',
+        metadata: '[]',
+        methods: [{ method: 'Spark', assets: ['BTC'], proofKinds: ['tx'] }],
+      },
+    });
+    expect(readOcpPayLink(true, { ...PAY_REQUEST, displayName: '', metadata: 7 })).toMatchObject({
+      request: { displayName: null, metadata: null },
     });
   });
 
@@ -74,7 +122,7 @@ describe('readOcpPayLink', () => {
         { method: 'Base', available: true, assets: 'USDC' },
         { method: 'Spark', available: true, assets: [null, { asset: 1 }, { asset: 'BTC' }] },
       ]),
-    ).toEqual([{ method: 'Spark', assets: ['BTC'] }]);
+    ).toEqual([{ method: 'Spark', assets: ['BTC'], proofKinds: [] }]);
   });
 
   it('is null for a body that is not version 2', () => {
@@ -192,5 +240,306 @@ describe('fetchOcpInvoice', () => {
     offline.mockClear();
     expect(await fetchOcpInvoice({ ...request, callback: 'not a url' })).toEqual(NO_CODE);
     expect(offline).not.toHaveBeenCalled();
+  });
+});
+
+describe('ocpPriceSats', () => {
+  it.each([
+    ['BTC', '0.00021', 21_000],
+    ['CHF', '10', null],
+    ['BTC', 0.00021, null],
+    ['BTC', '0.000000001', null],
+    ['BTC', '0', null],
+    ['BTC', '900000000', null],
+  ])('reads a price of %s %s', (priceAsset, priceAmount, sats) => {
+    expect(ocpPriceSats({ priceAsset, priceAmount })).toBe(sats);
+  });
+});
+
+describe('fetchOcpPayRequest', () => {
+  const PAY_URL = 'https://pay.example/l?id=7&version=1';
+
+  it('asks for version 2 and keeps the query of the link', async () => {
+    const mock = stubFetch(async () => Response.json(PAY_REQUEST));
+    expect(await fetchOcpPayRequest(PAY_URL)).toMatchObject({
+      kind: 'request',
+      request: { payment: 'p1' },
+    });
+    expect(String(mock.mock.calls[0]?.[0])).toBe('https://pay.example/l?id=7&version=2&timeout=0');
+  });
+
+  it('gives the error of version 2, and none for every answer that is not version 2', async () => {
+    stubFetch(async () =>
+      Response.json({ version: 2, status: 'ERROR', code: 'NO_PENDING_PAYMENT' }, { status: 404 }),
+    );
+    expect(await fetchOcpPayRequest(PAY_URL)).toMatchObject({
+      kind: 'error',
+      code: 'NO_PENDING_PAYMENT',
+    });
+    for (const answer of [
+      async () => Response.json({ tag: 'payRequest', minSendable: 1 }),
+      async () => new Response('<html>'),
+      async () => {
+        throw new Error('no CORS');
+      },
+    ]) {
+      stubFetch(answer);
+      expect(await fetchOcpPayRequest(PAY_URL)).toEqual({ kind: 'none' });
+    }
+  });
+
+  it('gives up after ten seconds', async () => {
+    vi.useFakeTimers();
+    stubFetch(noAnswer);
+    const scan = fetchOcpPayRequest(PAY_URL);
+    await vi.advanceTimersByTimeAsync(OCP_SCAN_WAIT_MS);
+    expect(await scan).toEqual({ kind: 'timeout' });
+  });
+});
+
+const METADATA = '[["text/plain","Ada"]]';
+
+const WALLET_REQUEST: OcpPayRequest = {
+  callback: 'https://pay.example/cb/1?shop=7',
+  quoteId: 'scan',
+  quoteExpiresAt: EXPIRATION,
+  payment: 'p1',
+  priceAsset: 'BTC',
+  priceAmount: '0.00021',
+  methods: [],
+  displayName: 'Ada',
+  metadata: METADATA,
+};
+
+const ADDRESS = sparkAddress();
+
+const SPARK_DETAILS = {
+  version: 2,
+  quote: 'details',
+  method: 'Spark',
+  asset: 'BTC',
+  amount: '0.00021',
+  expiryDate: '2999-01-01T00:00:00.000Z',
+  uri: `spark:${ADDRESS}?amount=0.00021`,
+  proof: { url: 'https://pay.example/tx/1', accepts: ['tx'] },
+  statusUrl: 'https://pay.example/status/p1',
+};
+
+function lightningDetails(patch: object = {}): object {
+  return {
+    version: 2,
+    quote: 'details',
+    method: 'Lightning',
+    asset: 'BTC',
+    amount: '0.00021',
+    expiryDate: '2999-01-01T00:00:00.000Z',
+    pr: bolt11({ sats: 21_000, issuedAt: Date.now(), metadata: METADATA }),
+    ...patch,
+  };
+}
+
+describe('fetchOcpDetails', () => {
+  it('gives checked Spark details', async () => {
+    const mock = stubFetch(async () => Response.json(SPARK_DETAILS));
+    expect(await fetchOcpDetails(WALLET_REQUEST, 'Spark')).toEqual({
+      kind: 'details',
+      details: {
+        method: 'Spark',
+        quoteId: 'details',
+        amountSats: 21_000,
+        expiresAtMs: Date.parse('2999-01-01T00:00:00.000Z'),
+        input: ADDRESS,
+        proofUrl: 'https://pay.example/tx/1',
+        statusUrl: 'https://pay.example/status/p1',
+      },
+    });
+    expect(String(mock.mock.calls[0]?.[0])).toBe(
+      'https://pay.example/cb/1?shop=7&version=2&quote=scan&method=Spark&asset=BTC',
+    );
+  });
+
+  it('gives checked Lightning details, without a status URL when none is named', async () => {
+    const details = lightningDetails({ statusUrl: null });
+    stubFetch(async () => Response.json(details));
+    expect(await fetchOcpDetails(WALLET_REQUEST, 'Lightning')).toMatchObject({
+      kind: 'details',
+      details: { amountSats: 21_000, proofUrl: null, statusUrl: null },
+    });
+  });
+
+  it.each([
+    ['no quote', { quote: undefined }],
+    ['another method', { method: 'Lightning' }],
+    ['another asset', { asset: 'USDT' }],
+    ['an amount as a number', { amount: 0.00021 }],
+    ['an amount below one sat', { amount: '0.000000001' }],
+    ['no expiry', { expiryDate: undefined }],
+    ['an expiry that has passed', { expiryDate: '2020-01-01T00:00:00.000Z' }],
+    ['a status URL on another host', { statusUrl: 'https://other.example/status' }],
+    ['a status URL that is none', { statusUrl: 'status' }],
+    ['no URI', { uri: undefined }],
+    ['a URI of another network', { uri: `bitcoin:${ADDRESS}?amount=0.00021` }],
+    ['a URI for another amount', { uri: `spark:${ADDRESS}?amount=0.00022` }],
+    ['a URI with two amounts', { uri: `spark:${ADDRESS}?amount=0.00021&amount=0.00021` }],
+    ['a URI without an amount', { uri: `spark:${ADDRESS}?label=x` }],
+    ['a regtest address', { uri: `spark:${sparkAddress({ hrp: 'sparkrt' })}?amount=0.00021` }],
+    ['no proof', { proof: undefined }],
+    ['a proof URL without TLS', { proof: { url: 'http://pay.example/tx/1', accepts: ['tx'] } }],
+    ['a proof URL on another host', { proof: { url: 'https://x.example/tx', accepts: ['tx'] } }],
+    ['a proof that takes no transfer ID', { proof: { ...SPARK_DETAILS.proof, accepts: ['hex'] } }],
+  ])('refuses Spark details with %s', async (_label, patch) => {
+    stubFetch(async () => Response.json({ ...SPARK_DETAILS, ...patch }));
+    expect(await fetchOcpDetails(WALLET_REQUEST, 'Spark')).toEqual({ kind: 'invalid' });
+  });
+
+  it('refuses an invoice that is not the one the pay request describes', async () => {
+    const issuedAt = Date.now();
+    for (const pr of [
+      undefined,
+      bolt11({ sats: 21_001, issuedAt, metadata: METADATA }),
+      bolt11({ sats: 21_000, issuedAt }),
+      bolt11({ sats: 21_000, issuedAt, metadata: 'another shop' }),
+      bolt11({ sats: 21_000, issuedAt: issuedAt - 120_000, metadata: METADATA, expirySeconds: 60 }),
+      'lnbc210u1shop',
+    ]) {
+      stubFetch(async () => Response.json(lightningDetails({ pr })));
+      expect(await fetchOcpDetails(WALLET_REQUEST, 'Lightning')).toEqual({ kind: 'invalid' });
+    }
+    stubFetch(async () => Response.json(lightningDetails()));
+    expect(await fetchOcpDetails({ ...WALLET_REQUEST, metadata: null }, 'Lightning')).toEqual({
+      kind: 'invalid',
+    });
+  });
+
+  it('gives the code of an error answer, and no code for an answer it cannot read', async () => {
+    stubFetch(async () =>
+      Response.json({ version: 2, status: 'ERROR', code: 'QUOTE_EXPIRED' }, { status: 404 }),
+    );
+    expect(await fetchOcpDetails(WALLET_REQUEST, 'Spark')).toMatchObject({ code: 'QUOTE_EXPIRED' });
+    for (const answer of [
+      async () => Response.json({ pr: 'lnbc1' }),
+      async () => {
+        throw new Error('offline');
+      },
+    ]) {
+      stubFetch(answer);
+      expect(await fetchOcpDetails(WALLET_REQUEST, 'Spark')).toEqual(NO_CODE);
+    }
+  });
+
+  it('repeats an unanswered request once, unchanged, and then gives up', async () => {
+    vi.useFakeTimers();
+    let asked = 0;
+    const once = stubFetch(async (init) => {
+      asked += 1;
+      return asked === 1 ? noAnswer(init) : Response.json(SPARK_DETAILS);
+    });
+    const second = fetchOcpDetails(WALLET_REQUEST, 'Spark');
+    await vi.advanceTimersByTimeAsync(OCP_DETAILS_WAIT_MS);
+    expect(await second).toMatchObject({ kind: 'details' });
+    expect(String(once.mock.calls[1]?.[0])).toBe(String(once.mock.calls[0]?.[0]));
+    const never = stubFetch(noAnswer);
+    const none = fetchOcpDetails(WALLET_REQUEST, 'Spark');
+    await vi.advanceTimersByTimeAsync(2 * OCP_DETAILS_WAIT_MS);
+    expect(await none).toEqual({ kind: 'timeout' });
+    expect(never).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('sendOcpProof', () => {
+  const PROOF = {
+    proofUrl: 'https://pay.example/tx/1?shop=7',
+    quoteId: 'details',
+    transferId: 't1',
+  };
+
+  it('reports the transfer ID under the quote of the details', async () => {
+    const mock = stubFetch(async () => Response.json({ version: 2, status: 'OK' }));
+    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'accepted' });
+    expect(String(mock.mock.calls[0]?.[0])).toBe(
+      'https://pay.example/tx/1?shop=7&quote=details&method=Spark&asset=BTC&tx=t1',
+    );
+  });
+
+  it('reads a 4xx as refused for good and everything else as not decided yet', async () => {
+    const answer = (status: number, body: object): void => {
+      stubFetch(async () => Response.json(body, { status }));
+    };
+    answer(400, { version: 2, code: 'PROOF_REJECTED' });
+    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'refused', code: 'PROOF_REJECTED' });
+    answer(404, {});
+    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'refused', code: null });
+    answer(503, { version: 2, code: 'PROOF_PENDING', retryAfter: 3 });
+    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'pending', retryAfterMs: 3_000 });
+    answer(200, { status: 'OK' });
+    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'pending', retryAfterMs: null });
+  });
+
+  it('counts a lost or missing answer as not decided yet', async () => {
+    stubFetch(async () => {
+      throw new Error('offline');
+    });
+    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'pending', retryAfterMs: null });
+    vi.useFakeTimers();
+    stubFetch(noAnswer);
+    const proof = sendOcpProof(PROOF);
+    await vi.advanceTimersByTimeAsync(OCP_PROOF_WAIT_MS);
+    expect(await proof).toEqual({ kind: 'pending', retryAfterMs: null });
+  });
+});
+
+describe('waitOcpStatus', () => {
+  const STATUS_URL = 'https://pay.example/status/p1';
+  const status = (value: string): Response => Response.json({ version: 2, status: value });
+
+  it.each(['Completed', 'Cancelled', 'Expired'])('gives the final status %s', async (final) => {
+    const mock = stubFetch(async () => status(final));
+    expect(await waitOcpStatus(STATUS_URL, new AbortController().signal)).toBe(final);
+    expect(String(mock.mock.calls[0]?.[0])).toBe(`${STATUS_URL}?wait=25`);
+  });
+
+  it('asks again after an answer the provider held, and after one that never came', async () => {
+    vi.useFakeTimers();
+    let asked = 0;
+    stubFetch((init) => {
+      asked += 1;
+      if (asked === 1) {
+        return new Promise((resolve) => {
+          setTimeout(() => {
+            resolve(status('Pending'));
+          }, 25_000);
+        });
+      }
+      return asked === 2 ? noAnswer(init) : Promise.resolve(status('Completed'));
+    });
+    const wait = waitOcpStatus(STATUS_URL, new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(25_000 + OCP_STATUS_WAIT_MS);
+    expect(await wait).toBe('Completed');
+    expect(asked).toBe(3);
+  });
+
+  it('stops at a provider that does not hold, an error, and an answer it cannot read', async () => {
+    for (const answer of [
+      async () => status('Pending'),
+      async () => Response.json({ version: 2, code: 'UNKNOWN_LINK' }, { status: 404 }),
+      async () => Response.json({ status: 'Completed' }),
+      async () => {
+        throw new Error('offline');
+      },
+    ]) {
+      const mock = stubFetch(answer);
+      expect(await waitOcpStatus(STATUS_URL, new AbortController().signal)).toBeNull();
+      expect(mock).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('ends with its signal', async () => {
+    const mock = stubFetch(noAnswer);
+    const controller = new AbortController();
+    const wait = waitOcpStatus(STATUS_URL, controller.signal);
+    controller.abort();
+    expect(await wait).toBeNull();
+    expect(await waitOcpStatus(STATUS_URL, controller.signal)).toBeNull();
+    expect(mock).toHaveBeenCalledTimes(1);
   });
 });

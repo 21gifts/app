@@ -9,7 +9,21 @@ import {
 import { LnurlRelayError, postLnurlInvoice, postLnurlPayRequest } from '@/lib/api';
 import type { LnurlPayRequest } from '@/lib/api-types';
 import { encodeLnurl } from '@/lib/lnurl';
-import { fetchMemberSparkInvoice, fetchShopChargeInvoice } from '@/lib/pos';
+import {
+  waitOcpStatus,
+  type OcpDetails,
+  type OcpFinalStatus,
+  type OcpPayRequest,
+  type OcpWalletMethod,
+} from '@/lib/open-crypto-pay';
+import { fetchMemberSparkInvoice, fetchShopChargeFiat, fetchShopChargeInvoice } from '@/lib/pos';
+import {
+  getOcpDetails,
+  readOcpOffer,
+  sendOcpPayment,
+  startedOcpPayment,
+  type OcpDetailsResult,
+} from '@/lib/wallet/ocp-payment';
 import type { OnchainSpeed, WalletTarget } from '@/lib/wallet/wallet-sdk';
 import { retryWalletSetup } from '@/lib/wallet/wallet-setup';
 import {
@@ -22,6 +36,12 @@ import {
 import { reportPaymentFailure, type PaymentFailure } from '@/lib/wallet/payment-failure';
 import { setWalletUsable } from '@/__tests__/wallet-pay-fixture';
 import { useAuthStore } from '@/stores/auth-store';
+import {
+  OCP_PAYMENTS_KEY,
+  readOcpPayments,
+  useOcpPaymentStore,
+  type OcpPayment,
+} from '@/stores/ocp-payment-store';
 import { useWalletStore } from '@/stores/wallet-store';
 
 vi.mock('@/lib/wallet/wallet-service', () => ({
@@ -32,12 +52,25 @@ vi.mock('@/lib/wallet/wallet-service', () => ({
 
 vi.mock('@/lib/wallet/payment-failure', () => ({ reportPaymentFailure: vi.fn() }));
 
+vi.mock('@/lib/wallet/ocp-payment', () => ({
+  getOcpDetails: vi.fn(),
+  readOcpOffer: vi.fn(),
+  sendOcpPayment: vi.fn(),
+  startedOcpPayment: vi.fn(),
+}));
+
+vi.mock('@/lib/open-crypto-pay', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/open-crypto-pay')>()),
+  waitOcpStatus: vi.fn(),
+}));
+
 vi.mock('@/lib/wallet/wallet-setup', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/wallet/wallet-setup')>()),
   retryWalletSetup: vi.fn(),
 }));
 
 vi.mock('@/lib/pos', () => ({
+  fetchShopChargeFiat: vi.fn(),
   fetchShopChargeInvoice: vi.fn(),
   fetchMemberSparkInvoice: vi.fn(),
 }));
@@ -121,6 +154,16 @@ beforeEach(() => {
   vi.mocked(postLnurlInvoice).mockReset();
   vi.mocked(fetchShopChargeInvoice).mockReset();
   vi.mocked(fetchShopChargeInvoice).mockResolvedValue({ kind: 'none' });
+  vi.mocked(fetchShopChargeFiat).mockReset().mockResolvedValue(null);
+  vi.mocked(readOcpOffer).mockReset().mockResolvedValue({ kind: 'plain' });
+  vi.mocked(getOcpDetails).mockReset();
+  vi.mocked(sendOcpPayment).mockReset();
+  vi.mocked(startedOcpPayment).mockReset().mockReturnValue(null);
+  vi.mocked(waitOcpStatus)
+    .mockReset()
+    .mockReturnValue(new Promise(() => undefined));
+  window.localStorage.clear();
+  useOcpPaymentStore.setState({ payments: [] });
   vi.mocked(fetchMemberSparkInvoice).mockReset();
   vi.mocked(fetchMemberSparkInvoice).mockResolvedValue(null);
   vi.mocked(reportPaymentFailure).mockClear();
@@ -654,6 +697,33 @@ describe('useWalletSend visual pins', () => {
     ['send-relay-unreachable', { step: 'input', error: 'relayUnreachable' }],
     ['send-unavailable', { step: 'input', error: 'unavailable' }],
     ['send-unreadable', { step: 'input', error: 'unreadable' }],
+    ['send-ocp-method', { step: 'method', methods: ['Spark', 'Lightning'], method: 'Spark' }],
+    [
+      'send-ocp-method-gone',
+      { step: 'method', methods: ['Lightning'], method: 'Lightning', gone: true },
+    ],
+    [
+      'send-ocp-confirm',
+      {
+        step: 'confirm',
+        recipient: 'shop@21.gifts',
+        amountSats: fixture.fixedAmountSats,
+        feeSats: 0,
+        ocp: { merchant: 'Example Store', method: 'Spark' },
+      },
+    ],
+    ['send-ocp-sending', { step: 'ocp', payment: { state: 'sending' } }],
+    ['send-ocp-reporting', { step: 'ocp', payment: { state: 'sent' } }],
+    ['send-ocp-accepted', { step: 'ocp', payment: { state: 'accepted' } }],
+    ['send-ocp-refused', { step: 'ocp', payment: { state: 'refused' } }],
+    ['send-ocp-unconfirmed', { step: 'ocp', payment: { state: 'unconfirmed' } }],
+    ['send-ocp-unsent', { step: 'ocp', payment: { state: 'unsent' } }],
+    ['send-ocp-no-payment', { step: 'input', error: 'ocpNoPayment' }],
+    ['send-ocp-expired', { step: 'input', error: 'ocpExpired' }],
+    ['send-ocp-ended', { step: 'input', error: 'ocpEnded' }],
+    ['send-ocp-busy', { step: 'input', error: 'ocpBusy' }],
+    ['send-ocp-no-method', { step: 'input', error: 'ocpNoMethod' }],
+    ['send-ocp-invalid', { step: 'input', error: 'ocpInvalid' }],
     [
       'send-comment-long',
       {
@@ -672,9 +742,14 @@ describe('useWalletSend visual pins', () => {
     act(() => {
       result.current.submitInput();
       result.current.submitAmount(1);
+      result.current.setMethod('Lightning');
+      result.current.submitMethod();
       result.current.confirm();
     });
     expect(result.current.cancel()).toBe(false);
+    expect(result.current.state).toMatchObject(state);
+    expect(getOcpDetails).not.toHaveBeenCalled();
+    expect(waitOcpStatus).not.toHaveBeenCalled();
     expect(parseWalletInput).not.toHaveBeenCalled();
     expect(payFromWallet).not.toHaveBeenCalled();
     expect(postLnurlInvoice).not.toHaveBeenCalled();
@@ -692,6 +767,15 @@ describe('useWalletSend visual pins', () => {
       result.current.confirm();
     });
     expect(payFromWallet).not.toHaveBeenCalled();
+  });
+
+  it('pins send-ocp-method-busy as a method step that waits for the amount', () => {
+    process.env.NEXT_PUBLIC_E2E_NOW = '2026-01-07T12:00:00.000Z';
+    window.history.replaceState({}, '', '/wallet?visual=send-ocp-method-busy');
+    const { result } = renderHook(() => useWalletSend());
+    expect(result.current.state.step).toBe('method');
+    expect(result.current.busy).toBe(true);
+    expect(result.current.sending).toBe(false);
   });
 
   it('pins send-input-busy and send-amount-busy, whose Continue only marks the step busy', () => {
@@ -3108,5 +3192,595 @@ describe('useWalletSend failure report', () => {
     expect(reportPaymentFailure).toHaveBeenCalledWith({ ...FAILED, amountSats: 7_000 }, 'pos', {
       session: 'sess',
     });
+  });
+});
+
+describe('useWalletSend shop payment', () => {
+  const SHOP_LINK = `https://21.gifts/pl/?lightning=${encodeLnurl('https://21.gifts/.well-known/lnurlp/shop')}`;
+  const OTHER_LINK = `https://app.example/pl?lightning=${encodeLnurl('https://pay.example/l/7')}`;
+  const NO_FIAT = {
+    amountCurrency: null,
+    amount: null,
+    amountUsd: null,
+    amountChf: null,
+    amountEur: null,
+    amountPhp: null,
+  };
+
+  function payRequest(patch: Partial<OcpPayRequest> = {}): OcpPayRequest {
+    return {
+      callback: 'https://21.gifts/lnurlp/cb/shop',
+      quoteId: 'scan',
+      quoteExpiresAt: '2999-01-01T00:00:00.000Z',
+      payment: 'p1',
+      priceAsset: 'BTC',
+      priceAmount: '0.000021',
+      methods: [],
+      displayName: 'Example Store',
+      metadata: null,
+      ...patch,
+    };
+  }
+
+  function offer(
+    request = payRequest(),
+    methods: OcpWalletMethod[] = ['Spark', 'Lightning'],
+  ): void {
+    vi.mocked(readOcpOffer).mockResolvedValue({ kind: 'request', request, methods });
+  }
+
+  function details(patch: Partial<OcpDetails> = {}): OcpDetailsResult {
+    return {
+      kind: 'details',
+      details: {
+        method: 'Spark',
+        quoteId: 'details',
+        amountSats: 2_100,
+        expiresAtMs: Date.now() + 60_000,
+        input: 'spark1shop',
+        proofUrl: 'https://21.gifts/lnurlp/tx/shop',
+        statusUrl: null,
+        ...patch,
+      },
+    };
+  }
+
+  function stored(patch: Partial<OcpPayment> = {}): OcpPayment {
+    return {
+      transferId: '0190a8c2-3f4b-7d1e-8a6c-5b2f9e0d4c71',
+      wallet: '',
+      method: 'Spark',
+      payUrl: 'https://21.gifts/.well-known/lnurlp/shop',
+      payment: 'p1',
+      quoteId: 'details',
+      proofUrl: 'https://21.gifts/lnurlp/tx/shop',
+      statusUrl: null,
+      amountSats: 2_100,
+      recipient: 'Example Store',
+      figure: null,
+      startedAt: Date.now(),
+      state: 'sent',
+      reportedAgain: false,
+      dismissed: false,
+      ...patch,
+    };
+  }
+
+  /** Puts a payment into the store and the storage, as the send left it. */
+  function keep(payment: OcpPayment): void {
+    window.localStorage.setItem(OCP_PAYMENTS_KEY, JSON.stringify([payment]));
+    readOcpPayments();
+  }
+
+  function confirmable(
+    send: () => Promise<WalletSendResult> = async () => ({ kind: 'paid' }),
+  ): void {
+    vi.mocked(payFromWallet).mockResolvedValue({
+      kind: 'confirm',
+      amountSats: 2_100,
+      feeSats: 0,
+      method: 'spark',
+      send,
+    });
+  }
+
+  type Hook = { current: ReturnType<typeof useWalletSend> };
+
+  async function toMethod(text = SHOP_LINK): Promise<Hook> {
+    const { result } = renderHook(() => useWalletSend());
+    await typeAndSubmit(result, text);
+    return result;
+  }
+
+  async function toConfirm(text = SHOP_LINK): Promise<Hook> {
+    const result = await toMethod(text);
+    await act(async () => {
+      result.current.submitMethod();
+    });
+    return result;
+  }
+
+  it('asks a pay link for version 2 first and shows price, shop, and methods', async () => {
+    offer();
+    vi.mocked(fetchShopChargeFiat).mockResolvedValue({
+      ...NO_FIAT,
+      amountCurrency: 'PHP',
+      amount: '120.00',
+    });
+    const result = await toMethod();
+    expect(readOcpOffer).toHaveBeenCalledWith(`${window.location.origin}/.well-known/lnurlp/shop`);
+    expect(fetchShopChargeFiat).toHaveBeenCalledWith('shop', 2_100);
+    expect(result.current.state).toMatchObject({
+      step: 'method',
+      methods: ['Spark', 'Lightning'],
+      method: 'Spark',
+      offer: {
+        link: { recipient: 'shop@21.gifts' },
+        chargeFigure: { code: 'PHP', amount: '120.00' },
+      },
+    });
+    expect(result.current.busy).toBe(false);
+    expect(getOcpDetails).not.toHaveBeenCalled();
+    expect(parseWalletInput).not.toHaveBeenCalled();
+  });
+
+  it('takes the fiat price of a shop on another host, and none of a currency it does not show', async () => {
+    for (const code of ['USD', 'CHF', 'EUR', 'PHP'] as const) {
+      offer(payRequest({ priceAsset: code, priceAmount: '12.50' }));
+      const result = await toMethod(OTHER_LINK);
+      expect(result.current.state).toMatchObject({
+        offer: {
+          link: { recipient: 'pay.example', ownShop: null },
+          chargeFigure: { code, amount: '12.50' },
+        },
+      });
+    }
+    expect(fetchShopChargeFiat).not.toHaveBeenCalled();
+    for (const patch of [{ priceAsset: 'THB', priceAmount: '400' }, { priceAmount: 1 }]) {
+      offer(payRequest({ priceAsset: 'CHF', ...patch }));
+      const result = await toMethod(OTHER_LINK);
+      expect(
+        result.current.state.step === 'method' && result.current.state.offer,
+      ).not.toHaveProperty('chargeFigure');
+    }
+  });
+
+  it('pays a code without a version 2 answer exactly as before', async () => {
+    target(LNURL);
+    const result = await toMethod();
+    expect(fetchShopChargeInvoice).toHaveBeenCalledWith('shop');
+    expect(parseWalletInput).toHaveBeenCalledWith(SHOP_LINK);
+    expect(result.current.state.step).toBe('amount');
+  });
+
+  it('lets a member of this host without an open payment be paid any amount, another shop not', async () => {
+    target(LNURL);
+    vi.mocked(readOcpOffer).mockResolvedValue({ kind: 'alert', error: 'ocpNoPayment' });
+    const member = await toMethod();
+    expect(member.current.state.step).toBe('amount');
+    const other = await toMethod(OTHER_LINK);
+    expect(other.current.state).toEqual({ step: 'input', error: 'ocpNoPayment' });
+    expect(other.current.busy).toBe(false);
+  });
+
+  it('never asks a Lightning address or a payment request for version 2', async () => {
+    target(LNURL);
+    for (const text of ['bob@21.gifts', 'bob@example.com', 'lnbc1']) {
+      await toMethod(text);
+    }
+    expect(readOcpOffer).not.toHaveBeenCalled();
+  });
+
+  it('shows the state of a payment that was already sent instead of a second one', async () => {
+    offer();
+    vi.mocked(startedOcpPayment).mockReturnValue(stored());
+    const result = await toMethod();
+    expect(startedOcpPayment).toHaveBeenCalledWith('p1');
+    expect(result.current.state).toEqual({ step: 'ocp', payment: stored() });
+    expect(result.current.busy).toBe(false);
+  });
+
+  it('drops an answer that comes after the payer left, and reads a failure as unreadable', async () => {
+    let answer: (value: Awaited<ReturnType<typeof readOcpOffer>>) => void = () => undefined;
+    vi.mocked(readOcpOffer).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const result = await toMethod();
+    act(() => {
+      result.current.abandon();
+    });
+    await act(async () => {
+      answer({ kind: 'alert', error: 'ocpBusy' });
+    });
+    expect(result.current.state).toEqual({ step: 'input', error: null });
+    offer();
+    let figure: (value: null) => void = () => undefined;
+    vi.mocked(fetchShopChargeFiat).mockReturnValue(
+      new Promise((resolve) => {
+        figure = resolve;
+      }),
+    );
+    const second = await toMethod();
+    act(() => {
+      second.current.abandon();
+    });
+    await act(async () => {
+      figure(null);
+    });
+    expect(second.current.state).toEqual({ step: 'input', error: null });
+    vi.mocked(readOcpOffer).mockRejectedValue(new Error('app'));
+    const third = await toMethod();
+    expect(third.current.state).toEqual({ step: 'input', error: 'unreadable' });
+  });
+
+  it('prepares the exact amount to the address under a transfer ID of its own', async () => {
+    offer();
+    vi.mocked(getOcpDetails).mockResolvedValue(details());
+    confirmable();
+    const result = await toConfirm();
+    expect(getOcpDetails).toHaveBeenCalledWith(
+      `${window.location.origin}/.well-known/lnurlp/shop`,
+      payRequest(),
+      'Spark',
+      expect.any(AbortSignal),
+    );
+    expect(payFromWallet).toHaveBeenCalledWith({
+      type: 'input',
+      input: 'spark1shop',
+      amountSats: 2_100,
+      transferId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    });
+    expect(result.current.state).toMatchObject({
+      step: 'confirm',
+      recipient: 'shop@21.gifts',
+      amountSats: 2_100,
+      feeSats: 0,
+      ocp: { merchant: 'Example Store', method: 'Spark', statusUrl: null },
+    });
+    expect(sendOcpPayment).not.toHaveBeenCalled();
+  });
+
+  it('pays the invoice as it is when the payer chose Lightning', async () => {
+    offer();
+    vi.mocked(getOcpDetails).mockResolvedValue(
+      details({ method: 'Lightning', input: 'lnbc21u1shop', proofUrl: null }),
+    );
+    confirmable();
+    const result = await toMethod();
+    act(() => {
+      result.current.setMethod('Lightning');
+    });
+    expect(result.current.state).toMatchObject({ method: 'Lightning' });
+    await act(async () => {
+      result.current.submitMethod();
+    });
+    expect(vi.mocked(payFromWallet).mock.calls[0]?.[0]).toEqual({
+      type: 'input',
+      input: 'lnbc21u1shop',
+      transferId: expect.any(String),
+    });
+  });
+
+  it('ignores a method the shop does not offer, and every choice outside its step or while busy', async () => {
+    offer(payRequest(), ['Spark']);
+    vi.mocked(getOcpDetails).mockReturnValue(new Promise(() => undefined));
+    const idle = renderHook(() => useWalletSend()).result;
+    act(() => {
+      idle.current.setMethod('Spark');
+      idle.current.submitMethod();
+    });
+    expect(idle.current.state).toEqual({ step: 'input', error: null });
+    const result = await toMethod();
+    act(() => {
+      result.current.setMethod('Lightning');
+    });
+    expect(result.current.state).toMatchObject({ method: 'Spark' });
+    await act(async () => {
+      result.current.submitMethod();
+    });
+    act(() => {
+      result.current.setMethod('Spark');
+      result.current.submitMethod();
+    });
+    expect(getOcpDetails).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a method off that cannot pay, and ends when none is left', async () => {
+    offer();
+    vi.mocked(getOcpDetails).mockResolvedValue({ kind: 'method' });
+    const result = await toConfirm();
+    expect(result.current.state).toMatchObject({
+      step: 'method',
+      methods: ['Lightning'],
+      method: 'Lightning',
+      gone: true,
+    });
+    expect(result.current.busy).toBe(false);
+    await act(async () => {
+      result.current.submitMethod();
+    });
+    expect(result.current.state).toEqual({ step: 'input', error: 'ocpNoMethod' });
+  });
+
+  it('offers Lightning when Spark cannot be prepared, because nothing was sent yet', async () => {
+    offer();
+    vi.mocked(getOcpDetails).mockResolvedValue(details());
+    vi.mocked(payFromWallet).mockResolvedValue({ kind: 'failed', failure: FAILED });
+    const result = await toConfirm();
+    expect(result.current.state).toMatchObject({ methods: ['Lightning'], gone: true });
+    expect(sendOcpPayment).not.toHaveBeenCalled();
+  });
+
+  it('shows the alert of a refused choice, and drops an answer after Cancel', async () => {
+    offer();
+    vi.mocked(getOcpDetails).mockResolvedValue({ kind: 'alert', error: 'ocpInvalid' });
+    const result = await toConfirm();
+    expect(result.current.state).toEqual({ step: 'input', error: 'ocpInvalid' });
+    vi.mocked(getOcpDetails).mockRejectedValue(new Error('app'));
+    const broken = await toConfirm();
+    expect(broken.current.state).toEqual({ step: 'input', error: 'unreadable' });
+    let answer: (value: OcpDetailsResult) => void = () => undefined;
+    vi.mocked(getOcpDetails).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const left = await toConfirm();
+    const signal = vi.mocked(getOcpDetails).mock.lastCall?.[3];
+    act(() => {
+      left.current.cancel();
+    });
+    expect(signal?.aborted).toBe(true);
+    await act(async () => {
+      answer(details());
+    });
+    expect(left.current.state).toEqual({ step: 'input', error: null });
+    expect(payFromWallet).not.toHaveBeenCalled();
+  });
+
+  it('sends once after the confirmation and follows the stored payment', async () => {
+    offer(payRequest({ displayName: null }));
+    vi.mocked(getOcpDetails).mockResolvedValue(details());
+    const send = vi.fn(async (): Promise<WalletSendResult> => ({ kind: 'paid' }));
+    confirmable(send);
+    vi.mocked(sendOcpPayment).mockImplementation(async (payment, run) => {
+      const result = await run();
+      keep({ ...stored(), ...payment });
+      vi.mocked(startedOcpPayment).mockReturnValue(readOcpPayments()[0] ?? null);
+      return { kind: 'started', result };
+    });
+    const result = await toConfirm();
+    const { transferId } = vi.mocked(payFromWallet).mock.calls[0]?.[0] as { transferId: string };
+    await act(async () => {
+      result.current.confirm();
+      result.current.confirm();
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(sendOcpPayment).toHaveBeenCalledWith(
+      {
+        transferId,
+        wallet: '',
+        method: 'Spark',
+        payUrl: `${window.location.origin}/.well-known/lnurlp/shop`,
+        payment: 'p1',
+        quoteId: 'details',
+        proofUrl: 'https://21.gifts/lnurlp/tx/shop',
+        statusUrl: null,
+        amountSats: 2_100,
+        recipient: 'shop@21.gifts',
+        figure: null,
+      },
+      expect.any(Function),
+    );
+    expect(result.current.state).toMatchObject({ step: 'ocp', payment: { state: 'sent' } });
+    expect(result.current.text).toBe('');
+    expect(reportPaymentFailure).not.toHaveBeenCalled();
+    act(() => {
+      keep({ ...stored(), transferId, state: 'refused' });
+    });
+    expect(result.current.state).toMatchObject({ payment: { state: 'refused' } });
+    act(() => {
+      result.current.cancel();
+    });
+    expect(result.current.state).toEqual({ step: 'input', error: null });
+    expect(readOcpPayments()[0]?.dismissed).toBe(true);
+  });
+
+  it('keeps the notice of a payment whose state was closed while it is open', async () => {
+    keep(stored());
+    offer();
+    vi.mocked(startedOcpPayment).mockReturnValue(stored());
+    const result = await toMethod();
+    act(() => {
+      result.current.cancel();
+    });
+    expect(readOcpPayments()[0]?.dismissed).toBe(false);
+  });
+
+  it('reports an unclear send and follows it, never offering another way to pay', async () => {
+    offer();
+    vi.mocked(getOcpDetails).mockResolvedValue(details());
+    confirmable();
+    const failure: PaymentFailure = { ...FAILED, stage: 'send', reason: 'timeout' };
+    const sentLate = new Promise<boolean>(() => undefined);
+    vi.mocked(sendOcpPayment).mockImplementation(async () => {
+      vi.mocked(startedOcpPayment).mockReturnValue(stored({ state: 'sending' }));
+      return { kind: 'started', result: { kind: 'failed', failure, sentLate } };
+    });
+    const result = await toConfirm();
+    await act(async () => {
+      result.current.confirm();
+    });
+    expect(result.current.state).toMatchObject({ step: 'ocp', payment: { state: 'sending' } });
+    expect(reportPaymentFailure).toHaveBeenCalledWith({ ...failure, amountSats: 2_100 }, 'pos', {
+      session: 'sess',
+      sentLate,
+    });
+  });
+
+  it.each([
+    [{ kind: 'known', payment: null } as const, 'ocpBusy'],
+    [{ kind: 'notKept' } as const, 'failed'],
+    [{ kind: 'started', result: { kind: 'insufficient', failure: LOW } } as const, 'insufficient'],
+    [{ kind: 'started', result: { kind: 'failed', failure: FAILED } } as const, 'failed'],
+  ])('returns to the input when nothing was sent: %o', async (outcome, error) => {
+    offer();
+    vi.mocked(getOcpDetails).mockResolvedValue(details());
+    confirmable();
+    vi.mocked(sendOcpPayment).mockResolvedValue(outcome);
+    const result = await toConfirm();
+    await act(async () => {
+      result.current.confirm();
+    });
+    expect(result.current.state).toEqual({ step: 'input', error });
+    expect(result.current.sending).toBe(false);
+  });
+
+  it('shows the payment another tab sent', async () => {
+    offer();
+    vi.mocked(getOcpDetails).mockResolvedValue(details());
+    confirmable();
+    vi.mocked(sendOcpPayment).mockResolvedValue({ kind: 'known', payment: stored() });
+    const result = await toConfirm();
+    await act(async () => {
+      result.current.confirm();
+    });
+    expect(result.current.state).toEqual({ step: 'ocp', payment: stored() });
+  });
+
+  it('drops the result of a send after the view was closed', async () => {
+    offer();
+    vi.mocked(getOcpDetails).mockResolvedValue(details());
+    confirmable();
+    let finish: (value: { kind: 'notKept' }) => void = () => undefined;
+    vi.mocked(sendOcpPayment).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const { result, unmount } = renderHook(() => useWalletSend());
+    await typeAndSubmit(result, SHOP_LINK);
+    await act(async () => {
+      result.current.submitMethod();
+    });
+    act(() => {
+      result.current.confirm();
+    });
+    expect(result.current.sending).toBe(true);
+    unmount();
+    await act(async () => {
+      finish({ kind: 'notKept' });
+    });
+    expect(result.current.state).toMatchObject({ step: 'confirm' });
+  });
+
+  describe('while the payer looks at the confirm step', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('closes it when the payment data runs out, and never sends after that', async () => {
+      offer();
+      confirmable();
+      vi.useFakeTimers();
+      vi.mocked(getOcpDetails).mockResolvedValue(details());
+      const result = await toConfirm();
+      const { confirm } = result.current;
+      act(() => {
+        vi.advanceTimersByTime(59_999);
+      });
+      expect(result.current.state.step).toBe('confirm');
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(result.current.state).toEqual({ step: 'input', error: 'ocpExpired' });
+      act(() => {
+        confirm();
+      });
+      expect(sendOcpPayment).not.toHaveBeenCalled();
+    });
+
+    it('refuses a Send pressed after the end, before the timer has run', async () => {
+      offer();
+      confirmable();
+      vi.useFakeTimers();
+      vi.mocked(getOcpDetails).mockResolvedValue(details());
+      const result = await toConfirm();
+      vi.setSystemTime(Date.now() + 60_000);
+      act(() => {
+        result.current.confirm();
+      });
+      expect(result.current.state).toEqual({ step: 'input', error: 'ocpExpired' });
+      expect(sendOcpPayment).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['Completed', 'ocpEnded'],
+      ['Cancelled', 'ocpEnded'],
+      ['Expired', 'ocpExpired'],
+    ] as const)('closes it when the shop says %s', async (final, error) => {
+      offer();
+      confirmable();
+      vi.mocked(getOcpDetails).mockResolvedValue(details({ statusUrl: 'https://21.gifts/s' }));
+      let tell: (status: OcpFinalStatus | null) => void = () => undefined;
+      vi.mocked(waitOcpStatus).mockReturnValue(
+        new Promise((resolve) => {
+          tell = resolve;
+        }),
+      );
+      const result = await toConfirm();
+      expect(waitOcpStatus).toHaveBeenCalledWith('https://21.gifts/s', expect.any(AbortSignal));
+      await act(async () => {
+        tell(final);
+      });
+      expect(result.current.state).toEqual({ step: 'input', error });
+    });
+
+    it('stays open when the status cannot be followed, and stops following on Cancel', async () => {
+      offer();
+      confirmable();
+      vi.mocked(getOcpDetails).mockResolvedValue(details({ statusUrl: 'https://21.gifts/s' }));
+      vi.mocked(waitOcpStatus).mockResolvedValue(null);
+      const result = await toConfirm();
+      expect(result.current.state.step).toBe('confirm');
+      act(() => {
+        result.current.cancel();
+      });
+      expect(vi.mocked(waitOcpStatus).mock.lastCall?.[1].aborted).toBe(true);
+    });
+  });
+
+  it('quotes again under the same transfer ID when the wallet opens anew', async () => {
+    offer();
+    vi.mocked(getOcpDetails).mockResolvedValue(details());
+    confirmable();
+    const result = await toConfirm();
+    await act(async () => {
+      useWalletStore.setState({ status: 'connecting' });
+    });
+    expect(result.current.state.step).toBe('quote');
+    await act(async () => {
+      useWalletStore.setState({ status: 'ready' });
+    });
+    expect(result.current.state).toMatchObject({ step: 'confirm', ocp: { method: 'Spark' } });
+    const ids = vi
+      .mocked(payFromWallet)
+      .mock.calls.map(([request]) => (request.type === 'input' ? request.transferId : null));
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBe(ids[1]);
+  });
+
+  it('treats the stand-in wallet of the e2e pin as open', async () => {
+    process.env.NEXT_PUBLIC_E2E_NOW = '2026-01-07T12:00:00.000Z';
+    window.history.replaceState({}, '', '/wallet?visual=ocp-e2e-payment');
+    useWalletStore.setState({ status: 'disabled' });
+    useAuthStore.setState({ account: null });
+    offer();
+    vi.mocked(getOcpDetails).mockResolvedValue(details());
+    confirmable();
+    const result = await toConfirm();
+    expect(result.current.state.step).toBe('confirm');
   });
 });

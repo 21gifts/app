@@ -21,7 +21,7 @@ import {
 } from '@/lib/wallet/wallet-sdk';
 import { useAuthStore } from '@/stores/auth-store';
 import { useWalletStore } from '@/stores/wallet-store';
-import { visualPin } from '@/lib/visual-pin';
+import { OCP_E2E_PIN, visualPin } from '@/lib/visual-pin';
 
 /**
  * Loads a {@link WalletSdk}. Injected in tests; defaults to {@link loadWalletSdk}.
@@ -2106,14 +2106,6 @@ function payRoute(
   }
   return /^sp(?:rt|t)?1/i.test(request.input.trim()) ? 'spark' : 'onchain';
 }
-
-/**
- * Pin of the Playwright cases that pay a shop with a stand-in wallet: the Send
- * view treats the wallet as open, and a send is posted to `/e2e/wallet-send`
- * instead of leaving a wallet. A `504` from there is a send whose result never
- * came.
- */
-export const OCP_E2E_PIN = 'ocp-e2e-payment';
 
 /**
  * The stand-in payment of {@link OCP_E2E_PIN}.

@@ -2,6 +2,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WALLET_REPORT_INTERVAL_MS, WalletSync } from '@/components/WalletSync';
 import { listenForHeldShareLabels } from '@/lib/held-shares';
+import { resumeOcpPayments } from '@/lib/wallet/ocp-payment';
 import { reportWallet } from '@/lib/wallet/wallet-report';
 import { listenForWalletPhrase, refreshWallet } from '@/lib/wallet/wallet-service';
 import { listenForWalletSetup } from '@/lib/wallet/wallet-setup';
@@ -19,6 +20,8 @@ vi.mock('@/lib/wallet/wallet-setup', () => ({
 vi.mock('@/lib/held-shares', () => ({
   listenForHeldShareLabels: vi.fn(),
 }));
+
+vi.mock('@/lib/wallet/ocp-payment', () => ({ resumeOcpPayments: vi.fn() }));
 
 vi.mock('@/lib/wallet/wallet-report', () => ({
   reportWallet: vi.fn(() => Promise.resolve()),
@@ -60,6 +63,19 @@ describe('WalletSync', () => {
     expect(stopSetup.mock.invocationCallOrder[0]).toBeLessThan(
       stopPhrase.mock.invocationCallOrder[0] ?? 0,
     );
+  });
+
+  it('goes on with shop payments when the app opens and when the wallet opens', () => {
+    render(<WalletSync />);
+    expect(resumeOcpPayments).toHaveBeenCalledTimes(1);
+    act(() => {
+      useWalletStore.getState().setReady(1, 'id');
+    });
+    expect(resumeOcpPayments).toHaveBeenCalledTimes(2);
+    act(() => {
+      useWalletStore.getState().setReady(2, 'id');
+    });
+    expect(resumeOcpPayments).toHaveBeenCalledTimes(2);
   });
 
   it('reports after every successful wallet read', () => {

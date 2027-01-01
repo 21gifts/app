@@ -3,7 +3,7 @@ import { useState, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WalletSend } from '@/components/WalletSend';
 import { useSpotRate } from '@/hooks/useSpotRate';
-import type { UseWalletSendResult, WalletSendState } from '@/hooks/useWalletSend';
+import type { UseWalletSendResult, WalletSendOffer, WalletSendState } from '@/hooks/useWalletSend';
 import type { FiatRateDay } from '@/lib/stats-money';
 import { useAuthStore } from '@/stores/auth-store';
 import { renderWithLocale } from '@/__tests__/render-with-locale';
@@ -75,6 +75,8 @@ function sendWith(
     sendTo: vi.fn(),
     submitAmount: vi.fn(),
     setSpeed: vi.fn(),
+    setMethod: vi.fn(),
+    submitMethod: vi.fn(),
     confirm: vi.fn(),
     cancel: vi.fn(() => true),
     abandon: vi.fn(),
@@ -972,5 +974,154 @@ describe('WalletSend confirm and sent', () => {
     expect(screen.getByText('To bob@pay.example')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(send.cancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('WalletSend shop payment', () => {
+  const OFFER: WalletSendOffer = {
+    link: {
+      payUrl: 'https://21.gifts/.well-known/lnurlp/shop',
+      recipient: 'shop@21.gifts',
+      ownShop: 'shop',
+    },
+    request: {
+      callback: 'https://21.gifts/lnurlp/cb/shop',
+      quoteId: 'q1',
+      quoteExpiresAt: '2999-01-01T00:00:00.000Z',
+      payment: 'p1',
+      priceAsset: 'BTC',
+      priceAmount: '0.00007',
+      methods: [],
+      displayName: 'Example Store',
+      metadata: null,
+    },
+    chargeFigure: { code: 'PHP', amount: '400.00' },
+  };
+
+  it('shows price, shop, and the ways to pay, and asks for the amount only after Continue', () => {
+    const send = sendWith({
+      step: 'method',
+      offer: OFFER,
+      methods: ['Spark', 'Lightning'],
+      method: 'Spark',
+    });
+    renderSend(send);
+    expect(screen.getByText("₿7'000").className).toContain('text-5xl');
+    expect(screen.getByText('₱400.00')).toBeTruthy();
+    expect(screen.getByText('Example Store')).toBeTruthy();
+    expect(screen.getByText('To shop@21.gifts')).toBeTruthy();
+    const group = screen.getByRole('group', { name: 'Way to pay' });
+    const spark = within(group).getByRole('button', { name: 'Spark (BTC)' });
+    expect(spark.getAttribute('aria-pressed')).toBe('true');
+    const lightning = within(group).getByRole('button', { name: 'Lightning (BTC)' });
+    expect(lightning.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(lightning);
+    expect(send.setMethod).toHaveBeenCalledWith('Lightning');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(send.submitMethod).toHaveBeenCalledTimes(1);
+    expect(send.confirm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(send.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that the amount is being fetched, and that a way to pay is gone', () => {
+    renderSend(
+      sendWith(
+        { step: 'method', offer: OFFER, methods: ['Lightning'], method: 'Lightning', gone: true },
+        { busy: true },
+      ),
+    );
+    expect(screen.getByRole('status').textContent).toBe('Getting the amount…');
+    expect(screen.getByRole('alert').textContent).toBe(
+      'This way to pay is not available right now. Choose the other one.',
+    );
+    const row = screen.getByRole('button', { name: 'Lightning (BTC)' }) as HTMLButtonElement;
+    expect(row.disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+  });
+
+  it('shows a price in another currency as it is, with and without a currency the app knows', () => {
+    const offer = (asset: string, figure: WalletSendOffer['chargeFigure']): WalletSendOffer => ({
+      link: { ...OFFER.link, recipient: 'pay.example', ownShop: null },
+      request: {
+        ...OFFER.request,
+        priceAsset: asset,
+        priceAmount: '12.50',
+        displayName: null,
+      },
+      ...(figure === undefined ? {} : { chargeFigure: figure }),
+    });
+    const state = (shown: WalletSendOffer): WalletSendState => ({
+      step: 'method',
+      offer: shown,
+      methods: ['Spark'],
+      method: 'Spark',
+    });
+    renderSend(sendWith(state(offer('CHF', { code: 'CHF', amount: '12.50' }))));
+    expect(screen.getByText(/12\.50/).className).toContain('text-5xl');
+    expect(screen.queryByText('Example Store')).toBeNull();
+    cleanup();
+    renderSend(sendWith(state(offer('THB', undefined))));
+    expect(screen.getByText('12.50 THB').className).toContain('text-5xl');
+  });
+
+  it('names the shop and the chosen way on the confirm step', () => {
+    renderSend(
+      sendWith({
+        step: 'confirm',
+        recipient: 'shop@21.gifts',
+        amountSats: 7_000,
+        feeSats: 0,
+        ocp: { merchant: 'Example Store', method: 'Spark', expiresAtMs: 1, statusUrl: null },
+      }),
+    );
+    expect(screen.getByText('Example Store')).toBeTruthy();
+    expect(screen.getByText('With Spark (BTC)')).toBeTruthy();
+    expect(screen.getByText('Fee ₿0')).toBeTruthy();
+  });
+
+  it('shows how a sent payment stands, and Done closes it', () => {
+    const send = sendWith({
+      step: 'ocp',
+      payment: {
+        transferId: '0190a8c2-3f4b-7d1e-8a6c-5b2f9e0d4c71',
+        wallet: '',
+        method: 'Spark',
+        payUrl: OFFER.link.payUrl,
+        payment: 'p1',
+        quoteId: 'q1',
+        proofUrl: null,
+        statusUrl: null,
+        amountSats: 7_000,
+        recipient: 'Example Store',
+        figure: { code: 'USD', amount: '7.00' },
+        startedAt: 0,
+        state: 'refused',
+        reportedAgain: false,
+        dismissed: false,
+      },
+    });
+    renderSend(send);
+    expect(screen.getByText("₿7'000")).toBeTruthy();
+    expect(screen.getByText('$7.00')).toBeTruthy();
+    expect(screen.getByText('Example Store')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('Do not pay again');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(send.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['ocpNoPayment', /has no open payment right now/],
+    ['ocpExpired', /The time for this payment has run out/],
+    ['ocpEnded', /no longer open at the shop/],
+    ['ocpBusy', /cannot take this payment right now/],
+    ['ocpNoMethod', /no way to pay that works with your wallet/],
+    ['ocpInvalid', /payment details are not correct/],
+  ] as const)('shows the alert %s with Try again', (error, text) => {
+    renderSend(sendWith({ step: 'input', error }));
+    expect(screen.getByRole('alert').textContent).toMatch(text);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 });

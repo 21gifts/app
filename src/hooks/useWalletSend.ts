@@ -16,7 +16,7 @@ import {
   type OcpWalletMethod,
 } from '@/lib/open-crypto-pay';
 import { fetchMemberSparkInvoice, fetchShopChargeFiat, fetchShopChargeInvoice } from '@/lib/pos';
-import { visualPin } from '@/lib/visual-pin';
+import { OCP_E2E_PIN, visualPin } from '@/lib/visual-pin';
 import {
   lnurlRelayTarget,
   ownShop,
@@ -39,7 +39,6 @@ import { updateOcpPayment, useOcpPaymentStore, type OcpPayment } from '@/stores/
 import { useWalletStore } from '@/stores/wallet-store';
 import type { OnchainSpeed, WalletPayRequest, WalletTarget } from '@/lib/wallet/wallet-sdk';
 import {
-  OCP_E2E_PIN,
   parseWalletInput,
   payFromWallet,
   type WalletOnchainFees,
