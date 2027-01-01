@@ -57,11 +57,12 @@ let writtenReadCounter = 0;
 
 /**
  * Safety net for a wallet that {@link awaitsSync | awaits its sync} after the
- * first synchronized read answered without `synced`: how long that event may
- * still take once the sync started at that answer has ended without it, and
- * then the balance read after the event. Longer than the SDK's own pause
- * between two syncs, so its next one can still bring the event. Then the open
- * fails and the automatic retries reconnect.
+ * first synchronized read answered without `synced`: how long the balance read
+ * after that event may take. While the kept balance shows, also how long the
+ * event may still take once the sync started at that answer has ended without
+ * it: longer than the SDK's own pause between two syncs, so its next one can
+ * still bring the event. Then the open fails and the automatic retries
+ * reconnect.
  */
 export const WALLET_RESYNC_WAIT_MS = 90_000;
 
@@ -229,7 +230,7 @@ let syncedAtMs = 0;
  * `ensureSynced` read also after a sync that failed, with the balance it kept,
  * which holds only a part while a first sync still claims transfers; while this
  * is true such an answer is not a synced one. The open then starts a sync at
- * once and goes on waiting for `synced`, within its limits.
+ * once and waits for its `synced`, within its limits.
  *
  * @param run - Run number that owns the connection.
  * @returns Whether a balance read of this run must not count as synced.
@@ -1456,15 +1457,31 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
         resyncing = true;
         // Sync now instead of waiting for the SDK's own next sync. While it runs it may claim many
         // transfers, so only the stall limit holds.
+        let failed: ErrorCause | null = null;
         try {
           await next.syncWallet();
-        } catch {
-          // Only `synced` counts; see below.
+        } catch (error) {
+          failed = errorCause(error);
+        }
+        // Before the deadline the answer of a newer read still makes the wallet ready.
+        while (isUnsynced() && !awaitsSync(run) && readsInFlight.size > 0) {
+          await Promise.allSettled(readsInFlight);
         }
         // It can end without `synced`: after a sync that failed, or while the SDK still holds the
-        // event back. The connection stays, and the event may still come.
+        // event back. Only the SDK's own timed sync could bring the event then, so the open ends
+        // and reconnects, unless the kept balance shows: that one stays while the event may come.
         if (isUnsynced()) {
-          resyncLimit = limitSync(WALLET_RESYNC_WAIT_MS);
+          if (useWalletStore.getState().keptBalanceSats !== null) {
+            resyncLimit = limitSync(WALLET_RESYNC_WAIT_MS);
+          } else {
+            reportWalletOpenFailure(
+              failed === null ? 'timeout' : 'error',
+              'first_sync',
+              opening,
+              failed,
+            );
+            await failRun(run);
+          }
         }
       } else {
         rememberKnown(next);
@@ -1517,7 +1534,8 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
  * From either on, only a read after a `synced` event makes the wallet ready. A read
  * that rejects ends the open. When the synchronized read answers without that
  * event, a sync is started at once; when that sync ends without the event too,
- * the open waits for it for another {@link WALLET_RESYNC_WAIT_MS}. It ends at
+ * the open fails at once, or, while the kept balance shows, waits for the event
+ * for another {@link WALLET_RESYNC_WAIT_MS}. It ends at
  * the latest {@link WALLET_SYNC_STALL_MS} after connecting. A failed download is a failed open like any
  * other; the next attempt downloads again in the same page. No-ops when either
  * input is missing. Never rejects; failures end in the store.
@@ -1539,7 +1557,8 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
  * a ready wallet end them.
  *
  * The first failure is reported as `wallet_open_failed` (`error`, or
- * `timeout` at the deadline or at one of the two limits above) and `Wallet did not open`, with the stage it
+ * `timeout` at the deadline, at one of the two limits above, or when the
+ * started sync ended without the event) and `Wallet did not open`, with the stage it
  * stopped at (`sdk_load`, `connect`, `first_sync`, or `deadline`), the
  * error's name and code, its cause kind (never its message), the time since the attempt
  * started, how long connecting took, whether the browser was online and the

@@ -2521,7 +2521,6 @@ describe('kept balance while the wallet still syncs', () => {
       const { loadSdk, connection, endSyncUnsynced } = syncingSdk(21_000);
       const prepare = vi.fn(async () => ({ amountSats: 1_000, feeSats: 0, send: vi.fn() }));
       Object.assign(connection, { prepare });
-      connection.syncWallet.mockResolvedValueOnce(undefined);
       void connectWallet(loadSdk);
       await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS);
       endSyncUnsynced();
@@ -2533,11 +2532,6 @@ describe('kept balance while the wallet still syncs', () => {
         failure: { stage: 'prepare', reason: 'balance_read' },
       });
       expect(useWalletStore.getState()).toMatchObject(SYNCING);
-      await vi.advanceTimersByTimeAsync(WALLET_RESYNC_WAIT_MS - 1);
-      expect(useWalletStore.getState()).toMatchObject(SYNCING);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(useWalletStore.getState()).toMatchObject({ status: 'error', retrying: true });
-      expectWalletOpenReport('timeout', { stage: 'first_sync' });
     });
 
     it.each([
@@ -2564,17 +2558,45 @@ describe('kept balance while the wallet still syncs', () => {
     );
 
     it.each([
-      ['resolves without a synced event', async () => undefined],
-      ['rejects', async () => Promise.reject(new Error('unreachable'))],
-    ])('goes on syncing when the sync after an unsynced answer %s', async (_case, end) => {
-      const { loadSdk, connect, connection, endSyncUnsynced, finishSync } = syncingSdk(21_000);
-      connection.syncWallet.mockImplementationOnce(end);
+      ['resolves without a synced event', 'timeout', async (): Promise<void> => undefined],
+      ['rejects', 'error', async (): Promise<void> => Promise.reject(new Error('unreachable'))],
+    ] as const)(
+      'fails at once and reconnects when the sync after an unsynced answer %s',
+      async (_case, reason, end) => {
+        const { loadSdk, connect, connection, endSyncUnsynced } = syncingSdk(21_000);
+        connection.syncWallet.mockImplementationOnce(end);
+        void connectWallet(loadSdk);
+        await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS);
+        endSyncUnsynced();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(useWalletStore.getState()).toMatchObject({ status: 'error', retrying: true });
+        expect(connection.disconnect).toHaveBeenCalledTimes(1);
+        expectWalletOpenReport(reason, { stage: 'first_sync' });
+        await vi.advanceTimersByTimeAsync(WALLET_RETRY_BASE_MS);
+        expect(connect).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it('waits for a newer read before the deadline when the started sync ended without synced', async () => {
+      const { loadSdk, connect, connection, endSyncUnsynced } = syncingSdk(21_000);
+      connection.syncWallet.mockResolvedValueOnce(undefined);
       void connectWallet(loadSdk);
-      await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS);
+      await vi.advanceTimersByTimeAsync(0);
+      let answer!: () => void;
+      connection.getInfo.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answer = () => {
+              resolve({ balanceSats: 25_000, identityPubkey: IDENTITY });
+            };
+          }),
+      );
+      void refreshWallet();
       endSyncUnsynced();
-      await vi.advanceTimersByTimeAsync(WALLET_RESYNC_WAIT_MS - 1);
-      expect(useWalletStore.getState()).toMatchObject(SYNCING);
-      finishSync(25_000);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(connection.syncWallet).toHaveBeenCalledTimes(1);
+      expect(useWalletStore.getState().status).toBe('connecting');
+      answer();
       await vi.advanceTimersByTimeAsync(0);
       expect(useWalletStore.getState()).toMatchObject({ status: 'ready', balanceSats: 25_000 });
       expect(connect).toHaveBeenCalledTimes(1);
