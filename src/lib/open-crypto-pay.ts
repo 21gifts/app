@@ -8,6 +8,12 @@
 /** Query of a version 2 pay request: the version, and no wait for a pending payment. */
 export const OCP_PAY_REQUEST_QUERY = 'version=2&timeout=0';
 
+/**
+ * The same query for a payment that is about to open: the provider holds the
+ * request for at most 10 s and answers as soon as the payment is open.
+ */
+export const OCP_PAY_REQUEST_HELD_QUERY = 'version=2&timeout=10';
+
 /** Longest `retryAfter` that is followed (seconds). */
 const MAX_RETRY_AFTER_S = 60;
 
@@ -21,6 +27,10 @@ export interface OcpMethod {
 
 /** A version 2 pay request: the price and the methods, without amounts per method. */
 export interface OcpPayRequest {
+  /** `id`: the pay link the answer belongs to. */
+  id: string;
+  /** `metadata`: the exact string whose SHA-256 hash the Lightning invoice commits to. */
+  metadata: string;
   /** HTTPS URL of the callback. */
   callback: string;
   /** `quote.id`, sent with the callback. */
@@ -49,9 +59,13 @@ export interface OcpError {
 export type OcpPayLink =
   { kind: 'request'; request: OcpPayRequest } | ({ kind: 'error' } & OcpError);
 
-/** What the callback answered for Lightning. */
+/**
+ * What the callback answered for Lightning. `expiresAt` is the `expiryDate` of
+ * the details (ISO 8601): from then on `pr` must be neither shown nor paid.
+ */
 export type OcpInvoice =
-  { kind: 'invoice'; amount: string; pr: string } | ({ kind: 'error' } & OcpError);
+  | { kind: 'invoice'; amount: string; pr: string; expiresAt: string }
+  | ({ kind: 'error' } & OcpError);
 
 type JsonObject = { [key: string]: unknown };
 
@@ -91,20 +105,20 @@ function readMethods(value: unknown): OcpMethod[] {
 }
 
 /**
- * Read the answer of a pay link asked with `OCP_PAY_REQUEST_QUERY`.
+ * Read the answer of a pay link asked with `OCP_PAY_REQUEST_QUERY` or
+ * `OCP_PAY_REQUEST_HELD_QUERY`.
  *
  * @param ok - Whether the HTTP status is a success.
  * @param value - The parsed JSON body.
  * @returns The pay request or the error, or `null` when the body is no version
- *   2 body (`version` is not the number 2): the provider answered in version 1
- *   or with a plain Lightning pay request.
+ *   2 body (`version` is not the number 2).
  */
 export function readOcpPayLink(ok: boolean, value: unknown): OcpPayLink | null {
   const body = jsonObject(value);
   if (body?.['version'] !== 2) {
     return null;
   }
-  const callback = body['callback'];
+  const { id, metadata, callback } = body;
   const quote = jsonObject(body['quote']);
   const quoteId = quote?.['id'];
   const quoteExpiresAt = quote?.['expiration'];
@@ -114,6 +128,8 @@ export function readOcpPayLink(ok: boolean, value: unknown): OcpPayLink | null {
   if (
     !ok ||
     body['tag'] !== 'payRequest' ||
+    typeof id !== 'string' ||
+    typeof metadata !== 'string' ||
     typeof callback !== 'string' ||
     !/^https:\/\//i.test(callback) ||
     typeof quoteId !== 'string' ||
@@ -127,6 +143,8 @@ export function readOcpPayLink(ok: boolean, value: unknown): OcpPayLink | null {
   return {
     kind: 'request',
     request: {
+      id,
+      metadata,
       callback,
       quoteId,
       quoteExpiresAt,
@@ -159,20 +177,58 @@ function sameName(value: unknown, name: string): boolean {
   return typeof value === 'string' && value.toLowerCase() === name.toLowerCase();
 }
 
+/** The bech32 characters of a BOLT11 in the order of their values. */
+const BECH32 = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+
+/** SHA-256 of `text` as the 52 bech32 characters a BOLT11 writes it in (the last 4 bits are 0). */
+async function bech32Sha256(text: string): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  const bits = [...new Uint8Array(hash)]
+    .map((byte) => byte.toString(2).padStart(8, '0'))
+    .join('')
+    .padEnd(260, '0');
+  return bits.replace(/.{5}/g, (word) => BECH32.charAt(Number.parseInt(word, 2)));
+}
+
+/**
+ * Whether a BOLT11's description hash (tag `h`) is the SHA-256 hash of the pay
+ * request's `metadata`, so that the invoice was issued for that pay link. The
+ * data part is a timestamp (7 characters), the tagged fields (tag, length in
+ * two characters, value), then the signature and the checksum (110 characters).
+ */
+async function commitsToMetadata(pr: string, metadata: string): Promise<boolean> {
+  const text = pr.toLowerCase();
+  const fields = text.slice(text.lastIndexOf('1') + 8, -110);
+  if (!/^[02-9ac-hj-np-z]+$/.test(fields)) {
+    return false;
+  }
+  for (let at = 0; at < fields.length;) {
+    const length =
+      BECH32.indexOf(fields.charAt(at + 1)) * 32 + BECH32.indexOf(fields.charAt(at + 2));
+    // A hash has exactly 52 characters; a reader skips an `h` field of any other length.
+    if (fields.charAt(at) === 'h' && length === 52) {
+      return fields.slice(at + 3, at + 55) === (await bech32Sha256(metadata));
+    }
+    at += 3 + length;
+  }
+  return false;
+}
+
 /**
  * Ask the callback of a version 2 pay request for its Lightning invoice, and
  * check the answer as section 17.4 of the draft says: the method and asset are
  * the requested ones, the details have not expired, and `pr` is a mainnet
- * invoice for exactly `amount`. The payer's own wallet checks the invoice's
- * expiry and description when it pays.
+ * invoice for exactly `amount` whose description hash is the hash of the pay
+ * request's `metadata`. The caller keeps `expiresAt` and stops using the
+ * invoice then. The payer's own wallet checks the signature when it pays.
  *
- * @param request - Callback and scan quote of the pay request.
- * @returns The amount in BTC and the BOLT11, or the error; an answer that
- *   fails a check, an unreadable answer, and a failed request are errors
- *   without a code. Never throws.
+ * @param request - Callback, scan quote, and metadata of the pay request.
+ * @returns The amount in BTC, the BOLT11, and its deadline, or the error; an
+ *   answer that fails a check, an unreadable answer, and a failed request are
+ *   errors without a code. Never throws.
  */
 export async function fetchOcpInvoice(
-  request: Pick<OcpPayRequest, 'callback' | 'quoteId'>,
+  request: Pick<OcpPayRequest, 'callback' | 'quoteId' | 'metadata'>,
 ): Promise<OcpInvoice> {
   try {
     const url = new URL(request.callback);
@@ -195,8 +251,12 @@ export async function fetchOcpInvoice(
       typeof pr === 'string'
     ) {
       const due = btcPico(amount);
-      if (due !== null && due === invoicePico(pr)) {
-        return { kind: 'invoice', amount, pr };
+      if (
+        due !== null &&
+        due === invoicePico(pr) &&
+        (await commitsToMetadata(pr, request.metadata))
+      ) {
+        return { kind: 'invoice', amount, pr, expiresAt: expiryDate };
       }
     }
   } catch {

@@ -508,13 +508,6 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/pl',
-    id: 'shop-version-1',
-    image: 'pl-shop-version-1.png',
-    visual: 'state-pl-shop-version-1',
-    needle: '238.21 USDT',
-  },
-  {
-    route: '/pl',
     id: 'shop-lightning-unavailable',
     image: 'pl-shop-lightning-unavailable.png',
     visual: 'state-pl-shop-lightning-unavailable',
@@ -589,13 +582,6 @@ export const SCREEN_VARIANTS = [
     image: 'pl-start-failed.png',
     visual: 'state-pl-start-failed',
     needle: 'This payment could not be started. Try again.',
-  },
-  {
-    route: '/pl',
-    id: 'start-waiting',
-    image: 'pl-start-waiting.png',
-    visual: 'state-pl-start-waiting',
-    needle: "shotScreen(page, 'state-pl-start-waiting')",
   },
   {
     route: '/pl',

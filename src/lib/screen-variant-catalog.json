@@ -372,12 +372,6 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
-    "id": "/pl:shop-version-1",
-    "label": "/pl shop-version-1",
-    "visual": "state-pl-shop-version-1",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
     "id": "/pl:shop-lightning-unavailable",
     "label": "/pl shop-lightning-unavailable",
     "visual": "state-pl-shop-lightning-unavailable",
@@ -441,12 +435,6 @@
     "id": "/pl:start-failed",
     "label": "/pl start-failed",
     "visual": "state-pl-start-failed",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/pl:start-waiting",
-    "label": "/pl start-waiting",
-    "visual": "state-pl-start-waiting",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {

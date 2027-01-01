@@ -1,12 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchOcpInvoice, OCP_PAY_REQUEST_QUERY, readOcpPayLink } from '@/lib/open-crypto-pay';
+import { shopInvoice } from '@/__tests__/shop-invoice';
+import {
+  fetchOcpInvoice,
+  OCP_PAY_REQUEST_HELD_QUERY,
+  OCP_PAY_REQUEST_QUERY,
+  readOcpPayLink,
+} from '@/lib/open-crypto-pay';
 
 const EXPIRATION = '2026-10-17T12:02:00.000Z';
+const METADATA = '[["text/plain","Café 21"]]';
 
 const PAY_REQUEST = {
   version: 2,
+  id: 'shop-7',
   tag: 'payRequest',
   callback: 'https://pay.example/cb/1',
+  metadata: METADATA,
   quote: { id: 'q1', expiration: EXPIRATION, payment: 'p1' },
   requestedAmount: { asset: 'CHF', amount: '10' },
   methods: [
@@ -16,13 +25,15 @@ const PAY_REQUEST = {
   ],
 };
 
+const INVOICE = shopInvoice(21_000, METADATA);
+
 const DETAILS = {
   version: 2,
   method: 'Lightning',
   asset: 'BTC',
   amount: '0.00021',
   expiryDate: '2999-01-01T00:00:00.000Z',
-  pr: 'lnbc210u1shop',
+  pr: INVOICE,
 };
 
 const NO_CODE = { kind: 'error', code: null, retryAfterMs: null };
@@ -38,14 +49,17 @@ afterEach(() => {
 });
 
 describe('readOcpPayLink', () => {
-  it('asks for version 2 without a wait', () => {
+  it('asks for version 2, without a wait or held until a payment opens', () => {
     expect(OCP_PAY_REQUEST_QUERY).toBe('version=2&timeout=0');
+    expect(OCP_PAY_REQUEST_HELD_QUERY).toBe('version=2&timeout=10');
   });
 
-  it('reads the price and every available method', () => {
+  it('reads the link it belongs to, the price, and every available method', () => {
     expect(readOcpPayLink(true, PAY_REQUEST)).toEqual({
       kind: 'request',
       request: {
+        id: 'shop-7',
+        metadata: METADATA,
         callback: 'https://pay.example/cb/1',
         quoteId: 'q1',
         quoteExpiresAt: EXPIRATION,
@@ -86,6 +100,8 @@ describe('readOcpPayLink', () => {
   it('is an error without a code when a required field is missing or wrong', () => {
     for (const patch of [
       { tag: 'withdrawRequest' },
+      { id: undefined },
+      { metadata: undefined },
       { callback: undefined },
       { callback: 'http://pay.example/cb/1' },
       { quote: undefined },
@@ -119,14 +135,19 @@ describe('readOcpPayLink', () => {
 });
 
 describe('fetchOcpInvoice', () => {
-  const request = { callback: 'https://pay.example/cb/1?shop=7', quoteId: 'q1' };
+  const request = {
+    callback: 'https://pay.example/cb/1?shop=7',
+    quoteId: 'q1',
+    metadata: METADATA,
+  };
 
-  it('asks for the Lightning details and keeps the query of the callback', async () => {
+  it('asks for the Lightning details, keeps the query of the callback, and returns the deadline', async () => {
     const mock = stubFetch(async () => Response.json(DETAILS));
     expect(await fetchOcpInvoice(request)).toEqual({
       kind: 'invoice',
       amount: '0.00021',
-      pr: 'lnbc210u1shop',
+      pr: INVOICE,
+      expiresAt: '2999-01-01T00:00:00.000Z',
     });
     expect(String(mock.mock.calls[0]?.[0])).toBe(
       'https://pay.example/cb/1?shop=7&version=2&quote=q1&method=Lightning&asset=BTC',
@@ -134,15 +155,18 @@ describe('fetchOcpInvoice', () => {
     expect(mock.mock.calls[0]?.[1]).toEqual({ cache: 'no-store' });
   });
 
+  /** The invoice with another human-readable part. */
+  const withPrefix = (prefix: string): string => INVOICE.replace(/^lnbc210000n1/, prefix);
+
   it.each([
-    ['12', 'lnbc121shop'],
-    ['0.012', 'lnbc12m1shop'],
-    ['0.00021', 'LNBC210U1SHOP'],
-    ['0.00000021', 'lnbc210n1shop'],
-    ['0.000000000001', 'lnbc1p1shop'],
+    ['12', withPrefix('lnbc121')],
+    ['0.012', withPrefix('lnbc12m1')],
+    ['0.00021', withPrefix('lnbc210u1').toUpperCase()],
+    ['0.00000021', withPrefix('lnbc210n1')],
+    ['0.000000000001', withPrefix('lnbc1p1')],
   ])('accepts an invoice for exactly %s BTC', async (amount, pr) => {
     stubFetch(async () => Response.json({ ...DETAILS, amount, pr }));
-    expect(await fetchOcpInvoice(request)).toEqual({ kind: 'invoice', amount, pr });
+    expect(await fetchOcpInvoice(request)).toMatchObject({ kind: 'invoice', amount, pr });
   });
 
   it('refuses details that are not the requested, unexpired, mainnet invoice for the amount', async () => {
@@ -158,10 +182,27 @@ describe('fetchOcpInvoice', () => {
       { amount: '2.1e-4' },
       { amount: '0.00022' },
       { pr: undefined },
-      { pr: 'lnbc1shop' },
-      { pr: 'lntb210u1shop' },
+      { pr: withPrefix('lnbc1') },
+      { pr: withPrefix('lntb210u1') },
     ]) {
       stubFetch(async () => Response.json({ ...DETAILS, ...patch }));
+      expect(await fetchOcpInvoice(request)).toEqual(NO_CODE);
+    }
+  });
+
+  it('refuses an invoice that does not commit to the metadata of the pay request', async () => {
+    const filler = 'q'.repeat(110);
+    for (const pr of [
+      // Another shop's invoice for the same amount.
+      shopInvoice(21_000, '[["text/plain","Other shop"]]'),
+      // No description hash at all, one of another length, a cut one, and no data part.
+      `lnbc210u1${'q'.repeat(7)}pp5${'q'.repeat(52)}${filler}`,
+      `lnbc210u1${'q'.repeat(7)}hqpq${filler}`,
+      `lnbc210u1${'q'.repeat(7)}hp5${'q'.repeat(9)}${filler}`,
+      'lnbc210u1shop',
+      INVOICE.replace('pp5q', 'pp5b'),
+    ]) {
+      stubFetch(async () => Response.json({ ...DETAILS, pr }));
       expect(await fetchOcpInvoice(request)).toEqual(NO_CODE);
     }
   });

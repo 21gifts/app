@@ -11,14 +11,14 @@
 
 - **Purpose:** Proxies LUD-16 payRequest from the api onto the site apex so wallets can pay `username@21.gifts`. CORS `*`. Once the member's in-app wallet is verified the api answers with the callback `GET /lnurlp/[username]/invoice`, so payments to that address settle in the member's own in-app wallet. While the account has an open shop payment the api answers an OpenCryptoPay pay request instead: in version 2 for `version=2` (`quote.payment`, `requestedAmount`, `methods` without amounts), otherwise in the version the api still serves or as the plain pay request. The query string, the status, and the body are passed on unchanged. USDT and USDC need a wallet that speaks version 2; Tether Wallet 1.11.0 does not, so it cannot pay them here until it supports version 2.
 - **Errors:** Upstream 404 (in version 2 also `NO_PENDING_PAYMENT`), 503 (in version 2 with `code` and an optional `retryAfter`), 502 when the api cannot be reached.
-- **Used by:** Lightning wallets; `fetchShopPayLink` for `PayLinkScreen` (an open till, the check after **Continue**, the re-read while the opened payment waits, and the quote refetch).
+- **Used by:** Lightning wallets; `fetchShopPayLink` for `PayLinkScreen` (an open till, the check after **Continue**, **Try again**, and after an expired quote).
 - **Auth:** none.
 
 ## Endpoint: GET /pay/[username]
 
 - **Purpose:** Proxies the public pay-link card (`name`, `username`, `minSats`, `maxSats`, and `charge`, the shop's pending charge or `null`) from the api.
 - **Errors:** Upstream 404 when the person cannot be paid, 502 when the payee's wallet cannot be resolved.
-- **Used by:** `PayLinkScreen`, `fetchShopChargeInvoice`.
+- **Used by:** `PayLinkScreen` (when the page loads, and right after a mint), `fetchShopChargeInvoice`.
 - **Auth:** none.
 
 ## Endpoint: GET /pay/[username]/charges/[id]
@@ -39,7 +39,7 @@
 
 - **Purpose:** Proxies one exact-amount BOLT11 mint. Body `{ amountSats, comment? }`. Response `{ pr, amountSats, sparkInvoice }`. With a pending charge, `sparkInvoice` is a Spark invoice for that charge when `amountSats` is its amount. Without one, it is a Spark invoice for exactly `amountSats` to the member's verified wallet, carrying the message when one is sent. It is `null` when the api issues no Spark invoice.
 - **Errors:** Upstream 400 for a bad amount, 404 when the person cannot be paid, 502 when the invoice cannot be created.
-- **Used by:** `PayLinkScreen` after **Continue** when `POST /pay/[username]/payment` answers 503 `stablecoin_unavailable` or a readable 4xx other than 409 `payment_open` on the first answer (a 409 whose body cannot be read is an unknown outcome), or, after an unknown outcome, when such an answer comes back and the pay link read 20 s after the end of the most recent unknown call is the plain Lightning request; and for an open till whose pay link is the plain Lightning request; `fetchShopChargeInvoice` and `fetchMemberSparkInvoice` for the in-app wallet.
+- **Used by:** `PayLinkScreen` after **Continue** when the first answer of `POST /pay/[username]/payment` is 503 `stablecoin_unavailable` or a readable 4xx other than 409 `payment_open`, never for a till's charge and never after a call whose outcome stayed unknown; `fetchShopChargeInvoice` and `fetchMemberSparkInvoice` for the in-app wallet.
 - **Auth:** none.
 
 ## Endpoint: POST /pay/[username]/payment
