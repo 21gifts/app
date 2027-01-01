@@ -50,6 +50,68 @@ function convert8to5(data: Uint8Array): number[] {
   return ret;
 }
 
+/** A bech32 or bech32m text, split into its parts. */
+export interface Bech32Text {
+  /** Lower-case human-readable part. */
+  hrp: string;
+  /** The 5-bit words without the six checksum words. */
+  words: number[];
+  /** Checksum constant: `1` for bech32 (BIP-173), `0x2bc830a3` for bech32m (BIP-350), else not valid. */
+  checksum: number;
+}
+
+/**
+ * Split a bech32 or bech32m text of any length.
+ *
+ * @param value - The text in either uniform casing.
+ * @returns Its parts, or `null` when it is no such text. The caller checks
+ *   `checksum` against the constant of the encoding it expects.
+ */
+export function readBech32(value: string): Bech32Text | null {
+  if (value !== value.toLowerCase() && value !== value.toUpperCase()) {
+    return null;
+  }
+  const normalized = value.toLowerCase();
+  if ([...normalized].some((char) => char.charCodeAt(0) < 33 || char.charCodeAt(0) > 126)) {
+    return null;
+  }
+  const separator = normalized.lastIndexOf('1');
+  if (separator < 1 || separator + 7 > normalized.length) {
+    return null;
+  }
+  const hrp = normalized.slice(0, separator);
+  const values = [...normalized.slice(separator + 1)].map((char) => CHARSET.indexOf(char));
+  if (values.includes(-1)) {
+    return null;
+  }
+  return {
+    hrp,
+    words: values.slice(0, -6),
+    checksum: polymod([...hrpExpand(hrp), ...values]),
+  };
+}
+
+/**
+ * Regroup 5-bit words into bytes.
+ *
+ * @param words - Words of a {@link Bech32Text}.
+ * @returns The bytes, or `null` when the padding is not zero or too long.
+ */
+export function bech32Bytes(words: readonly number[]): Uint8Array<ArrayBuffer> | null {
+  const bytes: number[] = [];
+  let acc = 0;
+  let bits = 0;
+  for (const word of words) {
+    acc = (acc << 5) | word;
+    bits += 5;
+    while (bits >= 8) {
+      bits -= 8;
+      bytes.push((acc >>> bits) & 0xff);
+    }
+  }
+  return bits >= 5 || ((acc << (8 - bits)) & 0xff) !== 0 ? null : new Uint8Array(bytes);
+}
+
 /**
  * Decode a BIP-173 `lnurl` value into its cleartext URL.
  *
@@ -58,63 +120,12 @@ function convert8to5(data: Uint8Array): number[] {
  */
 export function decodeLnurl(value: string): string | null {
   try {
-    if (value === '') {
+    const text = readBech32(value);
+    if (text === null || text.hrp !== 'lnurl' || text.checksum !== 1 || text.words.length === 0) {
       return null;
     }
-    if (value !== value.toLowerCase() && value !== value.toUpperCase()) {
-      return null;
-    }
-
-    const normalized = value.toLowerCase();
-    if ([...normalized].some((char) => char.charCodeAt(0) < 33 || char.charCodeAt(0) > 126)) {
-      return null;
-    }
-
-    const separator = normalized.lastIndexOf('1');
-    if (separator < 1 || separator + 7 > normalized.length) {
-      return null;
-    }
-    const hrp = normalized.slice(0, separator);
-    if (hrp !== 'lnurl') {
-      return null;
-    }
-
-    const values: number[] = [];
-    for (const char of normalized.slice(separator + 1)) {
-      const index = CHARSET.indexOf(char);
-      if (index === -1) {
-        return null;
-      }
-      values.push(index);
-    }
-    if (polymod([...hrpExpand(hrp), ...values]) !== 1) {
-      return null;
-    }
-
-    const data = values.slice(0, -6);
-    if (data.length === 0) {
-      return null;
-    }
-
-    const bytes: number[] = [];
-    let acc = 0;
-    let bits = 0;
-    for (const word of data) {
-      acc = (acc << 5) | word;
-      bits += 5;
-      while (bits >= 8) {
-        bits -= 8;
-        bytes.push((acc >>> bits) & 0xff);
-      }
-    }
-    // encodeLnurl never emits a checksum that still has leftover 5-bit padding
-    // or bytes that are not UTF-8. Both rejects stay for hostile input.
-    /* v8 ignore next 8 */
-    if (bits >= 5 || ((acc << (8 - bits)) & 0xff) !== 0) {
-      return null;
-    }
-
-    return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes));
+    const bytes = bech32Bytes(text.words);
+    return bytes === null ? null : new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
     return null;
   }

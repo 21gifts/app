@@ -81,7 +81,7 @@ export interface ShopPayRequest {
    */
   amountSats: number;
   /** Version 2: the available methods the page names, Lightning included. Empty in version 1. */
-  methods: OcpMethod[];
+  methods: Pick<OcpMethod, 'method' | 'assets'>[];
   /** Version 1: every method and asset of `transferAmounts` except Lightning. Empty in version 2. */
   lines: ShopTransferLine[];
 }

@@ -1,9 +1,13 @@
 /**
  * Reader for OpenCryptoPay version 2 (`spec/v2-draft.md` of
- * openCryptoPay/landingPage): the pay request, the error body, and the
- * Lightning transaction details. It knows no shop and no page, so every part
- * of the app that speaks version 2 can use it.
+ * openCryptoPay/landingPage): the pay request, the error body, the
+ * transaction details of Lightning and Spark, the Spark proof, and the payment
+ * status. It knows no shop and no page, so every part of the app that speaks
+ * version 2 can use it.
  */
+
+import { readBolt11, sha256Hex } from '@/lib/bolt11';
+import { isPlainSparkAddress } from '@/lib/spark-address';
 
 /** Query of a version 2 pay request: the version, and no wait for a pending payment. */
 export const OCP_PAY_REQUEST_QUERY = 'version=2&timeout=0';
@@ -17,6 +21,8 @@ export interface OcpMethod {
   method: string;
   /** Registered asset names on it, e.g. `USDT`. */
   assets: string[];
+  /** `proofKinds`: the proofs the provider accepts on it, e.g. `tx`. Empty when it names none. */
+  proofKinds: string[];
 }
 
 /** A version 2 pay request: the price and the methods, without amounts per method. */
@@ -35,6 +41,10 @@ export interface OcpPayRequest {
   priceAmount: unknown;
   /** The entries of `methods` whose `available` is true. */
   methods: OcpMethod[];
+  /** `displayName`, the shop's name shown to the payer, or `null` when it is missing. */
+  displayName: string | null;
+  /** `metadata`, whose hash a Lightning invoice carries, or `null` when it is missing. */
+  metadata: string | null;
 }
 
 /** An error answer. */
@@ -86,8 +96,14 @@ function readMethods(value: unknown): OcpMethod[] {
     const names = assets
       .map((asset) => jsonObject(asset)?.['asset'])
       .filter((name): name is string => typeof name === 'string');
-    return [{ method, assets: names }];
+    return [{ method, assets: names, proofKinds: textList(entry['proofKinds']) }];
   });
+}
+
+/** The texts of a JSON array; an empty list for anything else. */
+function textList(value: unknown): string[] {
+  const items: unknown[] = Array.isArray(value) ? value : [];
+  return items.filter((item): item is string => typeof item === 'string');
 }
 
 /**
@@ -111,6 +127,7 @@ export function readOcpPayLink(ok: boolean, value: unknown): OcpPayLink | null {
   const payment = quote?.['payment'];
   const price = jsonObject(body['requestedAmount']);
   const priceAsset = price?.['asset'];
+  const { displayName, metadata } = body;
   if (
     !ok ||
     body['tag'] !== 'payRequest' ||
@@ -134,6 +151,8 @@ export function readOcpPayLink(ok: boolean, value: unknown): OcpPayLink | null {
       priceAsset,
       priceAmount: price?.['amount'],
       methods: readMethods(body['methods']),
+      displayName: typeof displayName === 'string' && displayName !== '' ? displayName : null,
+      metadata: typeof metadata === 'string' ? metadata : null,
     },
   };
 }
@@ -159,6 +178,19 @@ function sameName(value: unknown, name: string): boolean {
   return typeof value === 'string' && value.toLowerCase() === name.toLowerCase();
 }
 
+/** The callback of a pay request for one method in bitcoin (section 8.1). */
+function callbackUrl(
+  request: Pick<OcpPayRequest, 'callback' | 'quoteId'>,
+  method: OcpWalletMethod,
+): URL {
+  const url = new URL(request.callback);
+  url.searchParams.set('version', '2');
+  url.searchParams.set('quote', request.quoteId);
+  url.searchParams.set('method', method);
+  url.searchParams.set('asset', 'BTC');
+  return url;
+}
+
 /**
  * Ask the callback of a version 2 pay request for its Lightning invoice, and
  * check the answer as section 17.4 of the draft says: the method and asset are
@@ -175,11 +207,7 @@ export async function fetchOcpInvoice(
   request: Pick<OcpPayRequest, 'callback' | 'quoteId'>,
 ): Promise<OcpInvoice> {
   try {
-    const url = new URL(request.callback);
-    url.searchParams.set('version', '2');
-    url.searchParams.set('quote', request.quoteId);
-    url.searchParams.set('method', 'Lightning');
-    url.searchParams.set('asset', 'BTC');
+    const url = callbackUrl(request, 'Lightning');
     const response = await fetch(url, { cache: 'no-store' });
     const body = jsonObject(await response.json());
     if (!response.ok || body?.['version'] !== 2) {
@@ -203,4 +231,352 @@ export async function fetchOcpInvoice(
     // A failed request or an unreadable body is an error without a code.
   }
   return readError(null);
+}
+
+/** The methods the in-app wallet pays, as the registry names them. */
+export type OcpWalletMethod = 'Spark' | 'Lightning';
+
+/** How long the wallet waits for a pay request asked with `timeout=0` (section 7.1). */
+export const OCP_SCAN_WAIT_MS = 10_000;
+/** How long the wallet waits for the transaction details (section 8.4). */
+export const OCP_DETAILS_WAIT_MS = 12_000;
+/** How long the wallet waits for the answer to a proof (section 14). */
+export const OCP_PROOF_WAIT_MS = 20_000;
+/** `wait` of a status request (s), the longest the draft allows. */
+const STATUS_HOLD_S = 25;
+/** How long the wallet waits for a status answer: `wait` and 10 s more (section 12). */
+export const OCP_STATUS_WAIT_MS = (STATUS_HOLD_S + 10) * 1000;
+/** A `Pending` answered sooner was not held: the provider tells of no change. */
+const STATUS_HELD_MS = 1_000;
+
+/** An answer of any status; `body` is `null` when it is no JSON object. */
+interface JsonAnswer {
+  ok: boolean;
+  status: number;
+  body: JsonObject | null;
+}
+
+/**
+ * One GET with a time limit.
+ *
+ * @param url - Address to ask.
+ * @param waitMs - How long to wait for the whole answer.
+ * @param signal - Ends the request early, which counts as failed.
+ * @returns The answer, `timeout`, or `failed` when no answer can be read.
+ */
+async function getJson(
+  url: URL,
+  waitMs: number,
+  signal?: AbortSignal,
+): Promise<JsonAnswer | 'timeout' | 'failed'> {
+  // A timer, not `AbortSignal.timeout`, which older Safari versions do not have.
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, waitMs);
+  const stop = (): void => {
+    controller.abort();
+  };
+  signal?.addEventListener('abort', stop);
+  try {
+    const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
+    const text = await response.text();
+    let body: JsonObject | null = null;
+    try {
+      body = jsonObject(JSON.parse(text));
+    } catch {
+      // No JSON: the answer has a status and nothing to read.
+    }
+    return { ok: response.ok, status: response.status, body };
+  } catch {
+    return timedOut ? 'timeout' : 'failed';
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
+/**
+ * What a pay link answered the wallet: the pay request, an error of version 2,
+ * `none` for an answer that is not version 2 or cannot be read from this
+ * browser, or `timeout` when no answer came in time.
+ */
+export type OcpScan = OcpPayLink | { kind: 'none' } | { kind: 'timeout' };
+
+/**
+ * Ask a pay link for its version 2 pay request (section 7.1).
+ *
+ * @param payUrl - The pay URL from the code.
+ * @returns What it answered. Never throws.
+ */
+export async function fetchOcpPayRequest(payUrl: string): Promise<OcpScan> {
+  const url = new URL(payUrl);
+  for (const [name, value] of new URLSearchParams(OCP_PAY_REQUEST_QUERY)) {
+    url.searchParams.set(name, value);
+  }
+  const answer = await getJson(url, OCP_SCAN_WAIT_MS);
+  if (answer === 'timeout') {
+    return { kind: 'timeout' };
+  }
+  return (
+    (answer === 'failed' ? null : readOcpPayLink(answer.ok, answer.body)) ?? { kind: 'none' }
+  );
+}
+
+/** Transaction details the wallet has checked and can pay. */
+export interface OcpDetails {
+  /** The method that was asked for. */
+  method: OcpWalletMethod;
+  /** `quote`, sent with the proof. */
+  quoteId: string;
+  /** Whole sats to pay, exactly `amount`. */
+  amountSats: number;
+  /** `expiryDate` (epoch ms): no payment starts after it. */
+  expiresAtMs: number;
+  /** What the wallet pays: the Spark address of `uri`, or the BOLT11 of `pr`. */
+  input: string;
+  /** Where the transfer ID goes, or `null` for Lightning, which has no proof. */
+  proofUrl: string | null;
+  /** Where the status of the payment is read, or `null` when the provider names none. */
+  statusUrl: string | null;
+}
+
+/** What the callback answered: `invalid` is an answer that failed a check of section 17.4. */
+export type OcpDetailsAnswer =
+  | { kind: 'details'; details: OcpDetails }
+  | { kind: 'invalid' }
+  | { kind: 'timeout' }
+  | ({ kind: 'error' } & OcpError);
+
+/** Whether a URL is HTTPS with the scheme, host, and port of the callback. */
+function sameSecureOrigin(value: unknown, callback: string): value is string {
+  if (typeof value !== 'string') {
+    return false;
+  }
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.origin === new URL(callback).origin;
+  } catch {
+    return false;
+  }
+}
+
+/** Pico-bitcoin in one sat. */
+const PICO_PER_SAT = 10_000n;
+
+/** Whole sats of a version 2 amount in BTC, or `null` when it is not a whole positive number. */
+function wholeSats(amount: string): number | null {
+  const pico = btcPico(amount);
+  if (pico === null || pico <= 0n || pico % PICO_PER_SAT !== 0n) {
+    return null;
+  }
+  const sats = Number(pico / PICO_PER_SAT);
+  return Number.isSafeInteger(sats) ? sats : null;
+}
+
+/**
+ * The price of a pay request in whole sats, to show it before a method is
+ * chosen. The amount to pay is the one of the transaction details.
+ *
+ * @param request - The pay request.
+ * @returns Whole sats, or `null` when the price is not in bitcoin.
+ */
+export function ocpPriceSats(
+  request: Pick<OcpPayRequest, 'priceAsset' | 'priceAmount'>,
+): number | null {
+  return request.priceAsset === 'BTC' && typeof request.priceAmount === 'string'
+    ? wholeSats(request.priceAmount)
+    : null;
+}
+
+/** The address of `spark:<address>?amount=<BTC>` when it is plain and for exactly `amount`. */
+function sparkAddressOf(uri: unknown, amount: string): string | null {
+  const match = typeof uri === 'string' ? /^spark:([^?]+)\?(.+)$/i.exec(uri) : null;
+  if (match === null) {
+    return null;
+  }
+  const address = `${match[1]}`;
+  const amounts = new URLSearchParams(match[2]).getAll('amount');
+  return amounts.length === 1 &&
+    btcPico(`${amounts[0]}`) === btcPico(amount) &&
+    isPlainSparkAddress(address)
+    ? address
+    : null;
+}
+
+/** The invoice of `pr` when it is for exactly `amount`, unexpired, and for this `metadata`. */
+async function invoiceOf(
+  pr: unknown,
+  amount: string,
+  metadata: string | null,
+): Promise<string | null> {
+  if (typeof pr !== 'string' || metadata === null || invoicePico(pr) !== btcPico(amount)) {
+    return null;
+  }
+  const terms = readBolt11(pr);
+  return terms !== null &&
+    terms.expiresAtMs > Date.now() &&
+    terms.descriptionHash === (await sha256Hex(metadata))
+    ? pr
+    : null;
+}
+
+/** The checks of section 17.4 on transaction details; `null` when one fails. */
+async function checkedDetails(
+  body: JsonObject,
+  request: OcpPayRequest,
+  method: OcpWalletMethod,
+): Promise<OcpDetails | null> {
+  const { quote, amount, expiryDate, statusUrl } = body;
+  const amountSats = typeof amount === 'string' ? wholeSats(amount) : null;
+  const expiresAtMs = typeof expiryDate === 'string' ? Date.parse(expiryDate) : NaN;
+  const statusUrlOk =
+    statusUrl === undefined || statusUrl === null || sameSecureOrigin(statusUrl, request.callback);
+  if (
+    typeof quote !== 'string' ||
+    !sameName(body['method'], method) ||
+    !sameName(body['asset'], 'BTC') ||
+    typeof amount !== 'string' ||
+    amountSats === null ||
+    !(expiresAtMs > Date.now()) ||
+    !statusUrlOk
+  ) {
+    return null;
+  }
+  const checked = {
+    method,
+    quoteId: quote,
+    amountSats,
+    expiresAtMs,
+    statusUrl: typeof statusUrl === 'string' ? statusUrl : null,
+  };
+  if (method === 'Lightning') {
+    const input = await invoiceOf(body['pr'], amount, request.metadata);
+    return input === null ? null : { ...checked, input, proofUrl: null };
+  }
+  const input = sparkAddressOf(body['uri'], amount);
+  const proof = jsonObject(body['proof']);
+  const proofUrl = proof?.['url'];
+  return input !== null &&
+    sameSecureOrigin(proofUrl, request.callback) &&
+    textList(proof?.['accepts']).includes('tx')
+    ? { ...checked, input, proofUrl }
+    : null;
+}
+
+/**
+ * Ask the callback for the transaction details of a method the payer chose,
+ * and make the checks of section 17.4 that need no wallet: HTTPS and the
+ * callback's origin for every URL, the method and asset asked for, the amount
+ * of `uri` or `pr` equal to `amount`, a plain Spark mainnet address, a mainnet
+ * invoice that has not expired and carries the hash of `metadata`, `expiryDate`
+ * ahead, and a proof by transfer ID for Spark. A request that gets no answer in
+ * time is repeated once, unchanged.
+ *
+ * @param request - The pay request.
+ * @param method - The method the payer chose.
+ * @returns The details, or why there are none. Never throws.
+ */
+export async function fetchOcpDetails(
+  request: OcpPayRequest,
+  method: OcpWalletMethod,
+): Promise<OcpDetailsAnswer> {
+  const url = callbackUrl(request, method);
+  let answer = await getJson(url, OCP_DETAILS_WAIT_MS);
+  if (answer === 'timeout') {
+    answer = await getJson(url, OCP_DETAILS_WAIT_MS);
+  }
+  if (answer === 'timeout') {
+    return { kind: 'timeout' };
+  }
+  if (answer === 'failed') {
+    return readError(null);
+  }
+  if (!answer.ok || answer.body?.['version'] !== 2) {
+    return readError(answer.body);
+  }
+  const details = await checkedDetails(answer.body, request, method);
+  return details === null ? { kind: 'invalid' } : { kind: 'details', details };
+}
+
+/**
+ * What the provider said about a reported transfer: `accepted`; `refused` for
+ * good with its code; or `pending`, when it cannot decide yet, could not
+ * answer, or its answer was lost, so the same proof is sent again.
+ */
+export type OcpProofAnswer =
+  | { kind: 'accepted' }
+  | { kind: 'refused'; code: string | null }
+  | { kind: 'pending'; retryAfterMs: number | null };
+
+/**
+ * Report a Spark transfer to the provider (sections 11.2 and 11.4).
+ *
+ * @param proof - The proof URL and quote of the details, and the transfer ID.
+ * @returns What the provider said. Never throws.
+ */
+export async function sendOcpProof(proof: {
+  proofUrl: string;
+  quoteId: string;
+  transferId: string;
+}): Promise<OcpProofAnswer> {
+  const url = new URL(proof.proofUrl);
+  url.searchParams.set('quote', proof.quoteId);
+  url.searchParams.set('method', 'Spark');
+  url.searchParams.set('asset', 'BTC');
+  url.searchParams.set('tx', proof.transferId);
+  const answer = await getJson(url, OCP_PROOF_WAIT_MS);
+  if (answer === 'timeout' || answer === 'failed') {
+    return { kind: 'pending', retryAfterMs: null };
+  }
+  if (answer.ok && answer.body?.['version'] === 2) {
+    return { kind: 'accepted' };
+  }
+  const error = readError(answer.body);
+  return answer.status >= 400 && answer.status < 500
+    ? { kind: 'refused', code: error.code }
+    : { kind: 'pending', retryAfterMs: error.retryAfterMs };
+}
+
+/** A final status of a pending payment (section 12). */
+export type OcpFinalStatus = 'Completed' | 'Cancelled' | 'Expired';
+
+const FINAL_STATUSES: readonly unknown[] = ['Completed', 'Cancelled', 'Expired'];
+
+/**
+ * Wait until a payment has a final status. The provider holds each request
+ * until the status changes, so the change arrives as it happens; the next
+ * request follows a held one at once, and nothing is asked on a schedule.
+ *
+ * @param statusUrl - `statusUrl` of the details.
+ * @param signal - Ends the wait.
+ * @returns The final status, or `null` when the wait was ended, a request
+ *   failed, or the provider does not hold its answers.
+ */
+export async function waitOcpStatus(
+  statusUrl: string,
+  signal: AbortSignal,
+): Promise<OcpFinalStatus | null> {
+  const url = new URL(statusUrl);
+  url.searchParams.set('wait', String(STATUS_HOLD_S));
+  while (!signal.aborted) {
+    const askedAt = Date.now();
+    const answer = await getJson(url, OCP_STATUS_WAIT_MS, signal);
+    if (answer === 'timeout') {
+      continue;
+    }
+    if (answer === 'failed' || !answer.ok || answer.body?.['version'] !== 2) {
+      return null;
+    }
+    const status = answer.body['status'];
+    if (FINAL_STATUSES.includes(status)) {
+      return status as OcpFinalStatus;
+    }
+    if (Date.now() - askedAt < STATUS_HELD_MS) {
+      return null;
+    }
+  }
+  return null;
 }

@@ -2108,6 +2108,46 @@ function payRoute(
 }
 
 /**
+ * Pin of the Playwright cases that pay a shop with a stand-in wallet: the Send
+ * view treats the wallet as open, and a send is posted to `/e2e/wallet-send`
+ * instead of leaving a wallet. A `504` from there is a send whose result never
+ * came.
+ */
+export const OCP_E2E_PIN = 'ocp-e2e-payment';
+
+/**
+ * The stand-in payment of {@link OCP_E2E_PIN}.
+ *
+ * @param request - Spark address with its amount, or a Lightning invoice in nano-bitcoin.
+ * @returns A confirmation whose `send` posts the request.
+ */
+function ocpE2ePayment(request: Extract<WalletPayRequest, { type: 'input' }>): WalletPayResult {
+  const spark = request.amountSats !== undefined;
+  const amountSats = request.amountSats ?? Number(/^lnbc(\d+)0n1/.exec(request.input)?.[1]);
+  const method: PayMethod = spark ? 'spark' : 'lightning';
+  const feeSats = spark ? 0 : 3;
+  return {
+    kind: 'confirm',
+    amountSats,
+    feeSats,
+    method,
+    send: async () => {
+      const response = await fetch('/e2e/wallet-send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      });
+      return response.ok
+        ? { kind: 'paid' }
+        : {
+            kind: 'failed',
+            failure: { stage: 'send', reason: 'timeout', method, amountSats, feeSats },
+          };
+    },
+  };
+}
+
+/**
  * Prepares a payment from the in-app wallet and returns its amount and fee for
  * confirmation, checked against a balance read after the wallet has synced.
  * That read also updates the store while it is the latest read; when a newer
@@ -2144,6 +2184,9 @@ export async function payFromWallet(request: WalletPayRequest): Promise<WalletPa
         },
       };
     }
+  }
+  if (visualPin() === OCP_E2E_PIN && request.type === 'input') {
+    return ocpE2ePayment(request);
   }
   const requestMethod = methodOf(request);
   const requestSats = request.amountSats ?? null;
