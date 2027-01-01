@@ -529,6 +529,27 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/pl',
+    id: 'shop-invoice-busy',
+    image: 'pl-shop-invoice-busy.png',
+    visual: 'state-pl-shop-invoice-busy',
+    needle: 'A payment may already be on its way. Wait a moment, then try again.',
+  },
+  {
+    route: '/pl',
+    id: 'shop-invoice-limited',
+    image: 'pl-shop-invoice-limited.png',
+    visual: 'state-pl-shop-invoice-limited',
+    needle: 'Too many attempts. Wait a moment, then try again.',
+  },
+  {
+    route: '/pl',
+    id: 'shop-too-late',
+    image: 'pl-shop-too-late.png',
+    visual: 'state-pl-shop-too-late',
+    needle: 'Not enough time is left for this payment. A new one is needed.',
+  },
+  {
+    route: '/pl',
     id: 'shop-invoice-loading',
     image: 'pl-shop-invoice-loading.png',
     visual: 'state-pl-shop-invoice-loading',

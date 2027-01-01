@@ -332,11 +332,12 @@ describe('fetchShopInvoice', () => {
     expect(mock).not.toHaveBeenCalled();
   });
 
-  it('tells METHOD_UNAVAILABLE from every other error, and repeats none of them', async () => {
+  it('tells why there is no invoice, and repeats none of these calls', async () => {
     const cases: [Response, string][] = [
       [errorV2('METHOD_UNAVAILABLE', 400), 'unavailable'],
-      [errorV2('TEMPORARILY_UNAVAILABLE', 503, 5), 'failed'],
-      [errorV2('RATE_LIMITED', 503, 5), 'failed'],
+      [errorV2('TEMPORARILY_UNAVAILABLE', 503, 5), 'busy'],
+      [errorV2('RATE_LIMITED', 503, 5), 'limited'],
+      [errorV2('INTERNAL_ERROR', 500), 'failed'],
       [new Response('busy', { status: 502 }), 'failed'],
     ];
     for (const [answer, kind] of cases) {
@@ -376,25 +377,32 @@ describe('fetchShopInvoice', () => {
         : errorV2('QUOTE_EXPIRED', 404),
     );
     expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({
-      kind: 'failed',
+      kind: 'expired',
       request: { ...REQUEST, quoteId: 'q2' },
     });
     expect(mock).toHaveBeenCalledTimes(3);
   });
 
   it('asks for no other payment, no other sats, and nothing without a pending payment', async () => {
-    for (const link of [
-      () => errorV2('NO_PENDING_PAYMENT', 404),
-      () => Response.json({ ...OPEN_AMOUNT, quote: { ...OPEN_AMOUNT.quote, payment: 'p2' } }),
-      () => Response.json({ ...OPEN_AMOUNT, requestedAmount: { asset: 'BTC', amount: '0.0003' } }),
-    ]) {
+    const links: [() => Response, string][] = [
+      [() => errorV2('NO_PENDING_PAYMENT', 404), 'expired'],
+      [
+        () => Response.json({ ...OPEN_AMOUNT, quote: { ...OPEN_AMOUNT.quote, payment: 'p2' } }),
+        'expired',
+      ],
+      [
+        () =>
+          Response.json({ ...OPEN_AMOUNT, requestedAmount: { asset: 'BTC', amount: '0.0003' } }),
+        'expired',
+      ],
+      // An unreadable pay link says nothing about the payment.
+      [() => new Response('busy', { status: 502 }), 'failed'],
+    ];
+    for (const [link, kind] of links) {
       const mock = stubFetch(async (input) =>
         String(input).startsWith('/') ? link() : errorV2('PAYMENT_NOT_PENDING', 404),
       );
-      expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({
-        kind: 'failed',
-        request: REQUEST,
-      });
+      expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({ kind, request: REQUEST });
       expect(mock).toHaveBeenCalledTimes(2);
     }
   });

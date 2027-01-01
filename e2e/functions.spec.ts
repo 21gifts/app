@@ -8251,7 +8251,7 @@ test('Function: fetchOcpInvoice — a callback error shows, and Try again asks o
   await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
   await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
   const details = recordRequests(page, '/lnurlp/cb/ada?');
-  await stubShopPayment(page, { charge: true, detailFails: true });
+  await stubShopPayment(page, { charge: true, detailFails: 'INTERNAL_ERROR' });
   await page.goto(`/pl?lightning=${ADA_LNURL}`);
   await expect(page.getByText('Could not create the invoice.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toHaveCount(0);
@@ -8310,7 +8310,7 @@ test('Function: namesPayment — Try again keeps a payment whose price is in fia
   await stubShopPayment(page, {
     charge: true,
     chargeFiat: { code: 'PHP', amount: '12.00' },
-    detailFails: true,
+    detailFails: 'INTERNAL_ERROR',
   });
   await page.goto(`/pl?lightning=${ADA_LNURL}`);
   await expect(page.getByText('Could not create the invoice.')).toBeVisible();

@@ -27,6 +27,9 @@ const METADATA = '[["text/plain","Ada Lovelace"]]';
 /** End of the shop payment's window, of its quote, and of its invoice. */
 const WINDOW_END = '2026-09-24T12:05:00.000Z';
 
+/** With less time than this left the callback gives out no details (`SHOP_V2_MIN_VALIDITY_MS`). */
+const DETAIL_MIN_VALIDITY_MS = 30_000;
+
 /** The chains of a pay request; each takes USDT and USDC. */
 const STABLECOIN_CHAINS = [
   'Ethereum',
@@ -170,8 +173,9 @@ async function pageNow(page: Page): Promise<number> {
  *   payment's window at 12:05. After a 503 `stablecoin_unavailable` or another
  *   non-409 4xx it is 404 `NO_PENDING_PAYMENT`, and the mint answers.
  * - The callback answers the Lightning transaction details only for
- *   `version=2&quote=q1&method=Lightning&asset=BTC` before 12:05, and an error
- *   with its `code` otherwise. Its invoice is `shopPaymentInvoice` for the pay
+ *   `version=2&quote=q1&method=Lightning&asset=BTC` until 30 s before 12:05, and
+ *   an error with its `code` otherwise (`PAYMENT_NOT_PENDING` in those last 30 s,
+ *   `QUOTE_EXPIRED` after them). Its invoice is `shopPaymentInvoice` for the pay
  *   link's sats and ends at 12:05.
  * - `chargeFiat` is the pair typed at the till, such as PHP `12.00`: the charge
  *   carries it, and the pay link's price is that figure instead of bitcoin.
@@ -184,8 +188,8 @@ async function pageNow(page: Page): Promise<number> {
  *   `payment` is the pay request above, `none` is `NO_PENDING_PAYMENT`, `error`
  *   a 503, and `hang` a read that is never answered; without it the reads
  *   follow the rules above.
- * - `detailFails` answers every Lightning detail with 503; `detailHangs` never
- *   answers it.
+ * - `detailFails` answers every Lightning detail with that error code;
+ *   `detailHangs` never answers it.
  * - Otherwise a mint answers 500, because a shop payment, a till charge, or a
  *   start whose outcome stayed unknown is never minted.
  */
@@ -201,7 +205,7 @@ export async function stubShopPayment(
     lightningOnly?: boolean;
     waits?: ShopWaitAnswer[];
     payLinks?: ShopPayLinkAnswer[];
-    detailFails?: boolean;
+    detailFails?: 'INTERNAL_ERROR' | 'TEMPORARILY_UNAVAILABLE' | 'RATE_LIMITED';
     detailHangs?: boolean;
     lightningUnavailable?: boolean;
   },
@@ -331,8 +335,9 @@ export async function stubShopPayment(
         await never();
         return;
       }
-      if (options.detailFails === true) {
-        await fulfillOcpError(route, 503, 'TEMPORARILY_UNAVAILABLE');
+      if (options.detailFails !== undefined) {
+        const status = options.detailFails === 'INTERNAL_ERROR' ? 500 : 503;
+        await fulfillOcpError(route, status, options.detailFails);
         return;
       }
       const { search } = new URL(route.request().url());
@@ -340,8 +345,9 @@ export async function stubShopPayment(
         await fulfillOcpError(route, 400, 'METHOD_UNAVAILABLE');
         return;
       }
-      if ((await pageNow(page)) >= Date.parse(WINDOW_END)) {
-        await fulfillOcpError(route, 404, 'QUOTE_EXPIRED');
+      const left = Date.parse(WINDOW_END) - (await pageNow(page));
+      if (left < DETAIL_MIN_VALIDITY_MS) {
+        await fulfillOcpError(route, 404, left > 0 ? 'PAYMENT_NOT_PENDING' : 'QUOTE_EXPIRED');
         return;
       }
       const sats = openedSats ?? TILL_SATS;

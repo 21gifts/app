@@ -365,15 +365,28 @@ interface ShopPaymentView {
    * (`expiryDate`): from then on it is neither shown nor handed to a wallet.
    */
   invoice: { pr: string; expiresAt: string } | null;
-  /** The pay link or the Lightning detail could not be read. */
-  invoiceFailed: boolean;
-  /** Lightning cannot pay this payment right now. */
-  lightningUnavailable: boolean;
+  /** Why there is no invoice, or `null` while none is known to be missing. */
+  invoiceError: ShopInvoiceError | null;
   /** Last `paymentStatus` from `GET /lnurlp/wait/:payment`. */
   paymentStatus: ShopPaymentStatus;
   /** `status` is no longer `Pending`: the payment is paid or closed and never changes again. */
   final: boolean;
 }
+
+/** Why a shown shop payment has no invoice; the kinds of `fetchShopInvoice` without one. */
+type ShopInvoiceError = 'unavailable' | 'failed' | 'busy' | 'limited' | 'expired';
+
+/** Catalog key of each reason; `expired` near the end of the window is `pay.tooLate`. */
+const SHOP_INVOICE_ERROR_KEYS: Record<ShopInvoiceError, MessageKey> = {
+  unavailable: 'pay.lightningUnavailable',
+  failed: 'pay.failed',
+  busy: 'pay.invoiceBusy',
+  limited: 'pay.invoiceLimited',
+  expired: 'pay.failed',
+};
+
+/** The api gives out no new payment details with less time than this left (`SHOP_V2_MIN_VALIDITY_MS`). */
+const SHOP_PAYMENT_LAST_START_MS = 30_000;
 
 /**
  * Catalog key of a shop payment's status line.
@@ -609,8 +622,8 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
         ...(result.kind === 'invoice'
           ? { invoice: { pr: result.pr, expiresAt: result.expiresAt } }
           : {}),
-        invoiceFailed: result.kind === 'failed' || result.kind === 'other-sats',
-        lightningUnavailable: result.kind === 'unavailable',
+        invoiceError:
+          result.kind === 'invoice' ? null : result.kind === 'other-sats' ? 'failed' : result.kind,
       });
     },
     [patchShop],
@@ -628,13 +641,13 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
     const generation = generationRef.current;
     invoiceLoadRef.current += 1;
     const load = invoiceLoadRef.current;
-    patchShop({ invoiceFailed: false, lightningUnavailable: false });
+    patchShop({ invoiceError: null });
     const link = await fetchShopPayLink(target);
     if (generationRef.current !== generation || invoiceLoadRef.current !== load) {
       return;
     }
     if (link.kind !== 'payment' || !namesPayment(link.request, payment.id, payment.sats)) {
-      patchShop({ invoiceFailed: true });
+      patchShop({ invoiceError: link.kind === 'error' ? 'failed' : 'expired' });
       return;
     }
     await loadShopInvoice(target, link.request, payment, generation);
@@ -665,8 +678,7 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
         windowEndsAt,
         request,
         invoice: null,
-        invoiceFailed: request === null,
-        lightningUnavailable: false,
+        invoiceError: request === null ? 'failed' : null,
         paymentStatus: 'open',
         final: false,
       });
@@ -1054,12 +1066,18 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
       ? shop.invoice
       : null;
   const shopInvoiceExpired = shop !== null && shop.invoice !== null && shopInvoice === null;
-  const shopRetry =
-    shop !== null && shopInvoice === null && (shop.invoiceFailed || shop.lightningUnavailable);
-  const shopRequest = shopOpen ? shop.request : null;
+  const shopError = shop === null || shopInvoice !== null ? null : shop.invoiceError;
+  // The api starts nothing new in the last seconds of a window: then Try again cannot help, and
+  // no wallet can begin with another method either.
+  const shopTooLate =
+    shop !== null &&
+    shop.windowEndsAt !== null &&
+    shopError === 'expired' &&
+    shopWindowLeft < SHOP_PAYMENT_LAST_START_MS;
+  const shopRequest = shopOpen && !shopTooLate ? shop.request : null;
   const shopRows =
     shopRequest !== null && Date.parse(shopRequest.quoteExpiresAt) > now
-      ? shopPayRows(shopRequest, shopInvoiceExpired || (shopRetry && shop.lightningUnavailable))
+      ? shopPayRows(shopRequest, shopInvoiceExpired || shopError === 'unavailable')
       : [];
   const scanNames = [...new Set(shopRows.flatMap((row) => row.names))];
 
@@ -1104,16 +1122,16 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
                 </p>
                 {shopOpen ? (
                   <>
-                    {shopRetry ? (
+                    {shopError !== null ? (
                       <p role="alert" className="text-center text-sm text-app-danger">
-                        {t(shop.invoiceFailed ? 'pay.failed' : 'pay.lightningUnavailable')}
+                        {t(shopTooLate ? 'pay.tooLate' : SHOP_INVOICE_ERROR_KEYS[shopError])}
                       </p>
                     ) : null}
                     <div className={`flex max-w-full flex-col gap-3 ${INVOICE_QR_PLATE_WIDTH}`}>
                       {shopInvoice !== null && showInvoiceQr ? (
                         <QrCode value={shopInvoice.pr} label={t('pay.invoiceQr')} />
                       ) : null}
-                      {shopRetry ? (
+                      {shopTooLate ? null : shopError !== null ? (
                         <Button
                           type="button"
                           className="w-full"

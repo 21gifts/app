@@ -3349,23 +3349,77 @@ describe('PayLinkScreen ways to pay', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it.each(['TEMPORARILY_UNAVAILABLE', 'RATE_LIMITED'])(
-    'shows the invoice error on %s and lets Try again ask once',
-    async (code) => {
-      vi.spyOn(Date, 'now').mockReturnValue(FIXED);
-      const calls = mockOffers(
-        [() => Response.json(shopPayLink({ methods: ALL_METHODS }))],
-        [() => ocpError(code, 503, 1), () => detailsAnswer()],
-      );
-      renderWithLocale(<PayLinkScreen lightning={ADA} />);
-      expect((await screen.findByRole('alert')).textContent).toBe('Could not create the invoice.');
-      expect(calls.details()).toHaveLength(1);
-      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-      expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
-      expect(screen.queryByRole('alert')).toBeNull();
-      expect(calls.links()).toBe(2);
-    },
-  );
+  it.each([
+    [
+      'TEMPORARILY_UNAVAILABLE',
+      'A payment may already be on its way. Wait a moment, then try again.',
+    ],
+    ['RATE_LIMITED', 'Too many attempts. Wait a moment, then try again.'],
+    ['INTERNAL_ERROR', 'Could not create the invoice.'],
+  ])('says why there is no invoice on %s and lets Try again ask once', async (code, sentence) => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    const calls = mockOffers(
+      [() => Response.json(shopPayLink({ methods: ALL_METHODS }))],
+      [() => ocpError(code, 503, 1), () => detailsAnswer()],
+    );
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    expect((await screen.findByRole('alert')).textContent).toBe(sentence);
+    expect(rows()).toHaveLength(7);
+    expect(calls.details()).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(calls.links()).toBe(2);
+  });
+
+  it('offers nothing to start in the last 30 seconds of the window', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(FIXED + 270_000);
+    const calls = mockOffers(
+      [() => Response.json(shopPayLink({ methods: ALL_METHODS }))],
+      [() => ocpError('PAYMENT_NOT_PENDING', 404)],
+    );
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    // With exactly 30 seconds left the api still starts a payment, so asking again can help.
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not create the invoice.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(rows()).toHaveLength(7);
+    now.mockReturnValue(FIXED + 270_001);
+    await waitFor(
+      () => {
+        expect(screen.getByRole('alert').textContent).toBe(
+          'Not enough time is left for this payment. A new one is needed.',
+        );
+      },
+      { timeout: 3_000 },
+    );
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.queryByRole('button', PAY)).toBeNull();
+    expect(screen.queryByText(/scan the sticker/)).toBeNull();
+    expect(rows()).toEqual([]);
+    expect(screen.getByText('Waiting for payment…')).toBeTruthy();
+    expect(calls.details()).toHaveLength(2);
+  });
+
+  it('claims no lack of time for a payment whose window end it does not know', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    mockShopFetch(async (input) => {
+      const url = String(input);
+      if (url === '/pay/ada/payment') {
+        return Response.json({ payment: 'p1' });
+      }
+      if (isAdaLink(url)) {
+        return Response.json(shopPayLink());
+      }
+      if (url === detailUrl()) {
+        return ocpError('PAYMENT_NOT_PENDING', 404);
+      }
+      return url.startsWith('/lnurlp/wait/') ? pending() : Response.json(profile);
+    });
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    await enterAmount();
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not create the invoice.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
 
   it.each([
     ['another shop', { id: 'bob' }],

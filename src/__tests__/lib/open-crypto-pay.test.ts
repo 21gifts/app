@@ -190,6 +190,24 @@ describe('fetchOcpInvoice', () => {
     }
   });
 
+  it('reads the description hash of an invoice that is not of our own making', async () => {
+    // Two of the published examples of BOLT 11 ("… the whole list of things is hashed"), with the
+    // hash before and after the payment hash. Their description is the text that is hashed.
+    const description =
+      'One piece of chocolate cake, one icecream cone, one pickle, one slice of swiss cheese, one slice of salami, one lollypop, one piece of cherry pie, one sausage, one cupcake, and one slice of watermelon';
+    for (const pr of [
+      'lnbc20m1pvjluezhp58yjmdan79s6qqdhdzgynm4zwqd5d7xmw5fk98klysy043l2ahrqspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqfppj3a24vwu6r8ejrss3axul8rxldph2q7z9kmrgvr7xlaqm47apw3d48zm203kzcq357a4ls9al2ea73r8jcceyjtya6fu5wzzpe50zrge6ulk4nvjcpxlekvmxl6qcs9j3tz0469gq5g658y',
+      'lnbc20m1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqhp58yjmdan79s6qqdhdzgynm4zwqd5d7xmw5fk98klysy043l2ahrqscc6gd6ql3jrc5yzme8v4ntcewwz5cnw92tz0pc8qcuufvq7khhr8wpald05e92xw006sq94mg8v2ndf4sefvf9sygkshp5zfem29trqq2yxxz7',
+    ]) {
+      stubFetch(async () => Response.json({ ...DETAILS, amount: '0.02', pr }));
+      expect(await fetchOcpInvoice({ ...request, metadata: description })).toMatchObject({
+        kind: 'invoice',
+        pr,
+      });
+      expect(await fetchOcpInvoice({ ...request, metadata: `${description}.` })).toEqual(NO_CODE);
+    }
+  });
+
   it('refuses an invoice that does not commit to the metadata of the pay request', async () => {
     const filler = 'q'.repeat(110);
     for (const pr of [

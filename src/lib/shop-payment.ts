@@ -88,18 +88,22 @@ type ShopInvoiceRead =
   | { kind: 'invoice'; pr: string; expiresAt: string }
   | { kind: 'unavailable' }
   | { kind: 'failed' }
+  /** `TEMPORARILY_UNAVAILABLE`: the api may already have seen a payment, so it names no invoice. */
+  | { kind: 'busy' }
+  /** `RATE_LIMITED`: too many requests. */
+  | { kind: 'limited' }
   /** The callback answered an invoice for other sats than the page shows. */
   | { kind: 'other-sats' }
-  /** The quote expired or its payment is no longer pending: read the pay link again. */
+  /** The quote expired or its payment is no longer pending. */
   | { kind: 'expired' };
 
 /**
  * What `fetchShopInvoice` returns, with the pay request it used last:
- * `unavailable` means that Lightning cannot pay under that request's quote.
+ * `unavailable` means that Lightning cannot pay under that request's quote,
+ * and `expired` that the payment gets no invoice any more, also not under the
+ * quote of a pay link that was read again.
  */
-export type ShopInvoice = Exclude<ShopInvoiceRead, { kind: 'expired' }> & {
-  request: ShopPayRequest;
-};
+export type ShopInvoice = ShopInvoiceRead & { request: ShopPayRequest };
 
 /** Outcome of `POST /pay/:username/payment`. */
 export type ShopPaymentStart =
@@ -262,8 +266,18 @@ export async function fetchShopPayLink(shop: ShopPayTarget, held = false): Promi
   return { kind: 'error' };
 }
 
-/** Codes of the callback after which the pay request is fetched again. */
-const EXPIRED_CODES: readonly (string | null)[] = ['QUOTE_EXPIRED', 'PAYMENT_NOT_PENDING'];
+/** Codes of the callback with a meaning of their own; every other answer is `failed`. */
+const INVOICE_ERROR_KINDS: ReadonlyMap<
+  string | null,
+  'unavailable' | 'busy' | 'limited' | 'expired'
+> = new Map([
+  ['METHOD_UNAVAILABLE', 'unavailable'],
+  ['TEMPORARILY_UNAVAILABLE', 'busy'],
+  ['RATE_LIMITED', 'limited'],
+  // After these two the pay request is fetched again.
+  ['QUOTE_EXPIRED', 'expired'],
+  ['PAYMENT_NOT_PENDING', 'expired'],
+]);
 
 /** One read of the Lightning detail; the invoice must be for the sats the page shows. */
 async function readInvoice(request: ShopPayRequest, sats: number): Promise<ShopInvoiceRead> {
@@ -276,10 +290,7 @@ async function readInvoice(request: ShopPayRequest, sats: number): Promise<ShopI
       ? { kind: 'invoice', pr: answer.pr, expiresAt: answer.expiresAt }
       : { kind: 'other-sats' };
   }
-  if (answer.code === 'METHOD_UNAVAILABLE') {
-    return { kind: 'unavailable' };
-  }
-  return { kind: EXPIRED_CODES.includes(answer.code) ? 'expired' : 'failed' };
+  return { kind: INVOICE_ERROR_KINDS.get(answer.code) ?? 'failed' };
 }
 
 /**
@@ -293,9 +304,11 @@ async function readInvoice(request: ShopPayRequest, sats: number): Promise<ShopI
  * @param sats - The sats the page shows; the invoice must be for exactly these.
  * @returns `invoice` with the BOLT11 and its deadline, `unavailable` when
  *   Lightning cannot pay under this quote, `other-sats` when the payment's
- *   invoice is for other sats than the page shows, or `failed` when the invoice
- *   could not be read (also while the api is temporarily unavailable or limits
- *   the rate); each with the pay request used last. Never throws.
+ *   invoice is for other sats than the page shows, `busy` for
+ *   `TEMPORARILY_UNAVAILABLE`, `limited` for `RATE_LIMITED`, `expired` when the
+ *   payment gets no invoice any more (the pay link names no payment or another
+ *   one, or the new quote is refused too), or `failed` when the invoice or the
+ *   pay link could not be read; each with the pay request used last. Never throws.
  */
 export async function fetchShopInvoice(
   shop: ShopPayTarget,
@@ -307,13 +320,13 @@ export async function fetchShopInvoice(
     return { ...first, request };
   }
   const link = await fetchShopPayLink(shop);
-  if (link.kind !== 'payment' || !namesPayment(link.request, request.payment, sats)) {
+  if (link.kind === 'error') {
     return { kind: 'failed', request };
   }
-  const second = await readInvoice(link.request, sats);
-  return second.kind === 'expired'
-    ? { kind: 'failed', request: link.request }
-    : { ...second, request: link.request };
+  if (link.kind === 'none' || !namesPayment(link.request, request.payment, sats)) {
+    return { kind: 'expired', request };
+  }
+  return { ...(await readInvoice(link.request, sats)), request: link.request };
 }
 
 /**

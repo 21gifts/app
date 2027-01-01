@@ -390,6 +390,24 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/pl:shop-invoice-busy",
+    "label": "/pl shop-invoice-busy",
+    "visual": "state-pl-shop-invoice-busy",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/pl:shop-invoice-limited",
+    "label": "/pl shop-invoice-limited",
+    "visual": "state-pl-shop-invoice-limited",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/pl:shop-too-late",
+    "label": "/pl shop-too-late",
+    "visual": "state-pl-shop-too-late",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/pl:shop-invoice-loading",
     "label": "/pl shop-invoice-loading",
     "visual": "state-pl-shop-invoice-loading",

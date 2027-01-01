@@ -3431,7 +3431,7 @@ test.describe('screen baselines', () => {
     await fulfillRateDay(page);
     await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
     await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
-    await stubShopPayment(page, { charge: true, detailFails: true });
+    await stubShopPayment(page, { charge: true, detailFails: 'INTERNAL_ERROR' });
     await page.goto(
       `/pl?lightning=${'LNURL1DP68GURN8GHJ7V339ENKJEN5WVHJUAM9D3KZ66MWDAMKUTMVDE6HYMRS9ASKGCGMXDMGQ'}`,
     );
@@ -3448,6 +3448,76 @@ test.describe('screen baselines', () => {
     await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
     await expect(page.getByRole('img', { name: 'Bitcoin invoice' })).toHaveCount(0);
     await shotScreen(page, 'state-pl-shop-invoice-failed');
+  });
+
+  test('screen /pl shop-invoice-busy', async ({ page }) => {
+    await fulfillRateDay(page);
+    await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
+    await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
+    await stubShopPayment(page, { charge: true, detailFails: 'TEMPORARILY_UNAVAILABLE' });
+    await page.goto(
+      `/pl?lightning=${'LNURL1DP68GURN8GHJ7V339ENKJEN5WVHJUAM9D3KZ66MWDAMKUTMVDE6HYMRS9ASKGCGMXDMGQ'}`,
+    );
+    await expect(page.getByText('Waiting for payment…')).toBeVisible();
+    await expect(
+      page.getByText('A payment may already be on its way. Wait a moment, then try again.'),
+    ).toBeVisible();
+    await expect(page.getByText("₿238'093")).toBeVisible();
+    // The till stored no figure, so the amount shows the current spot.
+    await expect(page.getByText('$238.09', { exact: true })).toBeVisible();
+    await expect(page.getByText('USDT, USDC', { exact: true })).toHaveCount(6);
+    await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toHaveCount(
+      0,
+    );
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    await expect(page.getByRole('img', { name: 'Bitcoin invoice' })).toHaveCount(0);
+    await shotScreen(page, 'state-pl-shop-invoice-busy');
+  });
+
+  test('screen /pl shop-invoice-limited', async ({ page }) => {
+    await fulfillRateDay(page);
+    await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
+    await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
+    await stubShopPayment(page, { charge: true, detailFails: 'RATE_LIMITED' });
+    await page.goto(
+      `/pl?lightning=${'LNURL1DP68GURN8GHJ7V339ENKJEN5WVHJUAM9D3KZ66MWDAMKUTMVDE6HYMRS9ASKGCGMXDMGQ'}`,
+    );
+    await expect(page.getByText('Waiting for payment…')).toBeVisible();
+    await expect(page.getByText('Too many attempts. Wait a moment, then try again.')).toBeVisible();
+    await expect(page.getByText("₿238'093")).toBeVisible();
+    // The till stored no figure, so the amount shows the current spot.
+    await expect(page.getByText('$238.09', { exact: true })).toBeVisible();
+    await expect(page.getByText('USDT, USDC', { exact: true })).toHaveCount(6);
+    await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toHaveCount(
+      0,
+    );
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    await expect(page.getByRole('img', { name: 'Bitcoin invoice' })).toHaveCount(0);
+    await shotScreen(page, 'state-pl-shop-invoice-limited');
+  });
+
+  test('screen /pl shop-too-late', async ({ page }) => {
+    await fulfillRateDay(page);
+    await page.clock.install({ time: new Date('2026-09-24T12:04:00.000Z') });
+    await page.clock.pauseAt(new Date('2026-09-24T12:04:40.000Z'));
+    await stubShopPayment(page, { charge: true });
+    await page.goto(
+      `/pl?lightning=${'LNURL1DP68GURN8GHJ7V339ENKJEN5WVHJUAM9D3KZ66MWDAMKUTMVDE6HYMRS9ASKGCGMXDMGQ'}`,
+    );
+    await expect(page.getByText('Waiting for payment…')).toBeVisible();
+    await expect(
+      page.getByText('Not enough time is left for this payment. A new one is needed.'),
+    ).toBeVisible();
+    await expect(page.getByText('0:20 left')).toBeVisible();
+    await expect(page.getByText("₿238'093")).toBeVisible();
+    await expect(page.getByText('$238.09', { exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toHaveCount(
+      0,
+    );
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(page.getByRole('img', { name: 'Bitcoin invoice' })).toHaveCount(0);
+    await shotScreen(page, 'state-pl-shop-too-late');
   });
 
   test('screen /pl shop-invoice-loading', async ({ page }) => {
