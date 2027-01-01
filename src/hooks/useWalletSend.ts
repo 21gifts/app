@@ -9,11 +9,11 @@ import { encodeLnurl } from '@/lib/lnurl';
 import { lnurlPayAddress } from '@/lib/pay-link';
 import { committedFiatFigure, type FiatCode } from '@/lib/committed-fiat';
 import {
+  ocpPriceSats,
   waitOcpStatus,
   type OcpDetails,
   type OcpPayRequest,
   type OcpWalletMethod,
-  ocpPriceSats,
 } from '@/lib/open-crypto-pay';
 import { fetchMemberSparkInvoice, fetchShopChargeFiat, fetchShopChargeInvoice } from '@/lib/pos';
 import { visualPin } from '@/lib/visual-pin';
@@ -35,11 +35,7 @@ import { reportPaymentFailure, type PayFlow, type PayReason } from '@/lib/wallet
 import { canUnlockWallet } from '@/lib/wallet/wallet-phrase';
 import { needsWalletSetup } from '@/lib/wallet/wallet-setup';
 import { useAuthStore } from '@/stores/auth-store';
-import {
-  updateOcpPayment,
-  useOcpPaymentStore,
-  type OcpPayment,
-} from '@/stores/ocp-payment-store';
+import { updateOcpPayment, useOcpPaymentStore, type OcpPayment } from '@/stores/ocp-payment-store';
 import { useWalletStore } from '@/stores/wallet-store';
 import type { OnchainSpeed, WalletPayRequest, WalletTarget } from '@/lib/wallet/wallet-sdk';
 import {
@@ -529,6 +525,7 @@ function visualState(name: string | null): WalletSendState | null {
       statusUrl: null,
       amountSats: fixture.fixedAmountSats,
       recipient: ocpMerchant,
+      figure: { code: 'USD', amount: '7.00' },
       startedAt: 0,
       state: paymentState,
       reportedAgain: false,
@@ -1724,6 +1721,7 @@ export function useWalletSend(): UseWalletSendResult {
           statusUrl: details.statusUrl,
           amountSats: details.amountSats,
           recipient: merchantOf(offer),
+          figure: offer.chargeFigure ?? null,
         },
         send,
       ).then((outcome) => {
@@ -1947,7 +1945,11 @@ export function useWalletSend(): UseWalletSendResult {
     busy:
       pinned === null
         ? busy
-        : pinSending || pinBusy || pin === 'send-ocp-method-busy' || pin === 'send-confirm-onchain-renewing' || pinWait !== null,
+        : pinSending ||
+          pinBusy ||
+          pin === 'send-ocp-method-busy' ||
+          pin === 'send-confirm-onchain-renewing' ||
+          pinWait !== null,
     sending: pinned === null ? sending : pinSending,
     walletWait: pinned === null ? liveWait : pinWait,
     retryWallet,

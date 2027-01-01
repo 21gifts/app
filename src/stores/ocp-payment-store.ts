@@ -26,6 +26,8 @@ const ocpPaymentSchema = z.object({
   amountSats: z.number().int().positive(),
   /** The shop as the payer saw it. */
   recipient: z.string(),
+  /** Fiat the payer confirmed with the amount, when the shop stored or named one. */
+  figure: z.object({ code: z.enum(['USD', 'CHF', 'EUR', 'PHP']), amount: z.string() }).nullable(),
   /** When the send started (epoch ms). */
   startedAt: z.number(),
   /**
@@ -50,8 +52,7 @@ export type OcpPayment = z.infer<typeof ocpPaymentSchema>;
 export const useOcpPaymentStore = create<{ payments: OcpPayment[] }>(() => ({ payments: [] }));
 
 function kept(payment: OcpPayment): boolean {
-  const finished =
-    payment.dismissed || payment.state === 'accepted' || payment.state === 'unsent';
+  const finished = payment.dismissed || payment.state === 'accepted' || payment.state === 'unsent';
   return !finished || Date.now() - payment.startedAt < KEEP_MS;
 }
 

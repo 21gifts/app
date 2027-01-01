@@ -18,7 +18,11 @@ import {
   type OcpPayRequest,
   type OcpWalletMethod,
 } from '@/lib/open-crypto-pay';
-import { getWalletPayment, refreshWallet, type WalletSendResult } from '@/lib/wallet/wallet-service';
+import {
+  getWalletPayment,
+  refreshWallet,
+  type WalletSendResult,
+} from '@/lib/wallet/wallet-service';
 import {
   addOcpPayment,
   readOcpPayments,

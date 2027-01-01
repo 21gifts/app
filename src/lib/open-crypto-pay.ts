@@ -320,9 +320,7 @@ export async function fetchOcpPayRequest(payUrl: string): Promise<OcpScan> {
   if (answer === 'timeout') {
     return { kind: 'timeout' };
   }
-  return (
-    (answer === 'failed' ? null : readOcpPayLink(answer.ok, answer.body)) ?? { kind: 'none' }
-  );
+  return (answer === 'failed' ? null : readOcpPayLink(answer.ok, answer.body)) ?? { kind: 'none' };
 }
 
 /** Transaction details the wallet has checked and can pay. */

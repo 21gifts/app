@@ -17,11 +17,7 @@ const PLAIN_ADDRESS_BYTES = 35;
  */
 export function isPlainSparkAddress(text: string): boolean {
   const address = readBech32(text);
-  if (
-    address === null ||
-    address.checksum !== BECH32M ||
-    !MAINNET_PREFIXES.includes(address.hrp)
-  ) {
+  if (address === null || address.checksum !== BECH32M || !MAINNET_PREFIXES.includes(address.hrp)) {
     return false;
   }
   const bytes = bech32Bytes(address.words);
