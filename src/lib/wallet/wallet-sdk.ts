@@ -552,8 +552,8 @@ export interface WalletConnection {
    */
   getInfo(options?: { ensureSynced?: boolean }): Promise<WalletInfo>;
   /**
-   * Starts a sync now. One that succeeds reports `synced` before this resolves;
-   * one that fails inside the SDK may resolve too, without that event.
+   * Starts a sync now. Only the `synced` event says that one succeeded: this
+   * may resolve before the event, and after a sync that failed without it.
    *
    * @returns Resolves once the sync has ended.
    */
