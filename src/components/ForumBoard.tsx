@@ -1169,7 +1169,6 @@ export function ForumBoard({
         follow();
       }
       if (wasFollowing && !scroller.hasAttribute(SCROLL_FOLLOW_ATTR)) {
-        listArrived = false;
         restBeforeList.current = listPending
           ? { from: restTop.current, placed: scroller.scrollTop }
           : null;
@@ -1200,6 +1199,11 @@ export function ForumBoard({
     const foldObserver = new ResizeObserver(() => {
       const moving = liveTarget();
       const outerGlides = listArrived || scroller.hasAttribute(SCROLL_FOLLOW_ATTR);
+      // The glide of a list that has just arrived starts with this first measurement (`AutoHeight`
+      // watches longer, so it hears the new height first). Until then the end of another move, such
+      // as the fold opening, must not take that glide for someone else's: the page would stay where
+      // the still short fold stopped it.
+      listArrived = false;
       if (moving !== null && movingIntoPlace(moving, null, outerGlides)) {
         scroller.toggleAttribute(SCROLL_FOLLOW_ATTR, true);
         follow();

@@ -9000,6 +9000,90 @@ describe('reply form size', () => {
     globalThis.ResizeObserver = previous;
   });
 
+  it('follows a list whose height is measured only after the fold has ended', () => {
+    const watches: { onResize: ResizeObserverCallback; observed: Element[] }[] = [];
+    class FakeResizeObserver {
+      readonly entry: { onResize: ResizeObserverCallback; observed: Element[] };
+
+      constructor(onResize: ResizeObserverCallback) {
+        this.entry = { onResize, observed: [] };
+        watches.push(this.entry);
+      }
+
+      observe(target: Element): void {
+        this.entry.observed.push(target);
+      }
+
+      disconnect(): void {}
+
+      unobserve(): void {}
+    }
+    const previous = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+    const board = (expandedId: string | null, replies: ForumMessage[] | null) => (
+      <AppShell mode="fill">
+        <ForumBoard
+          messages={[SAMPLE]}
+          error={false}
+          loading={false}
+          posting={false}
+          draft=""
+          onDraftChange={() => undefined}
+          onPost={() => undefined}
+          onRetry={() => undefined}
+          formError={null}
+          {...idleProps}
+          expandedId={expandedId}
+          replies={replies}
+          repliesLoading={expandedId !== null && replies === null}
+          {...modeProps('all')}
+        />
+      </AppShell>
+    );
+    const view = renderWithLocale(board(null, null));
+    const port = document.querySelector('[data-scrollport]') as HTMLElement;
+    view.rerender(board('m1', null));
+    expect(port.hasAttribute(SCROLL_FOLLOW_ATTR)).toBe(true);
+    // The list arrives while the fold still opens, and the fold ends before the browser has
+    // measured the list.
+    view.rerender(board('m1', [{ ...SAMPLE, id: 'r1', name: 'Bob', text: 'Hi', sats: 0 }]));
+    const form = screen.getByLabelText('Your reaction').closest('form') as HTMLFormElement;
+    const fold = form.closest('[data-collapse]') as HTMLElement;
+    act(() => {
+      fold.dispatchEvent(new Event(MOTION_SETTLE_EVENT, { bubbles: true }));
+    });
+    fold.setAttribute('data-collapse', 'open');
+    expect(port.hasAttribute(SCROLL_FOLLOW_ATTR)).toBe(false);
+    // Now it is measured, and the replies block glides to its height: still this list's move.
+    const block = fold.querySelector('[data-auto-height]') as HTMLElement;
+    block.toggleAttribute('data-gliding', true);
+    const measure = (): void => {
+      const watch = watches.findLast((entry) => entry.observed.includes(fold));
+      act(() => {
+        watch?.onResize([], {} as ResizeObserver);
+      });
+    };
+    // The short fold stopped the page here (jsdom: a reveal moves the port by its 12px margin).
+    port.scrollTop = 20;
+    port.dispatchEvent(new Event('scroll'));
+    measure();
+    expect(port.hasAttribute(SCROLL_FOLLOW_ATTR)).toBe(true);
+    expect(port.scrollTop).toBe(32);
+    act(() => {
+      block.dispatchEvent(new Event(MOTION_SETTLE_EVENT, { bubbles: true }));
+    });
+    block.toggleAttribute('data-gliding', false);
+    expect(port.hasAttribute(SCROLL_FOLLOW_ATTR)).toBe(false);
+    // A later glide of the block (a reply above opens its own controls) leaves the page alone.
+    port.scrollTop = 20;
+    port.dispatchEvent(new Event('scroll'));
+    block.toggleAttribute('data-gliding', true);
+    measure();
+    expect(port.scrollTop).toBe(20);
+    view.unmount();
+    globalThis.ResizeObserver = previous;
+  });
+
   it('scrolls again when the open reply form changes size', () => {
     const observed: Element[] = [];
     let disconnected = false;
