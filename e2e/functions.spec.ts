@@ -8279,6 +8279,47 @@ test("Function: scaleDecimalTo8 — the pay link's bitcoin amount is the till's 
   expect(profiles.filter((url) => new URL(url).pathname === '/pay/ada')).toHaveLength(1);
 });
 
+test('Function: pricesCharge — a till charge typed as PHP 12.00 shows that figure and its invoice', async ({
+  page,
+}) => {
+  await stubWalletLocationAssign(page);
+  await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
+  await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
+  const profiles = recordRequests(page, '/pay/ada');
+  await stubShopPayment(page, { charge: true, chargeFiat: { code: 'PHP', amount: '12.00' } });
+  await page.goto(`/pl?lightning=${ADA_LNURL}`);
+  await expect(page.getByText('Waiting for payment…')).toBeVisible();
+  await expect(page.getByText('₱12.00')).toBeVisible();
+  await expect(page.getByText("₿238'093")).toBeVisible();
+  const pay = page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' });
+  await expect(pay).toBeEnabled();
+  await pay.click();
+  await expect
+    .poll(() => recordedWalletAssign(page))
+    .toBe(`lightning:${shopPaymentInvoice(238_093)}`);
+  // The prices agree, so the pay profile is read only once.
+  expect(profiles.filter((url) => new URL(url).pathname === '/pay/ada')).toHaveLength(1);
+});
+
+test('Function: namesPayment — Try again keeps a payment whose price is in fiat', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
+  await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
+  const details = recordRequests(page, '/lnurlp/cb/ada?');
+  await stubShopPayment(page, {
+    charge: true,
+    chargeFiat: { code: 'PHP', amount: '12.00' },
+    detailFails: true,
+  });
+  await page.goto(`/pl?lightning=${ADA_LNURL}`);
+  await expect(page.getByText('Could not create the invoice.')).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  // The pay link names no sats, and the page still asks for this payment's invoice.
+  await expect.poll(() => details.length).toBe(2);
+  await expect(page.getByText('₱12.00')).toBeVisible();
+});
+
 test("Function: fetchShopInvoice — Pay opens the callback's invoice, never a mint", async ({
   page,
 }) => {

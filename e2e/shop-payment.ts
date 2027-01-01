@@ -173,6 +173,8 @@ async function pageNow(page: Page): Promise<number> {
  *   `version=2&quote=q1&method=Lightning&asset=BTC` before 12:05, and an error
  *   with its `code` otherwise. Its invoice is `shopPaymentInvoice` for the pay
  *   link's sats and ends at 12:05.
+ * - `chargeFiat` is the pair typed at the till, such as PHP `12.00`: the charge
+ *   carries it, and the pay link's price is that figure instead of bitcoin.
  * - `lightningUnavailable` marks Lightning as not available.
  * - `GET /lnurlp/wait/p1` answers the current entry of `waits`; a `since` equal
  *   to its `paymentStatus` moves to the next entry, held until the page's clock
@@ -193,6 +195,7 @@ export async function stubShopPayment(
     paymentStatus?: string;
     status?: string;
     charge?: boolean;
+    chargeFiat?: { code: string; amount: string };
     payLinkPayment?: string;
     posts?: ShopPostAnswer[];
     lightningOnly?: boolean;
@@ -267,7 +270,15 @@ export async function stubShopPayment(
           username: 'ada',
           minSats: till ? TILL_SATS : 1,
           maxSats: till ? TILL_SATS : 100000000,
-          charge: till ? { id: 'chg-1', amountSats: TILL_SATS, expiresAt: WINDOW_END } : null,
+          charge: till
+            ? {
+                id: 'chg-1',
+                amountSats: TILL_SATS,
+                expiresAt: WINDOW_END,
+                amountCurrency: options.chargeFiat?.code ?? null,
+                amount: options.chargeFiat?.amount ?? null,
+              }
+            : null,
         }),
       });
     },
@@ -298,7 +309,14 @@ export async function stubShopPayment(
         callback: 'https://21.gifts/lnurlp/cb/ada',
         metadata: METADATA,
         quote: { id: 'q1', expiration: WINDOW_END, payment: options.payLinkPayment ?? 'p1' },
-        requestedAmount: { asset: 'BTC', amount: btcAmount(openedSats ?? TILL_SATS) },
+        requestedAmount:
+          options.chargeFiat !== undefined && openedSats === null
+            ? {
+                asset: options.chargeFiat.code,
+                amount: options.chargeFiat.amount.replace(/\.?0+$/, ''),
+                typedAmount: options.chargeFiat.amount,
+              }
+            : { asset: 'BTC', amount: btcAmount(openedSats ?? TILL_SATS) },
         methods: payMethods({
           lightning: options.lightningUnavailable !== true,
           lightningOnly: options.lightningOnly === true,

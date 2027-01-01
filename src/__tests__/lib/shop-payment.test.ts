@@ -3,7 +3,9 @@ import { shopInvoice } from '@/__tests__/shop-invoice';
 import {
   fetchShopInvoice,
   fetchShopPayLink,
+  namesPayment,
   openShopPayment,
+  pricesCharge,
   SHOP_PAYMENT_START_TIMEOUT_MS,
   type ShopPayRequest,
   waitShopPayment,
@@ -36,7 +38,19 @@ const REQUEST: ShopPayRequest = {
   quoteExpiresAt: EXPIRATION,
   payment: 'p1',
   amountSats: 21_000,
+  fiatPrice: null,
   methods: [{ method: 'Lightning', assets: ['BTC'] }],
+};
+
+/** The same payment priced at the till as PHP 12.00. */
+const PESO_AMOUNT = {
+  ...OPEN_AMOUNT,
+  requestedAmount: { asset: 'PHP', amount: '12', typedAmount: '12.00' },
+};
+const PESO_REQUEST: ShopPayRequest = {
+  ...REQUEST,
+  amountSats: null,
+  fiatPrice: { code: 'PHP', scaled: 1_200_000_000n },
 };
 
 const STABLECOINS = [{ asset: 'USDT' }, { asset: 'USDC' }];
@@ -170,9 +184,27 @@ describe('fetchShopPayLink', () => {
     }
   });
 
-  it('reports a pay request without a readable bitcoin price, and another version, as an error', async () => {
+  it('reads a price typed in fiat at the till, which names no sats', async () => {
+    stubFetch(async () => Response.json(PESO_AMOUNT));
+    expect(await fetchShopPayLink(SHOP)).toEqual({ kind: 'payment', request: PESO_REQUEST });
+    for (const code of ['USD', 'CHF', 'EUR']) {
+      stubFetch(async () =>
+        Response.json({ ...OPEN_AMOUNT, requestedAmount: { asset: code, amount: '0.5' } }),
+      );
+      const link = await fetchShopPayLink(SHOP);
+      expect(link.kind === 'payment' ? link.request.fiatPrice : null).toEqual({
+        code,
+        scaled: 50_000_000n,
+      });
+    }
+  });
+
+  it('reports a pay request without a readable price, and another version, as an error', async () => {
     for (const patch of [
-      { requestedAmount: { asset: 'USD', amount: '12.5' } },
+      { requestedAmount: { asset: 'GBP', amount: '12.5' } },
+      { requestedAmount: { asset: 'PHP', amount: 'much' } },
+      { requestedAmount: { asset: 'PHP', amount: 12 } },
+      { requestedAmount: { asset: 'PHP', amount: '0' } },
       { requestedAmount: { asset: 'BTC', amount: 'much' } },
       { requestedAmount: { asset: 'BTC', amount: 0.00021 } },
       { requestedAmount: { asset: 'BTC', amount: '0' } },
@@ -224,12 +256,38 @@ describe('fetchShopPayLink', () => {
   });
 });
 
+describe('pricesCharge', () => {
+  const charge = { amountSats: 21_000, amountCurrency: 'PHP', amount: '12.00' };
+
+  it('compares the sats of a price in bitcoin', () => {
+    expect(pricesCharge(REQUEST, charge)).toBe(true);
+    expect(pricesCharge(REQUEST, { ...charge, amountSats: 21_001 })).toBe(false);
+  });
+
+  it('compares the typed currency and figure of a price in fiat, without trailing zeros', () => {
+    expect(pricesCharge(PESO_REQUEST, charge)).toBe(true);
+    expect(pricesCharge(PESO_REQUEST, { ...charge, amount: '12.01' })).toBe(false);
+    expect(pricesCharge(PESO_REQUEST, { ...charge, amountCurrency: 'USD' })).toBe(false);
+    expect(pricesCharge(PESO_REQUEST, { ...charge, amount: null })).toBe(false);
+  });
+});
+
+describe('namesPayment', () => {
+  it('asks for the same payment, and for the same sats when the price names them', () => {
+    expect(namesPayment(REQUEST, 'p1', 21_000)).toBe(true);
+    expect(namesPayment(REQUEST, 'p1', 21_001)).toBe(false);
+    expect(namesPayment(REQUEST, 'p2', 21_000)).toBe(false);
+    expect(namesPayment(PESO_REQUEST, 'p1', 21_000)).toBe(true);
+    expect(namesPayment(PESO_REQUEST, 'p2', 21_000)).toBe(false);
+  });
+});
+
 describe('fetchShopInvoice', () => {
   const CALL = `${CALLBACK}?version=2&quote=q1&method=Lightning&asset=BTC`;
 
   it('reads the invoice with its deadline, and refuses one for other sats than the payment', async () => {
     const mock = stubFetch(async () => details());
-    expect(await fetchShopInvoice(SHOP, REQUEST)).toEqual({
+    expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({
       kind: 'invoice',
       pr: INVOICE,
       expiresAt: INVOICE_EXPIRY,
@@ -237,18 +295,40 @@ describe('fetchShopInvoice', () => {
     });
     expect(String(mock.mock.calls[0]?.[0])).toBe(CALL);
     stubFetch(async () => details({ amount: '0.00022', pr: shopInvoice(22_000, METADATA) }));
-    expect(await fetchShopInvoice(SHOP, REQUEST)).toEqual({ kind: 'failed', request: REQUEST });
+    expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({
+      kind: 'other-sats',
+      request: REQUEST,
+    });
+  });
+
+  it('takes the sats of a price in fiat from the invoice, also after an expired quote', async () => {
+    const answers = [errorV2('QUOTE_EXPIRED', 404), Response.json(PESO_AMOUNT), details()];
+    stubFetch(async () => answers.shift() ?? Response.error());
+    expect(await fetchShopInvoice(SHOP, PESO_REQUEST, 21_000)).toEqual({
+      kind: 'invoice',
+      pr: INVOICE,
+      expiresAt: INVOICE_EXPIRY,
+      request: PESO_REQUEST,
+    });
+    stubFetch(async () => details());
+    expect(await fetchShopInvoice(SHOP, PESO_REQUEST, 22_000)).toEqual({
+      kind: 'other-sats',
+      request: PESO_REQUEST,
+    });
   });
 
   it("refuses another shop's invoice for the same sats", async () => {
     stubFetch(async () => details({ pr: shopInvoice(21_000, '[["text/plain","Bob"]]') }));
-    expect(await fetchShopInvoice(SHOP, REQUEST)).toEqual({ kind: 'failed', request: REQUEST });
+    expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({
+      kind: 'failed',
+      request: REQUEST,
+    });
   });
 
   it('reports Lightning as unavailable without a call when the quote does not offer it', async () => {
     const mock = stubFetch(async () => details());
     const request = { ...REQUEST, methods: [{ method: 'Spark', assets: ['BTC'] }] };
-    expect(await fetchShopInvoice(SHOP, request)).toEqual({ kind: 'unavailable', request });
+    expect(await fetchShopInvoice(SHOP, request, 21_000)).toEqual({ kind: 'unavailable', request });
     expect(mock).not.toHaveBeenCalled();
   });
 
@@ -261,7 +341,7 @@ describe('fetchShopInvoice', () => {
     ];
     for (const [answer, kind] of cases) {
       const mock = stubFetch(async () => answer);
-      expect(await fetchShopInvoice(SHOP, REQUEST)).toEqual({ kind, request: REQUEST });
+      expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({ kind, request: REQUEST });
       expect(mock).toHaveBeenCalledTimes(1);
     }
   });
@@ -275,7 +355,7 @@ describe('fetchShopInvoice', () => {
         details(),
       ];
       const mock = stubFetch(async () => answers.shift() ?? Response.error());
-      expect(await fetchShopInvoice(SHOP, REQUEST)).toEqual({
+      expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({
         kind: 'invoice',
         pr: INVOICE,
         expiresAt: INVOICE_EXPIRY,
@@ -295,7 +375,7 @@ describe('fetchShopInvoice', () => {
         ? Response.json({ ...OPEN_AMOUNT, quote: { ...OPEN_AMOUNT.quote, id: 'q2' } })
         : errorV2('QUOTE_EXPIRED', 404),
     );
-    expect(await fetchShopInvoice(SHOP, REQUEST)).toEqual({
+    expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({
       kind: 'failed',
       request: { ...REQUEST, quoteId: 'q2' },
     });
@@ -311,7 +391,10 @@ describe('fetchShopInvoice', () => {
       const mock = stubFetch(async (input) =>
         String(input).startsWith('/') ? link() : errorV2('PAYMENT_NOT_PENDING', 404),
       );
-      expect(await fetchShopInvoice(SHOP, REQUEST)).toEqual({ kind: 'failed', request: REQUEST });
+      expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({
+        kind: 'failed',
+        request: REQUEST,
+      });
       expect(mock).toHaveBeenCalledTimes(2);
     }
   });

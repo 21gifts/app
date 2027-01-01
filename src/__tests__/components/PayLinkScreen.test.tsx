@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithLocale } from '@/__tests__/render-with-locale';
 import { shopInvoice } from '@/__tests__/shop-invoice';
 import { useFiatPreference } from '@/components/FiatPreferenceProvider';
@@ -918,6 +918,7 @@ function shopPayLink(
     method?: string;
     methods?: PayLinkMethod[];
     sats?: number;
+    price?: object;
   } = {},
 ): object {
   const methods: PayLinkMethod[] = options.methods ?? [
@@ -935,7 +936,7 @@ function shopPayLink(
       expiration: new Date(FIXED + (options.expiresInMs ?? 300_000)).toISOString(),
       payment: options.payment ?? 'p1',
     },
-    requestedAmount: { asset: 'BTC', amount: btcText(options.sats ?? 21) },
+    requestedAmount: options.price ?? { asset: 'BTC', amount: btcText(options.sats ?? 21) },
     methods: methods.map(([method, assets, available]) => ({
       method,
       available: available ?? true,
@@ -1142,6 +1143,92 @@ describe('PayLinkScreen shop payment', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Pay with a Bitcoin wallet app' }));
     });
     expect(hrefs).toEqual([`lightning:${shopInvoice(50, METADATA)}`]);
+  });
+
+  describe('with a till charge typed as PHP 12.00', () => {
+    const PRICE = { asset: 'PHP', amount: '12', typedAmount: '12.00' };
+
+    /** The profile of the charge, for the sats PHP 12.00 was worth when it was opened. */
+    function pesoProfile(sats: number): object {
+      return {
+        ...namedChargeProfile,
+        minSats: sats,
+        maxSats: sats,
+        charge: {
+          ...namedChargeProfile.charge,
+          amountSats: sats,
+          amountCurrency: 'PHP',
+          amount: '12.00',
+        },
+      };
+    }
+
+    /** Answers the profiles in turn (the last one repeats) and the details for `sats`. */
+    function mockPeso(profiles: object[], details: () => Response): () => number {
+      let read = 0;
+      mockShopFetch(async (input) => {
+        const url = String(input);
+        if (isAdaLink(url)) {
+          return Response.json(shopPayLink({ price: PRICE }));
+        }
+        if (url === DETAIL) {
+          return details();
+        }
+        if (url.startsWith('/lnurlp/wait/')) {
+          return pending();
+        }
+        if (url === '/pay/ada') {
+          read += 1;
+          return Response.json(profiles[Math.min(read, profiles.length) - 1]);
+        }
+        throw new Error(`unexpected ${url}`);
+      });
+      return () => read;
+    }
+
+    beforeEach(() => {
+      vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    });
+
+    it('shows the typed figure and the invoice of a pay request that names no sats', async () => {
+      const profiles = mockPeso([pesoProfile(21)], () => detailsAnswer());
+      renderWithLocale(<PayLinkScreen lightning={ADA} />, 'en', 'ch', 'USD');
+      expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
+      expect(screen.getByText('₱12.00')).toBeTruthy();
+      expect(screen.getByText('₿21')).toBeTruthy();
+      expect(screen.queryByText(/\$/)).toBeNull();
+      expect(profiles()).toBe(1);
+      const hrefs = captureHrefs(() => {
+        fireEvent.click(screen.getByRole('button', { name: 'Pay with a Bitcoin wallet app' }));
+      });
+      expect(hrefs).toEqual([`lightning:${SHOP_PR}`]);
+    });
+
+    it('asks for the invoice again with Try again', async () => {
+      const answers = [ocpError('TEMPORARILY_UNAVAILABLE', 503, 5)];
+      mockPeso([pesoProfile(21)], () => answers.shift() ?? detailsAnswer());
+      renderWithLocale(<PayLinkScreen lightning={ADA} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+      expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
+    });
+
+    it('loads the profile again when a new charge of the same figure is for other sats', async () => {
+      const profiles = mockPeso([pesoProfile(20), pesoProfile(21)], () => detailsAnswer());
+      renderWithLocale(<PayLinkScreen lightning={ADA} />);
+      expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
+      expect(screen.getByText('₿21')).toBeTruthy();
+      expect(screen.queryByText('₿20')).toBeNull();
+      expect(profiles()).toBe(2);
+    });
+
+    it('shows no invoice for other sats, and loads the profile only once for it', async () => {
+      const profiles = mockPeso([pesoProfile(20)], () => detailsAnswer());
+      renderWithLocale(<PayLinkScreen lightning={ADA} />);
+      expect((await screen.findByRole('alert')).textContent).toBe('Could not create the invoice.');
+      expect(profiles()).toBe(2);
+      expect(screen.queryByRole('img', { name: 'Bitcoin invoice' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toBeNull();
+    });
   });
 
   it('never shows a charge beside a pay request for other sats, and reloads only once per payment', async () => {
