@@ -335,6 +335,7 @@
       "src/app/verify",
       "src/app/wallet",
       "src/components/HeaderBalance.tsx",
+      "src/components/OcpPaymentStatus.tsx",
       "src/components/OpenReceive.tsx",
       "src/components/QrScanner.tsx",
       "src/components/ReceivedNotice.tsx",
@@ -369,12 +370,15 @@
       "src/hooks/useWalletSend.ts",
       "src/hooks/useWalletSetup.ts",
       "src/lib/bitcoin-address.ts",
+      "src/lib/bolt11.ts",
       "src/lib/gifts-address.ts",
       "src/lib/lnurl.ts",
       "src/lib/payment-link.ts",
+      "src/lib/spark-address.ts",
       "src/lib/tab-phrase.ts",
       "src/lib/wallet",
       "src/lib/wallet-return.ts",
+      "src/stores/ocp-payment-store.ts",
       "src/stores/wallet-store.ts"
     ],
     "shops": [
@@ -642,6 +646,7 @@
         "e2e/home-wallet.spec.ts",
         "e2e/wallet.spec.ts",
         "e2e/wallet-navigation.spec.ts",
+        "e2e/wallet-ocp.spec.ts",
         "e2e/wallet-pay.spec.ts",
         "e2e/wallet-setup.spec.ts",
         "e2e/wallet-ui.spec.ts"

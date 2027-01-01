@@ -486,7 +486,10 @@ function visualState(name: string | null): WalletSendState | null {
     },
   });
   const ocpMerchant = 'Example Store';
-  const ocpMethods = (methods: OcpWalletMethod[], gone: boolean): WalletSendState => ({
+  const ocpMethods = (
+    methods: [OcpWalletMethod, ...OcpWalletMethod[]],
+    gone: boolean,
+  ): WalletSendState => ({
     step: 'method',
     offer: {
       link: {
@@ -508,7 +511,7 @@ function visualState(name: string | null): WalletSendState | null {
       chargeFigure: { code: 'USD', amount: '7.00' },
     },
     methods,
-    method: methods[0] ?? 'Lightning',
+    method: methods[0],
     ...(gone ? { gone: true as const } : {}),
   });
   const ocpPayment = (paymentState: OcpPayment['state']): WalletSendState => ({

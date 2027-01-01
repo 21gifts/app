@@ -6261,6 +6261,264 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-wallet-send-confirm-member');
   });
 
+  test('wallet send-ocp-method', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-ocp-method');
+    await openWalletSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Spark (BTC)' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await shotScreen(page, 'state-wallet-send-ocp-method');
+  });
+
+  test('wallet send-ocp-method-busy', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-ocp-method-busy');
+    await expectPinnedSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(page.getByText('Getting the amount…', { exact: true })).toBeVisible();
+    await shotScreen(page, 'state-wallet-send-ocp-method-busy');
+  });
+
+  test('wallet send-ocp-method-gone', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-ocp-method-gone');
+    await openWalletSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Spark (BTC)' })).toHaveCount(0);
+    await expect(
+      page.getByText('This way to pay is not available right now. Choose the other one.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await shotScreen(page, 'state-wallet-send-ocp-method-gone');
+  });
+
+  test('wallet send-ocp-confirm', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-ocp-confirm');
+    await openWalletSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(page.getByText('To shop@21.gifts', { exact: true })).toBeVisible();
+    await expect(page.getByText('Fee ₿0', { exact: true })).toBeVisible();
+    await expect(page.getByText('With Spark (BTC)', { exact: true })).toBeVisible();
+    await shotScreen(page, 'state-wallet-send-ocp-confirm');
+  });
+
+  test('wallet send-ocp-sending', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-ocp-sending');
+    await expectPinnedSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Checking whether your payment went out. Do not pay again.', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(/^Transfer number: /)).toHaveCount(0);
+    await shotScreen(page, 'state-wallet-send-ocp-sending');
+  });
+
+  test('wallet send-ocp-reporting', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-ocp-reporting');
+    await expectPinnedSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Your payment was sent. The shop is checking it. You can close this.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(/^Transfer number: /)).toHaveCount(0);
+    await shotScreen(page, 'state-wallet-send-ocp-reporting');
+  });
+
+  test('wallet send-ocp-accepted', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-ocp-accepted');
+    await expectPinnedSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Paid. The shop has received your payment.', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(/^Transfer number: /)).toHaveCount(0);
+    await shotScreen(page, 'state-wallet-send-ocp-accepted');
+  });
+
+  test('wallet send-ocp-refused', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-ocp-refused');
+    await expectPinnedSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(
+        'Your payment was sent, but the shop did not accept it. Do not pay again. Show the shop this transfer number.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByText(/^Transfer number: /)).toHaveCount(1);
+    await shotScreen(page, 'state-wallet-send-ocp-refused');
+  });
+
+  test('wallet send-ocp-unconfirmed', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-ocp-unconfirmed');
+    await expectPinnedSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(
+        'Your payment was sent, but the shop has not confirmed it. Do not pay again. Show the shop this transfer number.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByText(/^Transfer number: /)).toHaveCount(1);
+    await shotScreen(page, 'state-wallet-send-ocp-unconfirmed');
+  });
+
+  test('wallet send-ocp-unsent', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-ocp-unsent');
+    await expectPinnedSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Nothing was sent from your wallet. You can scan the code again.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(/^Transfer number: /)).toHaveCount(0);
+    await shotScreen(page, 'state-wallet-send-ocp-unsent');
+  });
+
+  test('wallet send-ocp-no-payment', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-ocp-no-payment');
+    await expectPinnedSend(page);
+    await expect(
+      page.getByText(
+        'This shop has no open payment right now. Ask the shop to enter the amount, then scan the code again.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await shotScreen(page, 'state-wallet-send-ocp-no-payment');
+  });
+
+  test('wallet send-ocp-expired', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-ocp-expired');
+    await expectPinnedSend(page);
+    await expect(
+      page.getByText(
+        'The time for this payment has run out. Nothing was paid. Scan the code again.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await shotScreen(page, 'state-wallet-send-ocp-expired');
+  });
+
+  test('wallet send-ocp-ended', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-ocp-ended');
+    await expectPinnedSend(page);
+    await expect(
+      page.getByText(
+        'This payment is no longer open at the shop. Nothing was paid from your wallet.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await shotScreen(page, 'state-wallet-send-ocp-ended');
+  });
+
+  test('wallet send-ocp-busy', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-ocp-busy');
+    await expectPinnedSend(page);
+    await expect(
+      page.getByText(
+        'The shop cannot take this payment right now. Nothing was paid. Please try again shortly.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await shotScreen(page, 'state-wallet-send-ocp-busy');
+  });
+
+  test('wallet send-ocp-no-method', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-ocp-no-method');
+    await expectPinnedSend(page);
+    await expect(
+      page.getByText('This shop offers no way to pay that works with your wallet.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await shotScreen(page, 'state-wallet-send-ocp-no-method');
+  });
+
+  test('wallet send-ocp-invalid', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-ocp-invalid');
+    await expectPinnedSend(page);
+    await expect(
+      page.getByText("The shop's payment details are not correct. Nothing was paid.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await shotScreen(page, 'state-wallet-send-ocp-invalid');
+  });
+
+  test('wallet ocp-notice', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        '21gifts.ocp-payments',
+        JSON.stringify([
+          {
+            transferId: '0190a8c2-3f4b-7d1e-8a6c-5b2f9e0d4c71',
+            wallet: '',
+            method: 'Spark',
+            payUrl: 'https://shop.example/api/scan/42',
+            payment: 'payment',
+            quoteId: 'quote',
+            proofUrl: 'https://shop.example/api/tx/42',
+            statusUrl: null,
+            amountSats: 7000,
+            recipient: 'Example Store',
+            figure: null,
+            startedAt: 0,
+            state: 'refused',
+            reportedAgain: true,
+            dismissed: false,
+          },
+        ]),
+      );
+    });
+    await page.goto('/wallet?visual=balance-ready');
+    const notice = page.getByRole('region', { name: 'Payments at shops' });
+    await expect(notice.getByRole('alert')).toBeVisible();
+    await expect(notice.getByText(/^Transfer number: /)).toBeVisible();
+    await expect(notice.getByRole('button', { name: 'Done' })).toBeVisible();
+    await shotScreen(page, 'state-wallet-ocp-notice');
+  });
+
   test('wallet send-amount-onchain', async ({ page }) => {
     await seedWalletSend(page);
     await page.goto('/wallet?visual=send-amount-onchain');
@@ -6680,6 +6938,230 @@ test.describe('screen baselines', () => {
     await expect(page.getByText('$2.10', { exact: true })).toBeVisible();
     await expect(page.getByText('Fee ₿0', { exact: true })).toBeVisible();
     await shotScreen(page, 'state-welcome-wallet-send-confirm-member');
+  });
+
+  test('welcome wallet-send-ocp-method', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-ocp-method');
+    await openWelcomeSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Spark (BTC)' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await shotScreen(page, 'state-welcome-wallet-send-ocp-method');
+  });
+
+  test('welcome wallet-send-ocp-method-busy', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-ocp-method-busy');
+    await openWelcomeSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(page.getByText('Getting the amount…', { exact: true })).toBeVisible();
+    await shotScreen(page, 'state-welcome-wallet-send-ocp-method-busy');
+  });
+
+  test('welcome wallet-send-ocp-method-gone', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-ocp-method-gone');
+    await openWelcomeSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Spark (BTC)' })).toHaveCount(0);
+    await expect(
+      page.getByText('This way to pay is not available right now. Choose the other one.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await shotScreen(page, 'state-welcome-wallet-send-ocp-method-gone');
+  });
+
+  test('welcome wallet-send-ocp-confirm', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-ocp-confirm');
+    await openWelcomeSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(page.getByText('To shop@21.gifts', { exact: true })).toBeVisible();
+    await expect(page.getByText('Fee ₿0', { exact: true })).toBeVisible();
+    await expect(page.getByText('With Spark (BTC)', { exact: true })).toBeVisible();
+    await shotScreen(page, 'state-welcome-wallet-send-ocp-confirm');
+  });
+
+  test('welcome wallet-send-ocp-sending', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-ocp-sending');
+    await openWelcomeSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Checking whether your payment went out. Do not pay again.', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(/^Transfer number: /)).toHaveCount(0);
+    await shotScreen(page, 'state-welcome-wallet-send-ocp-sending');
+  });
+
+  test('welcome wallet-send-ocp-reporting', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-ocp-reporting');
+    await openWelcomeSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Your payment was sent. The shop is checking it. You can close this.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(/^Transfer number: /)).toHaveCount(0);
+    await shotScreen(page, 'state-welcome-wallet-send-ocp-reporting');
+  });
+
+  test('welcome wallet-send-ocp-accepted', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-ocp-accepted');
+    await openWelcomeSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Paid. The shop has received your payment.', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(/^Transfer number: /)).toHaveCount(0);
+    await shotScreen(page, 'state-welcome-wallet-send-ocp-accepted');
+  });
+
+  test('welcome wallet-send-ocp-refused', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-ocp-refused');
+    await openWelcomeSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(
+        'Your payment was sent, but the shop did not accept it. Do not pay again. Show the shop this transfer number.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByText(/^Transfer number: /)).toHaveCount(1);
+    await shotScreen(page, 'state-welcome-wallet-send-ocp-refused');
+  });
+
+  test('welcome wallet-send-ocp-unconfirmed', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-ocp-unconfirmed');
+    await openWelcomeSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(
+        'Your payment was sent, but the shop has not confirmed it. Do not pay again. Show the shop this transfer number.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByText(/^Transfer number: /)).toHaveCount(1);
+    await shotScreen(page, 'state-welcome-wallet-send-ocp-unconfirmed');
+  });
+
+  test('welcome wallet-send-ocp-unsent', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-ocp-unsent');
+    await openWelcomeSend(page);
+    await expect(page.getByText("₿7'000", { exact: true })).toBeVisible();
+    await expect(page.getByText('$7.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('Example Store', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Nothing was sent from your wallet. You can scan the code again.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(/^Transfer number: /)).toHaveCount(0);
+    await shotScreen(page, 'state-welcome-wallet-send-ocp-unsent');
+  });
+
+  test('welcome wallet-send-ocp-no-payment', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-ocp-no-payment');
+    await openWelcomeSend(page);
+    await expect(
+      page.getByText(
+        'This shop has no open payment right now. Ask the shop to enter the amount, then scan the code again.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await shotScreen(page, 'state-welcome-wallet-send-ocp-no-payment');
+  });
+
+  test('welcome wallet-send-ocp-expired', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-ocp-expired');
+    await openWelcomeSend(page);
+    await expect(
+      page.getByText(
+        'The time for this payment has run out. Nothing was paid. Scan the code again.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await shotScreen(page, 'state-welcome-wallet-send-ocp-expired');
+  });
+
+  test('welcome wallet-send-ocp-ended', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-ocp-ended');
+    await openWelcomeSend(page);
+    await expect(
+      page.getByText(
+        'This payment is no longer open at the shop. Nothing was paid from your wallet.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await shotScreen(page, 'state-welcome-wallet-send-ocp-ended');
+  });
+
+  test('welcome wallet-send-ocp-busy', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-ocp-busy');
+    await openWelcomeSend(page);
+    await expect(
+      page.getByText(
+        'The shop cannot take this payment right now. Nothing was paid. Please try again shortly.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await shotScreen(page, 'state-welcome-wallet-send-ocp-busy');
+  });
+
+  test('welcome wallet-send-ocp-no-method', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-ocp-no-method');
+    await openWelcomeSend(page);
+    await expect(
+      page.getByText('This shop offers no way to pay that works with your wallet.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await shotScreen(page, 'state-welcome-wallet-send-ocp-no-method');
+  });
+
+  test('welcome wallet-send-ocp-invalid', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-ocp-invalid');
+    await openWelcomeSend(page);
+    await expect(
+      page.getByText("The shop's payment details are not correct. Nothing was paid.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await shotScreen(page, 'state-welcome-wallet-send-ocp-invalid');
   });
 
   test('welcome wallet-send-amount-onchain', async ({ page }) => {

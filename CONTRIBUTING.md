@@ -503,7 +503,9 @@ app/
 │   │   ├── note-translate.ts    # Browser translation availability cache + POST helper
 │   │   ├── note-links.ts        # splitNoteLinks + isInternalAppUrl for note bodies
 │   │   ├── payment-link.ts      # Generic lightning: link + smartphone detection (public pay link, move-funds)
-│   │   ├── open-crypto-pay.ts   # OpenCryptoPay version 2 reader: pay request, error body, Lightning invoice (no page, no shop)
+│   │   ├── open-crypto-pay.ts   # OpenCryptoPay version 2 reader: pay request, error body, Lightning invoice, wallet details, Spark proof, status (no page, no shop)
+│   │   ├── bolt11.ts            # Expiry and description hash of a mainnet BOLT11, and SHA-256 as hex
+│   │   ├── spark-address.ts     # Whether a text is a plain Spark mainnet address (no invoice in it)
 │   │   ├── project-donate.ts    # Donation address: platform account username @ app host
 │   │   ├── utc-day.ts           # UTC YYYY-MM-DD calendar check
 │   │   ├── visual-pin.ts        # The one ?visual= screenshot pin reader (Playwright builds only)
@@ -526,6 +528,7 @@ app/
 │   ├── stores/                  # zustand stores
 │   │   ├── auth-store.ts        # Session, account, and the held-back session
 │   │   ├── wallet-store.ts      # In-app wallet status, balance, and identity key
+│   │   ├── ocp-payment-store.ts # Shop payments the wallet started, in localStorage with their transfer IDs
 │   │   └── recovery-store.ts    # The /recover view only (words, PRF bytes, and connections stay in recovery-flow.ts)
 │   ├── types/
 

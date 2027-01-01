@@ -657,9 +657,10 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
           return;
         }
         if (link.kind === 'payment') {
-          // The window is the charge's `expiresAt`: no answer the page reads carries the payment's
-          // own window end, and the charge has no id to compare, so a charge the till replaced
-          // with one for the same sats after the profile was read keeps the old time left.
+          // The window is the charge's `expiresAt`: a version 1 answer does not carry the
+          // payment's own window end (in version 2 it is `quote.expiration`), and the charge has
+          // no id to compare, so a charge the till replaced with one for the same sats after the
+          // profile was read keeps the old time left.
           showShopPayment(
             profile.username,
             link.request.payment,

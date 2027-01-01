@@ -245,7 +245,7 @@ export const OCP_PROOF_WAIT_MS = 20_000;
 /** `wait` of a status request (s), the longest the draft allows. */
 const STATUS_HOLD_S = 25;
 /** How long the wallet waits for a status answer: `wait` and 10 s more (section 12). */
-export const OCP_STATUS_WAIT_MS = (STATUS_HOLD_S + 10) * 1000;
+export const OCP_STATUS_WAIT_MS = 1000 * (STATUS_HOLD_S + 10);
 /** A `Pending` answered sooner was not held: the provider tells of no change. */
 const STATUS_HELD_MS = 1_000;
 
@@ -280,6 +280,7 @@ async function getJson(
     controller.abort();
   };
   signal?.addEventListener('abort', stop);
+  let answer: JsonAnswer | 'timeout' | 'failed';
   try {
     const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
     const text = await response.text();
@@ -289,13 +290,13 @@ async function getJson(
     } catch {
       // No JSON: the answer has a status and nothing to read.
     }
-    return { ok: response.ok, status: response.status, body };
+    answer = { ok: response.ok, status: response.status, body };
   } catch {
-    return timedOut ? 'timeout' : 'failed';
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', stop);
+    answer = timedOut ? 'timeout' : 'failed';
   }
+  clearTimeout(timer);
+  signal?.removeEventListener('abort', stop);
+  return answer;
 }
 
 /**

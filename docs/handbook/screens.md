@@ -944,6 +944,108 @@ Pinned fixture (`?visual=send-confirm-member`, Playwright builds only). The conf
 
 ![21.gifts wallet send confirm member](images/wallet-send-confirm-member.png)
 
+### Variant: send-ocp-method
+
+Pinned fixture (`?visual=send-ocp-method`, Playwright builds only). A shop's code that answers OpenCryptoPay version 2 with an open payment. The large **₿7'000** with the till's **$7.00** under it, **Example Store**, **To shop@21.gifts**, and **Way to pay** with **Spark (BTC)** chosen and **Lightning (BTC)**; **Continue** and **Cancel** at the bottom. Nothing is asked of the shop until **Continue**.
+
+![21.gifts wallet send ocp method](images/wallet-send-ocp-method.png)
+
+### Variant: send-ocp-method-busy
+
+Pinned fixture (`?visual=send-ocp-method-busy`, Playwright builds only). The same step while the details of the chosen way are asked for. The large **₿7'000** with the till's **$7.00** under it, **Example Store**, **To shop@21.gifts**, and **Way to pay** with both rows disabled, **Getting the amount…**, and **Continue** disabled with a spinner.
+
+![21.gifts wallet send ocp method busy](images/wallet-send-ocp-method-busy.png)
+
+### Variant: send-ocp-method-gone
+
+Pinned fixture (`?visual=send-ocp-method-gone`, Playwright builds only). After the chosen way could not pay now (`METHOD_UNAVAILABLE`, no answer, or the wallet could not prepare it) and before anything was sent. The large **₿7'000** with the till's **$7.00** under it, **Example Store**, **To shop@21.gifts**, and **Way to pay** with only **Lightning (BTC)**, chosen, and the alert **This way to pay is not available right now. Choose the other one.**
+
+![21.gifts wallet send ocp method gone](images/wallet-send-ocp-method-gone.png)
+
+### Variant: send-ocp-confirm
+
+Pinned fixture (`?visual=send-ocp-confirm`, Playwright builds only). The confirm step of a shop's code that answers OpenCryptoPay version 2, after **Continue** with Spark: the large **₿7'000** with the till's **$7.00** under it, **Example Store**, **To shop@21.gifts**, **Fee ₿0**, and **With Spark (BTC)**; at the bottom the large **Send** and **Cancel**. It closes with an alert when the payment data runs out or the payment ends at the shop.
+
+![21.gifts wallet send ocp confirm](images/wallet-send-ocp-confirm.png)
+
+### Variant: send-ocp-sending
+
+Pinned fixture (`?visual=send-ocp-sending`, Playwright builds only). While it is not known whether the payment left the wallet: the large **₿7'000** with **$7.00** under it, **Example Store**, a spinner, **Checking whether your payment went out. Do not pay again.**; **Done** at the bottom.
+
+![21.gifts wallet send ocp sending](images/wallet-send-ocp-sending.png)
+
+### Variant: send-ocp-reporting
+
+Pinned fixture (`?visual=send-ocp-reporting`, Playwright builds only). While the shop checks the transfer: the large **₿7'000** with **$7.00** under it, **Example Store**, a spinner, **Your payment was sent. The shop is checking it. You can close this.**; **Done** at the bottom.
+
+![21.gifts wallet send ocp reporting](images/wallet-send-ocp-reporting.png)
+
+### Variant: send-ocp-accepted
+
+Pinned fixture (`?visual=send-ocp-accepted`, Playwright builds only). After the shop accepted the payment: the large **₿7'000** with **$7.00** under it, **Example Store**, a check icon, **Paid. The shop has received your payment.**; **Done** at the bottom.
+
+![21.gifts wallet send ocp accepted](images/wallet-send-ocp-accepted.png)
+
+### Variant: send-ocp-refused
+
+Pinned fixture (`?visual=send-ocp-refused`, Playwright builds only). After the shop refused a transfer that left the wallet: the large **₿7'000** with **$7.00** under it, **Example Store**, a warning icon, **Your payment was sent, but the shop did not accept it. Do not pay again. Show the shop this transfer number.**, and **Transfer number** with the transfer ID, which can be selected; **Done** at the bottom.
+
+![21.gifts wallet send ocp refused](images/wallet-send-ocp-refused.png)
+
+### Variant: send-ocp-unconfirmed
+
+Pinned fixture (`?visual=send-ocp-unconfirmed`, Playwright builds only). 15 minutes after the send, without a decision of the shop: the large **₿7'000** with **$7.00** under it, **Example Store**, a warning icon, **Your payment was sent, but the shop has not confirmed it. Do not pay again. Show the shop this transfer number.**, and **Transfer number** with the transfer ID, which can be selected; **Done** at the bottom.
+
+![21.gifts wallet send ocp unconfirmed](images/wallet-send-ocp-unconfirmed.png)
+
+### Variant: send-ocp-unsent
+
+Pinned fixture (`?visual=send-ocp-unsent`, Playwright builds only). When nothing left the wallet: the large **₿7'000** with **$7.00** under it, **Example Store**, a warning icon, **Nothing was sent from your wallet. You can scan the code again.**; **Done** at the bottom.
+
+![21.gifts wallet send ocp unsent](images/wallet-send-ocp-unsent.png)
+
+### Variant: send-ocp-no-payment
+
+Pinned fixture (`?visual=send-ocp-no-payment`, Playwright builds only). After a shop's code without an open payment (`NO_PENDING_PAYMENT`): the alert **This shop has no open payment right now. Ask the shop to enter the amount, then scan the code again.** over the black camera area, with **Try again** under it.
+
+![21.gifts wallet send ocp no payment](images/wallet-send-ocp-no-payment.png)
+
+### Variant: send-ocp-expired
+
+Pinned fixture (`?visual=send-ocp-expired`, Playwright builds only). After the payment data ran out before anything was sent (`expiryDate` or `QUOTE_EXPIRED`): the alert **The time for this payment has run out. Nothing was paid. Scan the code again.** over the black camera area, with **Try again** under it.
+
+![21.gifts wallet send ocp expired](images/wallet-send-ocp-expired.png)
+
+### Variant: send-ocp-ended
+
+Pinned fixture (`?visual=send-ocp-ended`, Playwright builds only). After someone else paid, or the shop cancelled, before anything was sent (`PAYMENT_NOT_PENDING` or a final status): the alert **This payment is no longer open at the shop. Nothing was paid from your wallet.** over the black camera area, with **Try again** under it.
+
+![21.gifts wallet send ocp ended](images/wallet-send-ocp-ended.png)
+
+### Variant: send-ocp-busy
+
+Pinned fixture (`?visual=send-ocp-busy`, Playwright builds only). After an answer that the shop cannot give now (`TEMPORARILY_UNAVAILABLE`, `RATE_LIMITED`, `INTERNAL_ERROR`, or no readable code): the alert **The shop cannot take this payment right now. Nothing was paid. Please try again shortly.** over the black camera area, with **Try again** under it.
+
+![21.gifts wallet send ocp busy](images/wallet-send-ocp-busy.png)
+
+### Variant: send-ocp-no-method
+
+Pinned fixture (`?visual=send-ocp-no-method`, Playwright builds only). After a shop that offers neither Spark nor Lightning with BTC (`METHOD_UNAVAILABLE` for the last one): the alert **This shop offers no way to pay that works with your wallet.** over the black camera area, with **Try again** under it.
+
+![21.gifts wallet send ocp no method](images/wallet-send-ocp-no-method.png)
+
+### Variant: send-ocp-invalid
+
+Pinned fixture (`?visual=send-ocp-invalid`, Playwright builds only). After payment details that failed a check, such as another amount or address (also `INVALID_REQUEST`): the alert **The shop's payment details are not correct. Nothing was paid.** over the black camera area, with **Try again** under it.
+
+![21.gifts wallet send ocp invalid](images/wallet-send-ocp-invalid.png)
+
+### Variant: ocp-notice
+
+The ready wallet with a shop payment of an earlier visit that the shop refused: between the balance and the loans the card **Payments at shops** with **Example Store · ₿7'000**, a warning icon, **Your payment was sent, but the shop did not accept it. Do not pay again. Show the shop this transfer number.**, **Transfer number** with the transfer ID, and **Done**, which closes it for good. A payment the shop still checks shows there too, without **Done**.
+
+![21.gifts wallet ocp notice](images/wallet-ocp-notice.png)
+
 ### Variant: send-input-busy
 
 Pinned fixture (`?visual=send-input-busy`, Playwright builds only). The input step while the pasted text is read: `bob@example.com` in the disabled **Payment request or address** field and **Continue** disabled with a spinner.
@@ -2984,37 +3086,37 @@ Open till, and the pay link could not be read or the mint failed. The shop stick
 
 ### Variant: shop
 
-An open till whose pay link carries a shop payment. The shop sticker, time left, the sat amount without fiat (the till stores none), **Waiting for payment…**, the Bitcoin invoice QR on a desktop, and **Pay**. Under **Pay**, one line per available payment method with its assets and no amount (**Lightning** and **Spark** with **BTC**; **Ethereum**, **Arbitrum**, **Optimism**, **Polygon**, **Base**, and **BNB Smart Chain** with **USDT, USDC**), and **To pay with Spark, USDT, or USDC, scan the sticker with a wallet that supports OpenCryptoPay version 2.** No amount field.
+An open till whose pay link carries a shop payment. The shop sticker, time left, the sat amount with the current spot under it (the till stored no fiat figure), **Waiting for payment…**, the Bitcoin invoice QR on a desktop, and **Pay**. Under **Pay**, one line per available payment method with its assets and no amount (**Lightning** and **Spark** with **BTC**; **Ethereum**, **Arbitrum**, **Optimism**, **Polygon**, **Base**, and **BNB Smart Chain** with **USDT, USDC**), and **To pay with Spark, USDT, or USDC, scan the sticker with a wallet that supports OpenCryptoPay version 2.** No amount field.
 
 ![21.gifts pay link shop payment](images/pl-shop.png)
 
 ### Variant: shop-version-1
 
-The same open till when the api still answers in OpenCryptoPay version 1. The shop sticker, time left, the sat amount without fiat (the till stores none), **Waiting for payment…**, the Bitcoin invoice QR on a desktop, and **Pay**. Under **Pay**, one line per stablecoin method and asset with its amount (for example **Polygon** and **238.21 USDT**), the quote's time left, and the scan hint. No amount field.
+The same open till when the api still answers in OpenCryptoPay version 1. The shop sticker, time left, the sat amount with the current spot under it (the till stored no fiat figure), **Waiting for payment…**, the Bitcoin invoice QR on a desktop, and **Pay**. Under **Pay**, one line per stablecoin method and asset with its amount (for example **Polygon** and **238.21 USDT**), the quote's time left, and the scan hint. No amount field.
 
 ![21.gifts pay link shop payment in version 1](images/pl-shop-version-1.png)
 
 ### Variant: shop-lightning-unavailable
 
-An open till whose shop payment cannot be paid over Lightning right now. The shop sticker, time left, the sat amount without fiat (the till stores none), **Waiting for payment…**, and **A Bitcoin invoice is not available for this payment right now.** No invoice QR and no **Pay**. Under it, the lines of the other payment methods, without Lightning, and the scan hint. With the next quote the page asks for the invoice once more.
+An open till whose shop payment cannot be paid over Lightning right now. The shop sticker, time left, the sat amount with the current spot under it (the till stored no fiat figure), **Waiting for payment…**, and **A Bitcoin invoice is not available for this payment right now.** No invoice QR and no **Pay**. Under it, the lines of the other payment methods, without Lightning, and the scan hint. With the next quote the page asks for the invoice once more.
 
 ![21.gifts pay link shop Lightning unavailable](images/pl-shop-lightning-unavailable.png)
 
 ### Variant: lightning-only
 
-An open till whose pay link carries a shop payment with a Lightning-only quote. The shop sticker, time left, the sat amount without fiat (the till stores none), **Waiting for payment…**, the Bitcoin invoice QR on a desktop, and **Pay**. Under **Pay**, only the line **Lightning** with **BTC**, and no scan hint. No amount field.
+An open till whose pay link carries a shop payment with a Lightning-only quote. The shop sticker, time left, the sat amount with the current spot under it (the till stored no fiat figure), **Waiting for payment…**, the Bitcoin invoice QR on a desktop, and **Pay**. Under **Pay**, only the line **Lightning** with **BTC**, and no scan hint. No amount field.
 
 ![21.gifts pay link Lightning-only shop payment](images/pl-lightning-only.png)
 
 ### Variant: shop-invoice-failed
 
-An open till whose shop payment's invoice could not be read from the callback's Lightning detail. The shop sticker, time left, the sat amount without fiat (the till stores none), **Waiting for payment…**, **Could not create the invoice.**, and an enabled **Pay**, which reads the invoice again and never mints. No invoice QR. The lines of the payment methods and the scan hint stay.
+An open till whose shop payment's invoice could not be read from the callback's Lightning detail. The shop sticker, time left, the sat amount with the current spot under it (the till stored no fiat figure), **Waiting for payment…**, **Could not create the invoice.**, and an enabled **Pay**, which reads the invoice again and never mints. No invoice QR. The lines of the payment methods and the scan hint stay.
 
 ![21.gifts pay link shop invoice failed](images/pl-shop-invoice-failed.png)
 
 ### Variant: shop-invoice-loading
 
-An open till whose pay link carries a shop payment, while the callback's Lightning detail has not answered yet. The shop sticker, time left, the sat amount without fiat (the till stores none), **Waiting for payment…**, and a disabled **Pay**. No invoice QR and no error. Under **Pay**, the lines of the payment methods and the scan hint. Once the detail answers, the invoice QR shows on a desktop and **Pay** is enabled; a failed detail shows **shop-invoice-failed**.
+An open till whose pay link carries a shop payment, while the callback's Lightning detail has not answered yet. The shop sticker, time left, the sat amount with the current spot under it (the till stored no fiat figure), **Waiting for payment…**, and a disabled **Pay**. No invoice QR and no error. Under **Pay**, the lines of the payment methods and the scan hint. Once the detail answers, the invoice QR shows on a desktop and **Pay** is enabled; a failed detail shows **shop-invoice-failed**.
 
 ![21.gifts pay link shop invoice loading](images/pl-shop-invoice-loading.png)
 
@@ -3038,19 +3140,19 @@ A shop payment that is still waiting but has no window time to show: its window 
 
 ### Variant: on-its-way
 
-The shop payment's transfer was accepted. The shop sticker, the sat amount without fiat (see **Shop payment**), and **On its way**. No time left, no invoice QR, no **Pay**, and no stablecoin lines.
+The shop payment's transfer was accepted. The shop sticker, the sat amount with the current spot under it (the till stored no fiat figure, see **Shop payment**), and **On its way**. No time left, no invoice QR, no **Pay**, and no stablecoin lines.
 
 ![21.gifts pay link on its way](images/pl-on-its-way.png)
 
 ### Variant: paid
 
-The shop payment is paid. The shop sticker, the sat amount without fiat (see **Shop payment**), and **Paid ✓**. No time left, no invoice QR, no **Pay**, and no stablecoin lines.
+The shop payment is paid. The shop sticker, the sat amount with the current spot under it (the till stored no fiat figure, see **Shop payment**), and **Paid ✓**. No time left, no invoice QR, no **Pay**, and no stablecoin lines.
 
 ![21.gifts pay link paid](images/pl-paid.png)
 
 ### Variant: ended
 
-The shop payment ended before it was paid, and its final status is not known yet. The shop sticker, the sat amount without fiat (see **Shop payment**), and **Ended**. No time left, no invoice QR, no **Pay**, and no stablecoin lines. Once the status is final, the page leaves this view for the amount form (or, for a till still in its window, reads its pay link again).
+The shop payment ended before it was paid, and its final status is not known yet. The shop sticker, the sat amount with the current spot under it (the till stored no fiat figure, see **Shop payment**), and **Ended**. No time left, no invoice QR, no **Pay**, and no stablecoin lines. Once the status is final, the page leaves this view for the amount form (or, for a till still in its window, reads its pay link again).
 
 ![21.gifts pay link ended](images/pl-ended.png)
 
@@ -3705,6 +3807,102 @@ The `/wallet` variant `send-confirm-shop` in the Send view the `?visual=send-con
 The `/wallet` variant `send-confirm-member` in the Send view the `?visual=send-confirm-member` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
 
 ![21.gifts welcome wallet send confirm member](images/welcome-wallet-send-confirm-member.png)
+
+### Variant: wallet-send-ocp-method
+
+The `/wallet` variant `send-ocp-method` in the Send view the `?visual=send-ocp-method` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp method](images/welcome-wallet-send-ocp-method.png)
+
+### Variant: wallet-send-ocp-method-busy
+
+The `/wallet` variant `send-ocp-method-busy` in the Send view the `?visual=send-ocp-method-busy` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp method busy](images/welcome-wallet-send-ocp-method-busy.png)
+
+### Variant: wallet-send-ocp-method-gone
+
+The `/wallet` variant `send-ocp-method-gone` in the Send view the `?visual=send-ocp-method-gone` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp method gone](images/welcome-wallet-send-ocp-method-gone.png)
+
+### Variant: wallet-send-ocp-confirm
+
+The `/wallet` variant `send-ocp-confirm` in the Send view the `?visual=send-ocp-confirm` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp confirm](images/welcome-wallet-send-ocp-confirm.png)
+
+### Variant: wallet-send-ocp-sending
+
+The `/wallet` variant `send-ocp-sending` in the Send view the `?visual=send-ocp-sending` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp sending](images/welcome-wallet-send-ocp-sending.png)
+
+### Variant: wallet-send-ocp-reporting
+
+The `/wallet` variant `send-ocp-reporting` in the Send view the `?visual=send-ocp-reporting` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp reporting](images/welcome-wallet-send-ocp-reporting.png)
+
+### Variant: wallet-send-ocp-accepted
+
+The `/wallet` variant `send-ocp-accepted` in the Send view the `?visual=send-ocp-accepted` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp accepted](images/welcome-wallet-send-ocp-accepted.png)
+
+### Variant: wallet-send-ocp-refused
+
+The `/wallet` variant `send-ocp-refused` in the Send view the `?visual=send-ocp-refused` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp refused](images/welcome-wallet-send-ocp-refused.png)
+
+### Variant: wallet-send-ocp-unconfirmed
+
+The `/wallet` variant `send-ocp-unconfirmed` in the Send view the `?visual=send-ocp-unconfirmed` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp unconfirmed](images/welcome-wallet-send-ocp-unconfirmed.png)
+
+### Variant: wallet-send-ocp-unsent
+
+The `/wallet` variant `send-ocp-unsent` in the Send view the `?visual=send-ocp-unsent` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp unsent](images/welcome-wallet-send-ocp-unsent.png)
+
+### Variant: wallet-send-ocp-no-payment
+
+The `/wallet` variant `send-ocp-no-payment` in the Send view the `?visual=send-ocp-no-payment` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp no payment](images/welcome-wallet-send-ocp-no-payment.png)
+
+### Variant: wallet-send-ocp-expired
+
+The `/wallet` variant `send-ocp-expired` in the Send view the `?visual=send-ocp-expired` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp expired](images/welcome-wallet-send-ocp-expired.png)
+
+### Variant: wallet-send-ocp-ended
+
+The `/wallet` variant `send-ocp-ended` in the Send view the `?visual=send-ocp-ended` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp ended](images/welcome-wallet-send-ocp-ended.png)
+
+### Variant: wallet-send-ocp-busy
+
+The `/wallet` variant `send-ocp-busy` in the Send view the `?visual=send-ocp-busy` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp busy](images/welcome-wallet-send-ocp-busy.png)
+
+### Variant: wallet-send-ocp-no-method
+
+The `/wallet` variant `send-ocp-no-method` in the Send view the `?visual=send-ocp-no-method` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp no method](images/welcome-wallet-send-ocp-no-method.png)
+
+### Variant: wallet-send-ocp-invalid
+
+The `/wallet` variant `send-ocp-invalid` in the Send view the `?visual=send-ocp-invalid` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp invalid](images/welcome-wallet-send-ocp-invalid.png)
 
 ### Variant: wallet-send-amount-onchain
 
