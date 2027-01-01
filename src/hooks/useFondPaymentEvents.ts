@@ -6,6 +6,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const REOPEN_MS = 1_000;
 const LONGEST_REOPEN_MS = 30_000;
 
+/** Connections opened again without one that worked, about three minutes; then only `check` opens another one. */
+const MOST_REOPENS = 10;
+
 /**
  * How current the shown payments are: the api compares them with their source
  * (`checking`), they match it (`current`), or that could not be done (`failed`).
@@ -59,7 +62,8 @@ function freshnessOf(state: ConnectionState): FondPaymentsFreshness {
  * so a new connection also brings what was missed while the old one was broken.
  * The result of a read counts only for the connection it started on, and only
  * until a newer read has one. The browser reconnects by itself after a break; a
- * connection it gives up (another status than 200) is opened again here.
+ * connection it gives up (another status than 200) is opened again here, a
+ * limited number of times in a row.
  *
  * @param username - Fond handle from the route (e.g. `tondo-fond`).
  * @param refresh - Reads the shown data again; rejects when that fails.
@@ -81,6 +85,7 @@ export function useFondPaymentEvents(
     let source: EventSource;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pause = REOPEN_MS;
+    let reopens = 0;
     let state = { ...NOTHING_REPORTED };
     const restart = (broken: boolean): void => {
       state = { ...NOTHING_REPORTED, broken };
@@ -106,6 +111,7 @@ export function useFondPaymentEvents(
       source = connection;
       connection.addEventListener('open', () => {
         pause = REOPEN_MS;
+        reopens = 0;
         restart(false);
       });
       connection.addEventListener('payments', read);
@@ -117,7 +123,8 @@ export function useFondPaymentEvents(
       });
       connection.addEventListener('error', () => {
         restart(true);
-        if (connection.readyState === EventSource.CLOSED) {
+        if (connection.readyState === EventSource.CLOSED && reopens < MOST_REOPENS) {
+          reopens += 1;
           timer = setTimeout(open, pause);
           pause = Math.min(pause * 2, LONGEST_REOPEN_MS);
         }

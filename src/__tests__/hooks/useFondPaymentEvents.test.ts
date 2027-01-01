@@ -124,13 +124,47 @@ describe('useFondPaymentEvents', () => {
     expect(result.current.freshness).toBe('checking');
   });
 
+  /** Ends the newest connection the way the browser does when it gives it up. */
+  const giveUp = async (): Promise<void> => {
+    FakeEventSource.latest.close();
+    await FakeEventSource.latest.emit('error');
+  };
+
+  it('stops after ten refusals in a row and starts anew on request', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useFondPaymentEvents('tondo-fond', async () => undefined));
+    for (let refusal = 0; refusal < 11; refusal += 1) {
+      await giveUp();
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    }
+    expect(FakeEventSource.opened).toHaveLength(11);
+    await act(async () => vi.advanceTimersByTimeAsync(600_000));
+    expect(FakeEventSource.opened).toHaveLength(11);
+    expect(result.current.freshness).toBe('failed');
+    act(() => result.current.check());
+    expect(result.current.freshness).toBe('checking');
+    expect(FakeEventSource.opened).toHaveLength(12);
+    await giveUp();
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(FakeEventSource.opened).toHaveLength(13);
+  });
+
+  it('counts the refusals anew after a connection that worked', async () => {
+    vi.useFakeTimers();
+    renderHook(() => useFondPaymentEvents('tondo-fond', async () => undefined));
+    for (let round = 1; round <= 2; round += 1) {
+      for (let refusal = 0; refusal < 10; refusal += 1) {
+        await giveUp();
+        await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      }
+      expect(FakeEventSource.opened).toHaveLength(1 + round * 10);
+      await FakeEventSource.latest.emit('open');
+    }
+  });
+
   it('opens a connection the browser gave up again, each time later, up to 30 seconds', async () => {
     vi.useFakeTimers();
     renderHook(() => useFondPaymentEvents('tondo-fond', async () => undefined));
-    const giveUp = async (): Promise<void> => {
-      FakeEventSource.latest.close();
-      await FakeEventSource.latest.emit('error');
-    };
     let count = 1;
     for (const pause of [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]) {
       await giveUp();

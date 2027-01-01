@@ -13,21 +13,17 @@ vi.mock('@/hooks/useSpotRate', () => ({
 
 const list = vi.hoisted(() => ({
   refresh: (): Promise<void> => Promise.resolve(),
-  rateDay: null as FiatRateDay | null,
 }));
 
 vi.mock('@/components/FondPaymentList', () => ({
   FondPaymentList: ({
     username,
-    rateDay,
     onRefresh,
   }: {
     username: string;
-    rateDay: FiatRateDay | null;
     onRefresh: () => Promise<void>;
   }) => {
     list.refresh = onRefresh;
-    list.rateDay = rateDay;
     return <div data-testid="fond-payment-list">{username}</div>;
   },
 }));
@@ -110,7 +106,6 @@ describe('FondSummaryLoader', () => {
     expect(screen.getByText('$21.00')).toBeTruthy();
     expect(screen.getByText('$0.21')).toBeTruthy();
     expect(screen.getByText('$189.00')).toBeTruthy();
-    expect(list.rateDay).toBe(spot.value);
   });
 
   it('shows a ₿0 fee with its fiat figure', async () => {
@@ -238,10 +233,30 @@ describe('FondSummaryLoader', () => {
       await older;
     });
     expect(screen.getByText("₿252'000")).toBeTruthy();
+  });
+
+  it('shows the not-found sentence when the Fond is gone at a later read, until a newer one finds it', async () => {
+    const answers: ((summary: FondSummary | null) => void)[] = [];
+    vi.mocked(fetchFondSummary)
+      .mockResolvedValueOnce(SUMMARY)
+      .mockImplementation(() => new Promise((resolve) => void answers.push(resolve)));
+    renderWithLocale(<FondSummaryLoader username="tondo-fond" />);
+    await screen.findByText("₿210'000");
+    const reads = [list.refresh(), list.refresh(), list.refresh()];
     await act(async () => {
-      const missing = list.refresh();
-      answers[2]?.(null);
-      await missing;
+      answers[1]?.(null);
+      await reads[1];
+    });
+    expect(screen.getByText('This Fond could not be found.')).toBeTruthy();
+    expect(screen.queryByText("₿210'000")).toBeNull();
+    await act(async () => {
+      answers[0]?.(SUMMARY);
+      await reads[0];
+    });
+    expect(screen.getByText('This Fond could not be found.')).toBeTruthy();
+    await act(async () => {
+      answers[2]?.({ ...SUMMARY, receivedSats: 252_000 });
+      await reads[2];
     });
     expect(screen.getByText("₿252'000")).toBeTruthy();
   });

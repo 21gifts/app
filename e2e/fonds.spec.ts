@@ -201,6 +201,8 @@ test('Function: FondPage — public page shows the Fond totals', async ({ page }
   await expect(page.getByText('Alice')).toBeVisible();
   await expect(page.getByText('Sent')).toBeVisible();
   await expect(page.getByText("−₿5'000 · $3.00")).toBeVisible();
+  // Without a stored fiat figure a payment shows ₿ alone, also while the totals have a spot.
+  await expect(page.getByText(/^\+₿21'000/)).toHaveText("+₿21'000");
   await expect(page.getByText(/^Fee /)).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Back to the forum' })).toBeVisible();
 });

@@ -2,7 +2,6 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FondPaymentList } from '@/components/FondPaymentList';
 import type { FondPayment, FondPaymentList as FondPaymentPage } from '@/lib/api-types';
-import type { FiatRateDay } from '@/lib/stats-money';
 import { FakeEventSource, stubEventSource } from '@/__tests__/fake-event-source';
 import { renderWithLocale } from '@/__tests__/render-with-locale';
 
@@ -12,9 +11,6 @@ vi.mock('@/lib/api', async (importOriginal) => {
 });
 
 import { fetchFondPayments, fetchFxSpot, FondPaymentsError } from '@/lib/api';
-
-/** 1 BTC at 100,000 USD, the rate the page passes down. */
-const RATE: FiatRateDay = { sats: 100_000_000, usd: '100000', chf: null, eur: null, php: null };
 
 const PAYMENTS: FondPaymentPage = {
   payments: [
@@ -57,13 +53,13 @@ afterEach(() => {
 describe('FondPaymentList', () => {
   it('shows the loading sentence before the first page', () => {
     vi.mocked(fetchFondPayments).mockReturnValue(new Promise(() => undefined));
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     expect(screen.getByText('Loading…')).toBeTruthy();
   });
 
   it('lists incoming, outgoing, private, member, amount, and time details', async () => {
     vi.mocked(fetchFondPayments).mockResolvedValue(PAYMENTS);
-    renderWithLocale(<FondPaymentList rateDay={RATE} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     expect(await screen.findByRole('region', { name: 'Payments' })).toBeTruthy();
     const rows = screen.getAllByRole('listitem');
     expect(rows).toHaveLength(3);
@@ -77,7 +73,7 @@ describe('FondPaymentList', () => {
     expect(screen.getByRole('link', { name: '@bob' }).getAttribute('href')).toBe(
       '/members/acc-bob',
     );
-    expect(screen.getByText(/\+₿21'000/).textContent).toContain('$21.00');
+    expect(screen.getByText(/\+₿21'000/)).toBeTruthy();
     expect(screen.getAllByText(/2026/)).toHaveLength(3);
   });
 
@@ -86,7 +82,7 @@ describe('FondPaymentList', () => {
       payments: [PAYMENTS.payments[1]!],
       next: null,
     });
-    renderWithLocale(<FondPaymentList rateDay={RATE} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     const row = await screen.findByRole('listitem');
     expect(row.textContent).toContain("−₿5'000 · $3.00");
     expect(row.textContent).not.toMatch(/Fee|Gebühr/);
@@ -109,23 +105,20 @@ describe('FondPaymentList', () => {
         ],
         next: null,
       });
-      renderWithLocale(<FondPaymentList rateDay={RATE} username="tondo-fond" />);
+      renderWithLocale(<FondPaymentList username="tondo-fond" />);
       const row = await screen.findByRole('listitem');
       expect(row.textContent).toContain(`−₿5'000 · ${expected}`);
       expect(row.textContent).not.toContain('· $5.00');
     },
   );
 
-  it('uses the rate of the page for a row without stored fiat and never asks for the price', async () => {
+  it('shows ₿ alone for a row without stored fiat and never asks for the price', async () => {
     vi.mocked(fetchFondPayments).mockResolvedValue({
       payments: [PAYMENTS.payments[0]!],
       next: null,
     });
-    const view = renderWithLocale(<FondPaymentList rateDay={RATE} username="tondo-fond" />);
-    const row = await screen.findByRole('listitem');
-    expect(row.textContent).toContain("+₿21'000 · $21.00");
-    view.rerender(<FondPaymentList rateDay={{ ...RATE, usd: '200000' }} username="tondo-fond" />);
-    expect(row.textContent).toContain("+₿21'000 · $42.00");
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
+    expect((await screen.findByText(/\+₿/)).textContent).toBe("+₿21'000");
     expect(fetchFxSpot).not.toHaveBeenCalled();
   });
 
@@ -139,7 +132,7 @@ describe('FondPaymentList', () => {
       ],
       next: null,
     });
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     expect(await screen.findByText('@carol')).toBeTruthy();
   });
 
@@ -153,14 +146,14 @@ describe('FondPaymentList', () => {
       ],
       next: null,
     });
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     const link = await screen.findByRole('link', { name: 'Unnamed' });
     expect(link.getAttribute('href')).toBe('/members/acc-dana');
   });
 
   it('shows the empty payments line', async () => {
     vi.mocked(fetchFondPayments).mockResolvedValue({ payments: [], next: null });
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     expect(await screen.findByText('No payments yet.')).toBeTruthy();
   });
 
@@ -168,7 +161,7 @@ describe('FondPaymentList', () => {
     vi.mocked(fetchFondPayments)
       .mockResolvedValueOnce({ payments: [], next: 'cursor-2' })
       .mockResolvedValueOnce({ payments: [PAYMENTS.payments[0]!], next: null });
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     expect(await screen.findByRole('button', { name: 'Show more' })).toBeTruthy();
     expect(screen.queryByText('No payments yet.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
@@ -177,11 +170,28 @@ describe('FondPaymentList', () => {
     expect(fetchFondPayments).toHaveBeenLastCalledWith('tondo-fond', 'cursor-2');
   });
 
+  it('goes on over an empty page to the one after it', async () => {
+    vi.mocked(fetchFondPayments)
+      .mockResolvedValueOnce({ payments: [], next: 'cursor-2' })
+      .mockResolvedValueOnce({ payments: [], next: 'cursor-3' })
+      .mockResolvedValueOnce({ payments: [PAYMENTS.payments[0]!], next: null });
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Show more' }).hasAttribute('disabled')).toBe(
+        false,
+      );
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(await screen.findByText('Private')).toBeTruthy();
+    expect(fetchFondPayments).toHaveBeenLastCalledWith('tondo-fond', 'cursor-3');
+  });
+
   it('appends the next page and removes Show more at the end', async () => {
     vi.mocked(fetchFondPayments)
       .mockResolvedValueOnce({ payments: [PAYMENTS.payments[0]!], next: 'cursor-2' })
       .mockResolvedValueOnce({ payments: [PAYMENTS.payments[1]!], next: null });
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
     expect(await screen.findByText('Alice')).toBeTruthy();
     expect(screen.getByText('Private')).toBeTruthy();
@@ -199,7 +209,7 @@ describe('FondPaymentList', () => {
             resolvePage = resolve;
           }),
       );
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     const button = await screen.findByRole('button', { name: 'Show more' });
     fireEvent.click(button);
     await waitFor(() => {
@@ -221,7 +231,7 @@ describe('FondPaymentList', () => {
             resolvePage = resolve;
           }),
       );
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     const button = await screen.findByRole('button', { name: 'Show more' });
     act(() => {
       button.click();
@@ -240,7 +250,7 @@ describe('FondPaymentList', () => {
         payments: [PAYMENTS.payments[0]!, PAYMENTS.payments[1]!],
         next: null,
       });
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
     expect(await screen.findByText('Alice')).toBeTruthy();
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
@@ -259,9 +269,9 @@ describe('FondPaymentList', () => {
       )
       .mockResolvedValueOnce({ payments: [PAYMENTS.payments[2]!], next: 'new-cursor' })
       .mockResolvedValueOnce({ payments: [PAYMENTS.payments[1]!], next: null });
-    const view = renderWithLocale(<FondPaymentList rateDay={null} username="old-fond" />);
+    const view = renderWithLocale(<FondPaymentList username="old-fond" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
-    view.rerender(<FondPaymentList rateDay={null} username="new-fond" />);
+    view.rerender(<FondPaymentList username="new-fond" />);
     expect(await screen.findByText('@bob')).toBeTruthy();
     await act(async () => {
       resolveOldPage?.({ payments: [PAYMENTS.payments[0]!], next: null });
@@ -285,9 +295,9 @@ describe('FondPaymentList', () => {
           }),
       )
       .mockResolvedValueOnce({ payments: [PAYMENTS.payments[2]!], next: null });
-    const view = renderWithLocale(<FondPaymentList rateDay={null} username="old-fond" />);
+    const view = renderWithLocale(<FondPaymentList username="old-fond" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
-    view.rerender(<FondPaymentList rateDay={null} username="new-fond" />);
+    view.rerender(<FondPaymentList username="new-fond" />);
     expect(await screen.findByText('@bob')).toBeTruthy();
     await act(async () => {
       rejectOldPage?.(new Error('503'));
@@ -307,8 +317,8 @@ describe('FondPaymentList', () => {
           }),
       )
       .mockResolvedValueOnce({ payments: [PAYMENTS.payments[2]!], next: null });
-    const view = renderWithLocale(<FondPaymentList rateDay={null} username="old-fond" />);
-    view.rerender(<FondPaymentList rateDay={null} username="new-fond" />);
+    const view = renderWithLocale(<FondPaymentList username="old-fond" />);
+    view.rerender(<FondPaymentList username="new-fond" />);
     expect(await screen.findByText('@bob')).toBeTruthy();
     await act(async () => {
       resolveOldPage?.(PAYMENTS);
@@ -322,7 +332,7 @@ describe('FondPaymentList', () => {
     vi.mocked(fetchFondPayments)
       .mockRejectedValueOnce(new Error('503'))
       .mockResolvedValueOnce(PAYMENTS);
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     expect(
       await screen.findByText('Could not load the Fond payments. Please try again.'),
     ).toBeTruthy();
@@ -333,7 +343,7 @@ describe('FondPaymentList', () => {
 
   it('treats a null first page as an error', async () => {
     vi.mocked(fetchFondPayments).mockResolvedValue(null);
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     expect(
       await screen.findByText('Could not load the Fond payments. Please try again.'),
     ).toBeTruthy();
@@ -359,7 +369,7 @@ describe('FondPaymentList', () => {
           }),
       }),
     );
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     expect(
       await screen.findByText('Could not load the Fond payments. Please try again.'),
     ).toBeTruthy();
@@ -371,7 +381,7 @@ describe('FondPaymentList', () => {
       .mockResolvedValueOnce({ payments: [PAYMENTS.payments[0]!], next: 'cursor-2' })
       .mockRejectedValueOnce(new FondPaymentsError(503))
       .mockResolvedValueOnce({ payments: [PAYMENTS.payments[1]!], next: null });
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
     expect(
       await screen.findByText('Could not load the Fond payments. Please try again.'),
@@ -395,7 +405,7 @@ describe('FondPaymentList', () => {
             resolveReload = resolve;
           }),
       );
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
     expect(await screen.findByText('Loading…')).toBeTruthy();
     expect(screen.queryByText('Private')).toBeNull();
@@ -416,7 +426,7 @@ describe('FondPaymentList', () => {
             resolvePage = resolve;
           }),
       );
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
     expect(
       await screen.findByText('Could not load the Fond payments. Please try again.'),
@@ -440,7 +450,7 @@ describe('FondPaymentList', () => {
     vi.mocked(fetchFondPayments)
       .mockResolvedValueOnce({ payments: [PAYMENTS.payments[0]!], next: 'cursor-2' })
       .mockResolvedValueOnce(null);
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
     expect(
       await screen.findByText('Could not load the Fond payments. Please try again.'),
@@ -453,7 +463,7 @@ describe('FondPaymentList', () => {
       .mockResolvedValueOnce({ payments: [PAYMENTS.payments[0]!], next: 'cursor-2' })
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ payments: [PAYMENTS.payments[1]!], next: null });
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
     expect(
       await screen.findByText('Could not load the Fond payments. Please try again.'),
@@ -471,7 +481,7 @@ describe('FondPaymentList', () => {
           resolvePage = resolve;
         }),
     );
-    const view = renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    const view = renderWithLocale(<FondPaymentList username="tondo-fond" />);
     view.unmount();
     resolvePage?.(PAYMENTS);
     await Promise.resolve();
@@ -486,7 +496,7 @@ describe('FondPaymentList', () => {
           rejectPage = reject;
         }),
     );
-    const view = renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fet" />);
+    const view = renderWithLocale(<FondPaymentList username="tondo-fet" />);
     view.unmount();
     rejectPage?.(new Error('503'));
     await Promise.resolve();
@@ -503,7 +513,7 @@ describe('FondPaymentList', () => {
             resolveNext = resolve;
           }),
       );
-    const view = renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    const view = renderWithLocale(<FondPaymentList username="tondo-fond" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
     view.unmount();
     resolveNext?.({ payments: [PAYMENTS.payments[1]!], next: null });
@@ -521,7 +531,7 @@ describe('FondPaymentList', () => {
             rejectNext = reject;
           }),
       );
-    const view = renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    const view = renderWithLocale(<FondPaymentList username="tondo-fond" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
     view.unmount();
     rejectNext?.(new Error('503'));
@@ -531,7 +541,7 @@ describe('FondPaymentList', () => {
 
   it('shows the German payment labels', async () => {
     vi.mocked(fetchFondPayments).mockResolvedValue({ ...PAYMENTS, next: 'cursor-2' });
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />, 'de');
+    renderWithLocale(<FondPaymentList username="tondo-fond" />, 'de');
     expect(await screen.findByText('Zahlungen')).toBeTruthy();
     const rows = screen.getAllByRole('listitem');
     expect(within(rows[0]!).getByText('Erhalten')).toBeTruthy();
@@ -553,10 +563,9 @@ describe('FondPaymentList', () => {
     vi.mocked(fetchFondPayments)
       .mockResolvedValueOnce({ payments: [ALICE], next: 'cursor-2' })
       .mockResolvedValueOnce({ payments: [BOB], next: null })
-      .mockResolvedValueOnce({ payments: [PRIVATE, ALICE], next: 'cursor-1' });
-    renderWithLocale(
-      <FondPaymentList rateDay={null} username="tondo-fond" onRefresh={onRefresh} />,
-    );
+      .mockResolvedValueOnce({ payments: [PRIVATE, ALICE], next: 'cursor-1' })
+      .mockResolvedValueOnce({ payments: [BOB], next: null });
+    renderWithLocale(<FondPaymentList username="tondo-fond" onRefresh={onRefresh} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
     await screen.findByText('@bob');
     expect(onRefresh).not.toHaveBeenCalled();
@@ -564,53 +573,189 @@ describe('FondPaymentList', () => {
     await screen.findByText('Private');
     expect(shown()).toEqual(['Private', 'Alice', '@bob']);
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
-    expect(fetchFondPayments).toHaveBeenLastCalledWith('tondo-fond');
+    expect(vi.mocked(fetchFondPayments).mock.calls.slice(2)).toEqual([
+      ['tondo-fond'],
+      ['tondo-fond', 'cursor-1'],
+    ]);
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ['shares no payment with the shown list', [BOB], 'cursor-1', ['Private']],
-    ['is the whole list', [ALICE, BOB], null, ['Private']],
-    ['reaches as far as the shown list', [PRIVATE], 'cursor-1', ['Private']],
-  ])('shows the new first page alone when it %s', async (_case, before, next, after) => {
+  it('shows the whole list again when it has become shorter', async () => {
     vi.mocked(fetchFondPayments)
-      .mockResolvedValueOnce({ payments: before, next: 'cursor-2' })
-      .mockResolvedValue({ payments: [PRIVATE], next });
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
-    await screen.findAllByRole('listitem');
+      .mockResolvedValueOnce({ payments: [ALICE, BOB], next: 'cursor-2' })
+      .mockResolvedValueOnce({ payments: [PRIVATE], next: null });
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
+    await screen.findByText('Alice');
     await FakeEventSource.latest.emit('payments');
     await screen.findByText('Private');
-    expect(shown()).toEqual(after);
-    const more = screen.queryByRole('button', { name: 'Show more' });
-    expect(more === null).toBe(next === null);
-    if (more !== null) {
-      fireEvent.click(more);
-      expect(fetchFondPayments).toHaveBeenLastCalledWith('tondo-fond', next);
-      await waitFor(() => expect(more.hasAttribute('disabled')).toBe(false));
-    }
+    expect(shown()).toEqual(['Private']);
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
 
-  it('drops an outstanding next page when an event replaced the list meanwhile', async () => {
-    let resolveOldPage: (page: FondPaymentPage) => void = () => undefined;
+  /** Loads the list with reads that end when the test says so; `pages` are shown before it goes on. */
+  const withOpenReads = async (
+    pages: FondPaymentPage[],
+    onRefresh: () => Promise<void> = () => Promise.resolve(),
+  ): Promise<{
+    answer: (read: number, page: FondPaymentPage) => Promise<void>;
+    refuse: (read: number, error: Error) => Promise<void>;
+    cursors: () => (string | null | undefined)[];
+  }> => {
+    const open: { resolve: (page: FondPaymentPage) => void; reject: (error: Error) => void }[] = [];
+    vi.mocked(fetchFondPayments).mockImplementation(
+      () => new Promise((resolve, reject) => void open.push({ resolve, reject })),
+    );
+    pages.forEach((page) => vi.mocked(fetchFondPayments).mockResolvedValueOnce(page));
+    renderWithLocale(<FondPaymentList username="tondo-fond" onRefresh={onRefresh} />);
+    await screen.findAllByRole('listitem');
+    for (let read = 1; read < pages.length; read += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+      await act(async () => undefined);
+    }
+    return {
+      answer: (read, page) => act(async () => open[read]?.resolve(page)),
+      refuse: (read, error) => act(async () => open[read]?.reject(error)),
+      cursors: () =>
+        vi
+          .mocked(fetchFondPayments)
+          .mock.calls.slice(pages.length)
+          .map(([, before]) => before),
+    };
+  };
+
+  it('finds a late payment that belongs below the first page of a fully loaded list', async () => {
+    const { answer, cursors } = await withOpenReads([
+      { payments: [PRIVATE], next: 'cursor-2' },
+      { payments: [BOB], next: null },
+    ]);
+    expect(shown()).toEqual(['Private', '@bob']);
+    await FakeEventSource.latest.emit('payments');
+    await answer(0, { payments: [PRIVATE], next: 'cursor-2' });
+    expect(shown()).toEqual(['Private', '@bob']);
+    await answer(1, { payments: [ALICE, BOB], next: null });
+    expect(shown()).toEqual(['Private', 'Alice', '@bob']);
+    expect(cursors()).toEqual([undefined, 'cursor-2']);
+  });
+
+  it('goes on to an older payment when the last one is no longer listed', async () => {
+    const { answer, cursors } = await withOpenReads([
+      { payments: [PRIVATE, ALICE], next: 'cursor-2' },
+    ]);
+    await FakeEventSource.latest.emit('payments');
+    await answer(0, { payments: [PRIVATE], next: 'cursor-1' });
+    await answer(1, { payments: [BOB], next: 'cursor-3' });
+    expect(shown()).toEqual(['Private', '@bob']);
+    expect(cursors()).toEqual([undefined, 'cursor-1']);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(fetchFondPayments).toHaveBeenLastCalledWith('tondo-fond', 'cursor-3');
+  });
+
+  it('leaves no gap while a start that shares no payment with the list is completed', async () => {
+    const { answer } = await withOpenReads([
+      { payments: [ALICE], next: 'cursor-2' },
+      { payments: [BOB], next: null },
+    ]);
+    await FakeEventSource.latest.emit('payments');
+    await answer(0, { payments: [PRIVATE], next: 'cursor-1' });
+    expect(shown()).toEqual(['Private']);
+    // The visitor asks for the same page meanwhile: the list still comes back to its old length.
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await answer(2, { payments: [ALICE], next: 'cursor-2' });
+    expect(shown()).toEqual(['Private', 'Alice']);
+    await answer(1, { payments: [ALICE], next: 'cursor-2' });
+    await answer(3, { payments: [BOB], next: null });
+    expect(shown()).toEqual(['Private', 'Alice', '@bob']);
+  });
+
+  it('keeps what was read and says so when a later page of the list cannot be read', async () => {
+    const { answer, refuse } = await withOpenReads([
+      { payments: [ALICE], next: 'cursor-2' },
+      { payments: [BOB], next: null },
+    ]);
+    await FakeEventSource.latest.emit('payments');
+    await answer(0, { payments: [PRIVATE, ALICE], next: 'cursor-2' });
+    await refuse(1, new FondPaymentsError(503));
+    expect(shown()).toEqual(['Private', 'Alice', '@bob']);
+    expect(screen.getByRole('alert').textContent).toContain('Could not check');
+  });
+
+  it('is not current before the newer of two reads has come to its end', async () => {
+    const { answer } = await withOpenReads([
+      { payments: [PRIVATE], next: 'cursor-2' },
+      { payments: [BOB], next: null },
+    ]);
+    await FakeEventSource.latest.emit('compared', { ok: true });
+    await FakeEventSource.latest.emit('payments');
+    await answer(1, { payments: [PRIVATE], next: 'cursor-2' });
+    await answer(0, { payments: [PRIVATE], next: 'cursor-2' });
+    expect(screen.getByText('Checking for new payments…')).toBeTruthy();
+    await answer(2, { payments: [ALICE, BOB], next: null });
+    expect(shown()).toEqual(['Private', 'Alice', '@bob']);
+    expect(screen.queryByText('Checking for new payments…')).toBeNull();
+  });
+
+  it('shows the payment when the totals fail, and says that not everything was read', async () => {
+    const onRefresh = (): Promise<void> => Promise.reject(new Error('503'));
+    const { answer } = await withOpenReads([{ payments: [ALICE], next: null }], onRefresh);
+    await FakeEventSource.latest.emit('compared', { ok: true });
+    await answer(0, { payments: [PRIVATE, ALICE], next: null });
+    expect(shown()).toEqual(['Private', 'Alice']);
+    expect(screen.getByRole('alert').textContent).toContain('Could not check');
+  });
+
+  it('shows the payment while the totals are still on their way', async () => {
+    const onRefresh = (): Promise<void> => new Promise(() => undefined);
+    const { answer } = await withOpenReads([{ payments: [ALICE], next: null }], onRefresh);
+    await FakeEventSource.latest.emit('compared', { ok: true });
+    await answer(0, { payments: [PRIVATE, ALICE], next: null });
+    expect(shown()).toEqual(['Private', 'Alice']);
+    expect(screen.getByText('Checking for new payments…')).toBeTruthy();
+  });
+
+  it.each<[string, () => Promise<FondPaymentPage | null>]>([
+    ['arrives', () => Promise.resolve({ payments: [BOB], next: null })],
+    ['is missing', () => Promise.resolve(null)],
+    ['fails', () => Promise.reject(new FondPaymentsError(503))],
+    ['is refused as invalid', () => Promise.reject(new FondPaymentsError(400))],
+  ])('drops a next page that %s after an event replaced its cursor', async (_case, outcome) => {
+    let end: (page: Promise<FondPaymentPage | null>) => void = () => undefined;
     vi.mocked(fetchFondPayments)
       .mockResolvedValueOnce({ payments: [ALICE], next: 'cursor-2' })
-      .mockImplementationOnce(() => new Promise((resolve) => (resolveOldPage = resolve)))
-      .mockResolvedValueOnce({ payments: [PRIVATE], next: 'cursor-1' })
-      .mockResolvedValueOnce({ payments: [ALICE], next: null });
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+      .mockImplementationOnce(() => new Promise((resolve) => (end = resolve)))
+      .mockResolvedValueOnce({ payments: [PRIVATE, ALICE], next: 'cursor-1' })
+      .mockResolvedValueOnce({ payments: [BOB], next: null });
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
     await FakeEventSource.latest.emit('payments');
     await screen.findByText('Private');
-    await act(async () => resolveOldPage({ payments: [BOB], next: null }));
-    expect(shown()).toEqual(['Private']);
-    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
-    await screen.findByText('Alice');
+    const more = screen.getByRole('button', { name: 'Show more' });
+    expect(more.hasAttribute('disabled')).toBe(false);
+    await act(async () => end(outcome()));
+    expect(shown()).toEqual(['Private', 'Alice']);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(fetchFondPayments).toHaveBeenCalledTimes(3);
+    fireEvent.click(more);
+    await screen.findByText('@bob');
     expect(fetchFondPayments).toHaveBeenLastCalledWith('tondo-fond', 'cursor-1');
+  });
+
+  it('takes the error of a next page away once an event replaced its cursor', async () => {
+    vi.mocked(fetchFondPayments)
+      .mockResolvedValueOnce({ payments: [ALICE], next: 'cursor-2' })
+      .mockRejectedValueOnce(new FondPaymentsError(503))
+      .mockResolvedValueOnce({ payments: [PRIVATE, ALICE], next: 'cursor-1' });
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    await screen.findByRole('alert');
+    await FakeEventSource.latest.emit('payments');
+    await screen.findByText('Private');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy();
   });
 
   it('says that the payments are compared until that is done', async () => {
     vi.mocked(fetchFondPayments).mockResolvedValue(PAYMENTS);
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     expect(await screen.findByText('Checking for new payments…')).toBeTruthy();
     await FakeEventSource.latest.emit('compared', { ok: true });
     await waitFor(() => expect(screen.queryByText('Checking for new payments…')).toBeNull());
@@ -620,7 +765,7 @@ describe('FondPaymentList', () => {
 
   it('keeps the list when the comparison failed, and Check again starts another one', async () => {
     vi.mocked(fetchFondPayments).mockResolvedValue(PAYMENTS);
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     await screen.findByText('Alice');
     await FakeEventSource.latest.emit('compared', { ok: false });
     expect((await screen.findByRole('alert')).textContent).toBe(
@@ -638,7 +783,7 @@ describe('FondPaymentList', () => {
     ['finds no Fond', () => Promise.resolve(null)],
   ])('keeps the list and says so when the read after an event %s', async (_case, answer) => {
     vi.mocked(fetchFondPayments).mockResolvedValueOnce(PAYMENTS).mockImplementationOnce(answer);
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     await screen.findByText('Alice');
     await FakeEventSource.latest.emit('payments');
     expect((await screen.findByRole('alert')).textContent).toContain('Could not check');
@@ -650,7 +795,7 @@ describe('FondPaymentList', () => {
     vi.mocked(fetchFondPayments).mockImplementation(
       () => new Promise((resolve) => void answers.push(resolve)),
     );
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     await FakeEventSource.latest.emit('payments');
     await FakeEventSource.latest.emit('payments');
     expect(answers).toHaveLength(3);
@@ -668,7 +813,7 @@ describe('FondPaymentList', () => {
     vi.mocked(fetchFondPayments).mockImplementation(
       () => new Promise((resolve) => void answers.push(resolve)),
     );
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     await FakeEventSource.latest.emit('payments');
     await act(async () => answers[0]?.({ payments: [BOB], next: null }));
     expect(shown()).toEqual(['@bob']);
@@ -686,7 +831,7 @@ describe('FondPaymentList', () => {
     vi.mocked(fetchFondPayments).mockImplementation(
       () => new Promise((resolve) => void answers.push(resolve)),
     );
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     await FakeEventSource.latest.emit('payments');
     await act(async () => answers[0]?.(null));
     expect(screen.getByText('Loading…')).toBeTruthy();
@@ -699,7 +844,7 @@ describe('FondPaymentList', () => {
     vi.mocked(fetchFondPayments)
       .mockImplementationOnce(() => new Promise((_, reject) => (rejectFirst = reject)))
       .mockRejectedValueOnce(new FondPaymentsError(503));
-    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    renderWithLocale(<FondPaymentList username="tondo-fond" />);
     await FakeEventSource.latest.emit('payments');
     const text = 'Could not load the Fond payments. Please try again.';
     expect(await screen.findByText(text)).toBeTruthy();
@@ -712,7 +857,7 @@ describe('FondPaymentList', () => {
     vi.mocked(fetchFondPayments)
       .mockResolvedValueOnce(PAYMENTS)
       .mockImplementation(() => new Promise((resolve) => (answer = resolve)));
-    const view = renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    const view = renderWithLocale(<FondPaymentList username="tondo-fond" />);
     await screen.findByText('Alice');
     for (const page of [PAYMENTS, null]) {
       await FakeEventSource.latest.emit('payments');

@@ -59,7 +59,8 @@ function FiatLine({
  * (₿ over the visitor's preferred fiat from the current spot; the spot is
  * read, never written), the {@link FondDeposit} block, and the paid
  * grant-payout line with the stored USD figure from the api. When the payment
- * list below hears of a change, the totals are read again with it.
+ * list below hears of a change, the totals are read again with it; a 404 then
+ * shows the not-found sentence too.
  *
  * A new component rather than `StatsDashboard`, which is the ink marketing
  * stats page with charts and a fiat picker, and rather than
@@ -119,10 +120,17 @@ export function FondSummaryLoader({ username }: { username: string }): ReactElem
     const load = latestLoad.current;
     const next = await fetchFondSummary(username);
     // Only a newer answer replaces this one; a newer read still on its way does not hold it back.
-    if (next !== null && shownLoad.current < load) {
-      shownLoad.current = load;
-      setSummary(next);
+    if (shownLoad.current >= load) {
+      return;
     }
+    shownLoad.current = load;
+    if (next === null) {
+      // The Fond is gone: the same answer as on the first load, never the old totals as current ones.
+      setStatus('missing');
+      return;
+    }
+    setSummary(next);
+    setStatus('ready');
   }, [username]);
 
   if (status === 'loading') {
@@ -232,7 +240,7 @@ export function FondSummaryLoader({ username }: { username: string }): ReactElem
       <p className="text-center text-sm text-app-muted">
         {t('fond.payoutsPaid', { count: ready.payoutsPaid, usd: `${ready.payoutsPaidUsd} USD` })}
       </p>
-      <FondPaymentList username={ready.username} rateDay={rateDay} onRefresh={refreshSummary} />
+      <FondPaymentList username={ready.username} onRefresh={refreshSummary} />
     </Card>
   );
 }
