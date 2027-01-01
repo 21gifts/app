@@ -124,8 +124,8 @@ const COLLECTED_BY_CODE = {
  * other Ask uses {@link forumGoalPercent} of the sats.
  *
  * @param note - Collected sats, goal, definition, and payment snapshots.
- * @returns Floored percent for the label and the bar. Whether a loan is funded follows the sats
- *   (`sats >= goalSats`), not this percent.
+ * @returns Floored percent for the label and the bar. Whether a loan is funded is
+ *   {@link forumAskFunded}, not this percent.
  */
 export function forumAskPercent(note: ForumAskProgress): number {
   const code = note.goalCurrency;
@@ -137,6 +137,31 @@ export function forumAskPercent(note: ForumAskProgress): number {
     return forumFiatGoalPercent(note[COLLECTED_BY_CODE[code]], note.goalAmount);
   }
   return forumGoalPercent(note.sats, note.goalSats);
+}
+
+/**
+ * Whether the loan of a forum note reached its goal, as the api recorded it.
+ *
+ * The api stamps `goalFundedAt` once, when the goal is first reached, and never
+ * moves it. The collected amounts are not counted again here: a loan the api
+ * holds as funded stays funded, whatever its amounts say today. Ending the
+ * collection early stamps `goalFundedAt` and `goalClosedAt` with the same
+ * instant; that loan is closed below its goal and is not funded.
+ *
+ * @param note - `goalFundedAt` and `goalClosedAt` of the note, as the api sends them.
+ * @returns True once the goal was reached.
+ */
+export function forumAskFunded(note: {
+  goalFundedAt?: string | undefined;
+  goalClosedAt?: string | undefined;
+}): boolean {
+  if (note.goalFundedAt === undefined) {
+    return false;
+  }
+  return (
+    note.goalClosedAt === undefined ||
+    Date.parse(note.goalFundedAt) !== Date.parse(note.goalClosedAt)
+  );
 }
 
 function groupIntegerDigits(digits: string, grouping: string): string {

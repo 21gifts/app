@@ -4183,13 +4183,14 @@ describe('ForumBoard', () => {
   });
 
   it("shows funded and collecting repayment links only for the viewer's own live credit", () => {
-    const funded = {
+    const collecting = {
       ...SAMPLE,
       accountId: 'acc-ada',
       sats: 21000,
       goalSats: 21000,
       goalRepayable: true as const,
     };
+    const funded = { ...collecting, goalFundedAt: '2026-10-03T10:00:00.000Z' };
     const onToggleExpand = vi.fn();
     const board = (message: ForumMessage, showRepayLink = true) => (
       <ForumBoard
@@ -4219,9 +4220,14 @@ describe('ForumBoard', () => {
     expect(screen.queryByRole('link', { name: 'Repay your loan' })).toBeNull();
     rerender(board({ ...funded, accountId: 'acc-bob' }));
     expect(screen.queryByRole('link', { name: 'Repay your loan' })).toBeNull();
-    rerender(board({ ...funded, sats: 20999 }));
+    // Without the api's funding time the loan collects, whatever its amounts.
+    rerender(board(collecting));
     expect(screen.getByRole('link', { name: 'Pay early or end collecting' })).toBeTruthy();
     rerender(board({ ...funded, sats: 20999, goalClosedAt: '2026-10-03T10:00:00.000Z' }));
+    expect(screen.getByRole('link', { name: 'Repay your loan' })).toBeTruthy();
+    rerender(
+      board({ ...funded, sats: 100, goalCurrency: 'CHF', goalAmount: '20', amountChf: '19.40' }),
+    );
     expect(screen.getByRole('link', { name: 'Repay your loan' })).toBeTruthy();
     rerender(board({ ...funded, deletedAt: '2026-08-29T15:00:00.000Z' }));
     expect(screen.queryByRole('link', { name: 'Repay your loan' })).toBeNull();
@@ -8994,6 +9000,90 @@ describe('reply form size', () => {
     globalThis.ResizeObserver = previous;
   });
 
+  it('follows a list whose height is measured only after the fold has ended', () => {
+    const watches: { onResize: ResizeObserverCallback; observed: Element[] }[] = [];
+    class FakeResizeObserver {
+      readonly entry: { onResize: ResizeObserverCallback; observed: Element[] };
+
+      constructor(onResize: ResizeObserverCallback) {
+        this.entry = { onResize, observed: [] };
+        watches.push(this.entry);
+      }
+
+      observe(target: Element): void {
+        this.entry.observed.push(target);
+      }
+
+      disconnect(): void {}
+
+      unobserve(): void {}
+    }
+    const previous = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+    const board = (expandedId: string | null, replies: ForumMessage[] | null) => (
+      <AppShell mode="fill">
+        <ForumBoard
+          messages={[SAMPLE]}
+          error={false}
+          loading={false}
+          posting={false}
+          draft=""
+          onDraftChange={() => undefined}
+          onPost={() => undefined}
+          onRetry={() => undefined}
+          formError={null}
+          {...idleProps}
+          expandedId={expandedId}
+          replies={replies}
+          repliesLoading={expandedId !== null && replies === null}
+          {...modeProps('all')}
+        />
+      </AppShell>
+    );
+    const view = renderWithLocale(board(null, null));
+    const port = document.querySelector('[data-scrollport]') as HTMLElement;
+    view.rerender(board('m1', null));
+    expect(port.hasAttribute(SCROLL_FOLLOW_ATTR)).toBe(true);
+    // The list arrives while the fold still opens, and the fold ends before the browser has
+    // measured the list.
+    view.rerender(board('m1', [{ ...SAMPLE, id: 'r1', name: 'Bob', text: 'Hi', sats: 0 }]));
+    const form = screen.getByLabelText('Your reaction').closest('form') as HTMLFormElement;
+    const fold = form.closest('[data-collapse]') as HTMLElement;
+    act(() => {
+      fold.dispatchEvent(new Event(MOTION_SETTLE_EVENT, { bubbles: true }));
+    });
+    fold.setAttribute('data-collapse', 'open');
+    expect(port.hasAttribute(SCROLL_FOLLOW_ATTR)).toBe(false);
+    // Now it is measured, and the replies block glides to its height: still this list's move.
+    const block = fold.querySelector('[data-auto-height]') as HTMLElement;
+    block.toggleAttribute('data-gliding', true);
+    const measure = (): void => {
+      const watch = watches.findLast((entry) => entry.observed.includes(fold));
+      act(() => {
+        watch?.onResize([], {} as ResizeObserver);
+      });
+    };
+    // The short fold stopped the page here (jsdom: a reveal moves the port by its 12px margin).
+    port.scrollTop = 20;
+    port.dispatchEvent(new Event('scroll'));
+    measure();
+    expect(port.hasAttribute(SCROLL_FOLLOW_ATTR)).toBe(true);
+    expect(port.scrollTop).toBe(32);
+    act(() => {
+      block.dispatchEvent(new Event(MOTION_SETTLE_EVENT, { bubbles: true }));
+    });
+    block.toggleAttribute('data-gliding', false);
+    expect(port.hasAttribute(SCROLL_FOLLOW_ATTR)).toBe(false);
+    // A later glide of the block (a reply above opens its own controls) leaves the page alone.
+    port.scrollTop = 20;
+    port.dispatchEvent(new Event('scroll'));
+    block.toggleAttribute('data-gliding', true);
+    measure();
+    expect(port.scrollTop).toBe(20);
+    view.unmount();
+    globalThis.ResizeObserver = previous;
+  });
+
   it('scrolls again when the open reply form changes size', () => {
     const observed: Element[] = [];
     let disconnected = false;
@@ -10946,18 +11036,43 @@ describe('ForumBoard loan block', () => {
 
   it('keeps the plain amount label on a loan that is already full', () => {
     renderWithLocale(
-      board({ messages: [{ ...LOAN, sats: 21_000 }], expandedId: 'loan1', replies: [] }),
+      board({
+        messages: [{ ...LOAN, sats: 21_000, goalFundedAt: '2026-09-01T10:00:00.000Z' }],
+        expandedId: 'loan1',
+        replies: [],
+      }),
     );
     expect(screen.getByLabelText('Amount')).toBe(document.getElementById('forum-reply-amount'));
     expect(screen.queryByLabelText('Amount to lend')).toBeNull();
   });
 
-  it('lets the sats, not the fiat percent, decide between lending and a gift', () => {
+  it('lets the funding time of the api decide between lending and a gift on a fiat loan', () => {
     const fiatLoan = {
       ...LOAN,
       goalCurrency: 'USD' as const,
       goalAmount: '20',
     };
+    const state = (): string | null =>
+      screen.getByRole('region', { name: 'Loan request' }).getAttribute('data-loan-block');
+    const notice = (): string | null | undefined =>
+      document.querySelector('[data-loan-notice]')?.getAttribute('data-loan-notice');
+    const expectLending = (): void => {
+      expect(state()).toBe('collecting');
+      expect(screen.getByRole('button', { name: 'Lend' })).toBeTruthy();
+      expect(screen.getByLabelText('Amount to lend')).toBe(
+        document.getElementById('forum-reply-amount'),
+      );
+      expect(screen.queryByLabelText('Amount')).toBeNull();
+      expect(notice()).toBe('lend');
+    };
+    const expectGift = (): void => {
+      expect(state()).toBe('funded');
+      expect(screen.queryByRole('button', { name: 'Lend' })).toBeNull();
+      expect(screen.getByLabelText('Amount')).toBe(document.getElementById('forum-reply-amount'));
+      expect(screen.queryByLabelText('Amount to lend')).toBeNull();
+      expect(notice()).toBe('full');
+    };
+    // Many sats (past goalSats) but the dollars are still short: it still collects.
     const view = renderWithLocale(
       board({
         messages: [{ ...fiatLoan, sats: 21_000, amountUsd: '10.00' }],
@@ -10965,19 +11080,48 @@ describe('ForumBoard loan block', () => {
         replies: [],
       }),
     );
-    expect(screen.getByLabelText('Amount')).toBe(document.getElementById('forum-reply-amount'));
-    expect(screen.queryByRole('button', { name: 'Lend' })).toBeNull();
+    expectLending();
+    // Full dollars without the funding time: the app does not decide it on its own.
     view.rerender(
       board({
-        messages: [{ ...fiatLoan, sats: 5_000, amountUsd: '25.00' }],
+        messages: [{ ...fiatLoan, sats: 5_000, amountUsd: '20.00' }],
         expandedId: 'loan1',
         replies: [],
       }),
     );
-    expect(screen.getByLabelText('Amount to lend')).toBe(
-      document.getElementById('forum-reply-amount'),
+    expectLending();
+    // Funded by the api, with few sats: full.
+    view.rerender(
+      board({
+        messages: [
+          {
+            ...fiatLoan,
+            sats: 5_000,
+            amountUsd: '20.00',
+            goalFundedAt: '2026-09-01T10:00:00.000Z',
+          },
+        ],
+        expandedId: 'loan1',
+        replies: [],
+      }),
     );
-    expect(screen.getByRole('button', { name: 'Lend' })).toBeTruthy();
+    expectGift();
+    // Funded under the earlier sats rule, with short dollars: stays full.
+    view.rerender(
+      board({
+        messages: [
+          {
+            ...fiatLoan,
+            sats: 21_000,
+            amountUsd: '19.40',
+            goalFundedAt: '2026-09-01T10:00:00.000Z',
+          },
+        ],
+        expandedId: 'loan1',
+        replies: [],
+      }),
+    );
+    expectGift();
   });
 
   it('words the reaction pay page of a loan as lending', () => {
@@ -11057,7 +11201,7 @@ describe('ForumBoard loan block', () => {
   it('words the note page pay sheet of a full loan as a gift', () => {
     renderWithLocale(
       board({
-        messages: [{ ...LOAN, sats: 21_000 }],
+        messages: [{ ...LOAN, sats: 21_000, goalFundedAt: '2026-09-01T10:00:00.000Z' }],
         expandedId: 'loan1',
         replies: [],
         payMessageId: 'loan1',
