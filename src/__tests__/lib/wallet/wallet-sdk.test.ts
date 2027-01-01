@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => {
   return {
     callOrder,
     getInfo: vi.fn(),
+    syncWallet: vi.fn(async () => ({})),
     getUserSettings: vi.fn(),
     updateUserSettings: vi.fn(),
     addEventListener: vi.fn(),
@@ -86,6 +87,7 @@ beforeEach(async () => {
   mocks.checkLightningAddressAvailable.mockReset().mockResolvedValue(true);
   mocks.connect.mockReset().mockResolvedValue({
     getInfo: mocks.getInfo,
+    syncWallet: mocks.syncWallet,
     getUserSettings: mocks.getUserSettings,
     updateUserSettings: mocks.updateUserSettings,
     addEventListener: mocks.addEventListener,
@@ -138,6 +140,13 @@ describe('loadWalletSdk', () => {
     await connection.getInfo({ ensureSynced: true });
     await connection.getInfo({ ensureSynced: false });
     expect(mocks.getInfo.mock.calls).toEqual([[{ ensureSynced: true }], [{}]]);
+  });
+
+  it('syncWallet starts a sync in the SDK', async () => {
+    const sdk = await loadWalletSdk();
+    const connection = await sdk.connect(MNEMONIC, API_KEY, HOST);
+    await expect(connection.syncWallet()).resolves.toBeUndefined();
+    expect(mocks.syncWallet).toHaveBeenCalledWith({});
   });
 
   it('getUserSettings exposes only private mode and the viewer identity', async () => {

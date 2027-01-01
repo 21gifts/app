@@ -129,6 +129,7 @@ function createFakeSdk(overrides?: {
   loadSdk: WalletSdkLoader;
   connection: {
     getInfo: ReturnType<typeof vi.fn>;
+    syncWallet: ReturnType<typeof vi.fn>;
     getUserSettings: ReturnType<typeof vi.fn>;
     updateUserSettings: ReturnType<typeof vi.fn>;
     addEventListener: ReturnType<typeof vi.fn>;
@@ -156,6 +157,8 @@ function createFakeSdk(overrides?: {
           identityPubkey: IDENTITY,
         })),
     ),
+    // A sync that hangs, unless a test says how it ends.
+    syncWallet: vi.fn(() => new Promise<void>(() => undefined)),
     getUserSettings: vi.fn(
       overrides?.getUserSettings ??
         (async () => ({
@@ -2498,6 +2501,49 @@ describe('kept balance while the wallet still syncs', () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(useWalletStore.getState()).toMatchObject({ status: 'error', retrying: true });
       expectWalletOpenReport('timeout', { stage: 'first_sync' });
+    });
+
+    it.each([
+      ['resolves', async () => undefined],
+      ['rejects', async () => Promise.reject(new Error('after the sync'))],
+    ])(
+      'syncs at once after an unsynced answer and is ready at its synced event, also when the call then %s',
+      async (_case, end) => {
+        const { loadSdk, connect, connection, endSyncUnsynced, finishSync } = syncingSdk(21_000);
+        connection.syncWallet.mockImplementationOnce(() => {
+          finishSync(25_000);
+          return end();
+        });
+        void connectWallet(loadSdk);
+        await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS);
+        expect(connection.syncWallet).not.toHaveBeenCalled();
+        endSyncUnsynced();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(connection.syncWallet).toHaveBeenCalledTimes(1);
+        expect(useWalletStore.getState()).toMatchObject({ status: 'ready', balanceSats: 25_000 });
+        expect(connect).toHaveBeenCalledTimes(1);
+        expect(captureMessage).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['resolves without a synced event', async () => undefined],
+      ['rejects', async () => Promise.reject(new Error('unreachable'))],
+    ])('reconnects at once when the sync after an unsynced answer %s', async (_case, end) => {
+      const { loadSdk, connect, connection, endSyncUnsynced } = syncingSdk(21_000);
+      connection.syncWallet.mockImplementationOnce(end);
+      void connectWallet(loadSdk);
+      await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS);
+      endSyncUnsynced();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(useWalletStore.getState()).toMatchObject({
+        status: 'error',
+        balanceSats: null,
+        retrying: true,
+      });
+      expectWalletOpenReport('error', { stage: 'first_sync' });
+      await vi.advanceTimersByTimeAsync(WALLET_RETRY_BASE_MS);
+      expect(connect).toHaveBeenCalledTimes(2);
     });
 
     it('fails when the balance read after a synced event never answers', async () => {

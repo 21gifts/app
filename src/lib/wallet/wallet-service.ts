@@ -56,10 +56,10 @@ const loadedLoaders = new WeakSet<WalletSdkLoader>();
 let writtenReadCounter = 0;
 
 /**
- * How long a wallet that {@link awaitsSync | awaits its sync} waits for `synced`
- * after the first synchronized read answered without it: long enough for the
- * SDK's next own sync, about a minute later. Then the open fails and the
- * automatic retries reconnect.
+ * Safety net for a wallet that {@link awaitsSync | awaits its sync} after the
+ * first synchronized read answered without `synced`: how long the sync started
+ * at that answer may hang, and then the balance read after its `synced`. Then
+ * the open fails and the automatic retries reconnect.
  */
 export const WALLET_RESYNC_WAIT_MS = 90_000;
 
@@ -226,9 +226,8 @@ let syncedAtMs = 0;
  * connection of `run` has not reported `synced`. The SDK answers an
  * `ensureSynced` read also after a sync that failed, with the balance it kept,
  * which holds only a part while a first sync still claims transfers; while this
- * is true such an answer is not a synced one. The SDK syncs again by itself
- * about once a minute; an open that sees no `synced` for
- * {@link WALLET_RESYNC_WAIT_MS} after such an answer fails.
+ * is true such an answer is not a synced one. The open then starts a sync at
+ * once and fails when that one ends without `synced` too.
  *
  * @param run - Run number that owns the connection.
  * @returns Whether a balance read of this run must not count as synced.
@@ -1449,6 +1448,15 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
       if (awaitsSync(run)) {
         resyncing = true;
         resyncLimit = limitSync(WALLET_RESYNC_WAIT_MS);
+        // Sync now instead of waiting for the SDK's own next sync. It can also resolve after a sync
+        // that failed, so only `synced` counts; a rejection after that event changes nothing.
+        const failure: unknown = await next.syncWallet().then(
+          () => new Error('wallet-not-synced'),
+          (error: unknown) => error,
+        );
+        if (awaitsSync(run)) {
+          throw failure;
+        }
       } else {
         rememberKnown(next);
       }
@@ -1498,8 +1506,9 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
  * (`keptBalanceSats`, still `connecting`); one without a kept balance shows
  * `syncing` from the deadline on, also when an automatic retry got that far.
  * From either on, only a read after a `synced` event makes the wallet ready. A read
- * that rejects ends the open, and so does {@link WALLET_RESYNC_WAIT_MS} without
- * that event after the synchronized read answered, at the latest
+ * that rejects ends the open. When the synchronized read answers without that
+ * event, a sync is started at once; the open ends when that sync ends without
+ * the event too, or hangs for {@link WALLET_RESYNC_WAIT_MS}, at the latest
  * {@link WALLET_SYNC_STALL_MS} after connecting. A failed download is a failed open like any
  * other; the next attempt downloads again in the same page. No-ops when either
  * input is missing. Never rejects; failures end in the store.
