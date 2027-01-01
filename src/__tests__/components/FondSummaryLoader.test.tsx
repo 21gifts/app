@@ -5,10 +5,10 @@ import type { FondSummary } from '@/lib/api-types';
 import type { FiatRateDay } from '@/lib/stats-money';
 import { renderWithLocale } from '@/__tests__/render-with-locale';
 
-const spot = vi.hoisted(() => ({ value: null as FiatRateDay | null }));
+const spot = vi.hoisted(() => ({ value: null as FiatRateDay | null, refresh: vi.fn() }));
 
-vi.mock('@/hooks/useSpotRate', () => ({
-  useSpotRate: (): FiatRateDay | null => spot.value,
+vi.mock('@/hooks/useFondSpotRate', () => ({
+  useFondSpotRate: () => ({ rateDay: spot.value, refresh: spot.refresh }),
 }));
 
 const list = vi.hoisted(() => ({
@@ -18,13 +18,19 @@ const list = vi.hoisted(() => ({
 vi.mock('@/components/FondPaymentList', () => ({
   FondPaymentList: ({
     username,
+    rateDay,
     onRefresh,
   }: {
     username: string;
+    rateDay: FiatRateDay | null;
     onRefresh: () => Promise<void>;
   }) => {
     list.refresh = onRefresh;
-    return <div data-testid="fond-payment-list">{username}</div>;
+    return (
+      <div data-testid="fond-payment-list" data-usd={rateDay?.usd}>
+        {username}
+      </div>
+    );
   },
 }));
 
@@ -51,6 +57,7 @@ afterEach(() => {
   cleanup();
   vi.mocked(fetchFondSummary).mockReset();
   spot.value = null;
+  spot.refresh.mockReset();
 });
 
 describe('FondSummaryLoader', () => {
@@ -106,6 +113,16 @@ describe('FondSummaryLoader', () => {
     expect(screen.getByText('$21.00')).toBeTruthy();
     expect(screen.getByText('$0.21')).toBeTruthy();
     expect(screen.getByText('$189.00')).toBeTruthy();
+  });
+
+  it('gives the payment list the same spot and reads it again with each event', async () => {
+    spot.value = { sats: 100_000_000, usd: '100000', chf: null, eur: null, php: null };
+    vi.mocked(fetchFondSummary).mockResolvedValue(SUMMARY);
+    renderWithLocale(<FondSummaryLoader username="tondo-fond" />);
+    expect((await screen.findByTestId('fond-payment-list')).dataset['usd']).toBe('100000');
+    expect(spot.refresh).not.toHaveBeenCalled();
+    await act(() => list.refresh());
+    expect(spot.refresh).toHaveBeenCalledTimes(1);
   });
 
   it('shows a ₿0 fee with its fiat figure', async () => {

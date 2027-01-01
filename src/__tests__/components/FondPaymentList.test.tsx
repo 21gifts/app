@@ -7,10 +7,13 @@ import { renderWithLocale } from '@/__tests__/render-with-locale';
 
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>();
-  return { ...actual, fetchFondPayments: vi.fn(), fetchFxSpot: vi.fn() };
+  return { ...actual, fetchFondPayments: vi.fn() };
 });
 
-import { fetchFondPayments, fetchFxSpot, FondPaymentsError } from '@/lib/api';
+import { fetchFondPayments, FondPaymentsError } from '@/lib/api';
+
+/** 1 BTC is $100'000 and CHF 80'000. */
+const SPOT = { sats: 100_000_000, usd: '100000', chf: '80000', eur: null, php: null };
 
 const PAYMENTS: FondPaymentPage = {
   payments: [
@@ -92,34 +95,46 @@ describe('FondPaymentList', () => {
     ['1', '$1'],
     ['2.5', '$2.5'],
     ['3.00', '$3.00'],
-  ] as const)(
-    'shows the stored USD amount %s as %s without using the spot',
-    async (amount, expected) => {
-      vi.mocked(fetchFondPayments).mockResolvedValue({
-        payments: [
-          {
-            ...PAYMENTS.payments[1]!,
-            id: `stored-${amount}`,
-            storedFiat: { currency: 'USD', amount },
-          },
-        ],
-        next: null,
-      });
-      renderWithLocale(<FondPaymentList username="tondo-fond" />);
-      const row = await screen.findByRole('listitem');
-      expect(row.textContent).toContain(`−₿5'000 · ${expected}`);
-      expect(row.textContent).not.toContain('· $5.00');
-    },
-  );
+  ] as const)('shows the stored USD amount %s as %s and not the spot', async (amount, expected) => {
+    vi.mocked(fetchFondPayments).mockResolvedValue({
+      payments: [
+        {
+          ...PAYMENTS.payments[1]!,
+          id: `stored-${amount}`,
+          storedFiat: { currency: 'USD', amount },
+        },
+      ],
+      next: null,
+    });
+    renderWithLocale(<FondPaymentList username="tondo-fond" rateDay={SPOT} />);
+    const row = await screen.findByRole('listitem');
+    expect(row.textContent).toContain(`−₿5'000 · ${expected}`);
+    expect(row.textContent).not.toContain('· $5.00');
+  });
 
-  it('shows ₿ alone for a row without stored fiat and never asks for the price', async () => {
+  it.each([
+    ['en', '· $21.00'],
+    ['de', '· CHF 16.80'],
+  ] as const)('shows the spot in the currency of a visitor in %s', async (locale, expected) => {
+    vi.mocked(fetchFondPayments).mockResolvedValue(PAYMENTS);
+    renderWithLocale(<FondPaymentList username="tondo-fond" rateDay={SPOT} />, locale);
+    const rows = await screen.findAllByRole('listitem');
+    expect(rows[0]!.textContent).toContain(`+₿21'000 ${expected}`);
+    // A stored figure stays what it is, whatever the spot and the currency of the visitor.
+    expect(rows[1]!.textContent).toContain("−₿5'000 · $3.00");
+  });
+
+  it('shows ₿ alone only while there is no usable spot', async () => {
     vi.mocked(fetchFondPayments).mockResolvedValue({
       payments: [PAYMENTS.payments[0]!],
       next: null,
     });
-    renderWithLocale(<FondPaymentList username="tondo-fond" />);
+    const view = renderWithLocale(<FondPaymentList username="tondo-fond" rateDay={null} />);
     expect((await screen.findByText(/\+₿/)).textContent).toBe("+₿21'000");
-    expect(fetchFxSpot).not.toHaveBeenCalled();
+    view.rerender(<FondPaymentList username="tondo-fond" rateDay={{ ...SPOT, usd: null }} />);
+    expect(screen.getByText(/\+₿/).textContent).toBe("+₿21'000");
+    view.rerender(<FondPaymentList username="tondo-fond" rateDay={SPOT} />);
+    expect(screen.getByText(/\+₿/).textContent).toBe("+₿21'000 · $21.00");
   });
 
   it('falls back to @username when the member name is null', async () => {
@@ -737,6 +752,42 @@ describe('FondPaymentList', () => {
     fireEvent.click(more);
     await screen.findByText('@bob');
     expect(fetchFondPayments).toHaveBeenLastCalledWith('tondo-fond', 'cursor-1');
+  });
+
+  it.each<[string, number[]]>([
+    ['before the new read of the list', [0, 1]],
+    ['after the new read of the list', [1, 0]],
+  ])(
+    'shows a late payment of a next page that was read too early and ends %s',
+    async (_c, order) => {
+      const { answer, cursors } = await withOpenReads([{ payments: [PRIVATE], next: 'cursor-2' }]);
+      fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+      // The late payment belongs to the page on its way, so the first page keeps its cursor.
+      await FakeEventSource.latest.emit('payments');
+      const early = { payments: [BOB], next: null };
+      for (const read of order) {
+        await answer(read, read === 0 ? early : { payments: [PRIVATE], next: 'cursor-2' });
+      }
+      expect(shown()).toEqual(['Private']);
+      expect(screen.getByRole('button', { name: 'Show more' }).hasAttribute('disabled')).toBe(true);
+      await answer(2, { payments: [ALICE, BOB], next: null });
+      expect(shown()).toEqual(['Private', 'Alice', '@bob']);
+      expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+      expect(cursors()).toEqual(['cursor-2', undefined, 'cursor-2']);
+    },
+  );
+
+  it('offers a retry when a next page cannot be read again after an event', async () => {
+    const { answer, refuse } = await withOpenReads([{ payments: [PRIVATE], next: 'cursor-2' }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await FakeEventSource.latest.emit('payments');
+    await answer(1, { payments: [PRIVATE], next: 'cursor-2' });
+    await answer(0, { payments: [BOB], next: null });
+    await refuse(2, new FondPaymentsError(503));
+    expect(shown()).toEqual(['Private']);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await answer(3, { payments: [ALICE, BOB], next: null });
+    expect(shown()).toEqual(['Private', 'Alice', '@bob']);
   });
 
   it('takes the error of a next page away once an event replaced its cursor', async () => {

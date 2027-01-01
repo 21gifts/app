@@ -3,6 +3,7 @@
 import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { useFiatPreference } from '@/components/FiatPreferenceProvider';
 import { useTranslations } from '@/components/LocaleProvider';
 import { useNumberFormat } from '@/components/NumberFormatProvider';
 import { Button } from '@/components/ui';
@@ -10,7 +11,13 @@ import { useFondPaymentEvents } from '@/hooks/useFondPaymentEvents';
 import { fetchFondPayments, FondPaymentsError } from '@/lib/api';
 import type { FondPayment } from '@/lib/api-types';
 import { formatForumTime } from '@/lib/forum-time';
-import { formatBitcoin, formatStoredFiat } from '@/lib/stats-money';
+import type { FiatRateDay } from '@/lib/stats-money';
+import {
+  formatBitcoin,
+  formatFiatDisplay,
+  formatStoredFiat,
+  satsToFiatAmount,
+} from '@/lib/stats-money';
 
 /** The ` · ` suffix followed by an already formatted fiat figure. */
 function fiatSuffix(text: string): ReactElement {
@@ -92,23 +99,27 @@ function reachesBackTo(payments: FondPayment[], oldest: FondPayment | null): boo
  * page. While the api compares the list with its source a line says so, and a
  * comparison that failed offers a retry.
  *
- * A payment without a stored fiat figure shows ₿ alone: the api announces no
- * price change, so a figure from the current spot could only follow a timer.
+ * A payment without a stored fiat figure shows the current spot in the visitor's
+ * currency beside ₿, and ₿ alone only while there is no usable spot.
  *
- * @param props - The Fond handle from the validated summary and the refresh around the list.
+ * @param props - The Fond handle from the validated summary, the spot, and the refresh around the list.
  * @param props.username - Fond handle whose payments are listed.
+ * @param props.rateDay - Current spot, or `null` while there is none.
  * @param props.onRefresh - Reads what else changes with the payments; rejects when that fails.
  * @returns The payments section with loading, empty, error, rows, and paging.
  */
 export function FondPaymentList({
   username,
+  rateDay = null,
   onRefresh,
 }: {
   username: string;
+  rateDay?: FiatRateDay | null;
   onRefresh?: () => Promise<void>;
 }): ReactElement {
   const { t, locale } = useTranslations();
   const { numberFormat } = useNumberFormat();
+  const { fiat } = useFiatPreference();
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [{ payments, next }, setShown] = useState<ShownPayments>(NO_PAYMENTS);
   const [attempt, setAttempt] = useState(0);
@@ -213,35 +224,45 @@ export function FondPaymentList({
       setLoadingMore(false);
       setLoadMoreFailed(true);
     };
-    fetchFondPayments(username, next).then(
-      (page) => {
-        if (nextPageRead.current !== read) {
-          return;
-        }
-        if (page === null) {
+    const readPage = (): void => {
+      const listReads = reads.current;
+      fetchFondPayments(username, next).then(
+        (page) => {
+          if (nextPageRead.current !== read) {
+            return;
+          }
+          if (page === null) {
+            fail();
+            return;
+          }
+          if (reads.current !== listReads) {
+            // A change was reported meanwhile. It may belong to this page, and the read of the list
+            // ends before this page, so the page is asked for again, also with the same cursor.
+            readPage();
+            return;
+          }
+          nextPageRead.current = 0;
+          setLoadingMore(false);
+          const payments = appendPayments(shown.current.payments, page.payments);
+          // While a new read has shortened the list, the older payment stays the one to get back to.
+          if (reachesBackTo(payments, oldest.current)) {
+            oldest.current = payments.at(-1) ?? null;
+          }
+          show({ payments, next: page.next });
+        },
+        (error) => {
+          if (nextPageRead.current !== read) {
+            return;
+          }
+          if (error instanceof FondPaymentsError && error.status === 400) {
+            setAttempt((n) => n + 1);
+            return;
+          }
           fail();
-          return;
-        }
-        nextPageRead.current = 0;
-        setLoadingMore(false);
-        const payments = appendPayments(shown.current.payments, page.payments);
-        // While a new read has shortened the list, the older payment stays the one to get back to.
-        if (reachesBackTo(payments, oldest.current)) {
-          oldest.current = payments.at(-1) ?? null;
-        }
-        show({ payments, next: page.next });
-      },
-      (error) => {
-        if (nextPageRead.current !== read) {
-          return;
-        }
-        if (error instanceof FondPaymentsError && error.status === 400) {
-          setAttempt((n) => n + 1);
-          return;
-        }
-        fail();
-      },
-    );
+        },
+      );
+    };
+    readPage();
   };
 
   let body: ReactElement;
@@ -297,12 +318,15 @@ export function FondPaymentList({
                   : username !== ''
                     ? `@${username}`
                     : t('view.unnamed');
+              const spotAmount = satsToFiatAmount(payment.amountSats, rateDay, fiat);
               const amountFiat =
-                payment.storedFiat === null
-                  ? null
-                  : fiatSuffix(
+                payment.storedFiat !== null
+                  ? fiatSuffix(
                       formatStoredFiat(payment.storedFiat.amount, payment.storedFiat.currency),
-                    );
+                    )
+                  : spotAmount !== null
+                    ? fiatSuffix(formatFiatDisplay(spotAmount, fiat, numberFormat))
+                    : null;
               const counterparty =
                 payment.counterparty === null ? (
                   <span className="truncate text-sm text-app-muted">{t('fond.private')}</span>

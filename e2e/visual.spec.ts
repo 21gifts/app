@@ -49014,10 +49014,12 @@ async function fondPaymentsChecked(page: Page): Promise<void> {
 
 /**
  * Scrolls the Fond's payments into the picture: they stand below the top-up panel, outside the first window.
+ * It waits for the spot of the totals first, because the rows show the same one.
  *
  * @param page - Page under test.
  */
 async function showFondPayments(page: Page): Promise<void> {
+  await expect(page.getByText('$210.00')).toBeVisible();
   const payments = page.getByRole('region', { name: 'Payments' });
   await payments.evaluate((node) => node.scrollIntoView({ block: 'center', inline: 'nearest' }));
   await expect(payments.getByRole('heading', { name: 'Payments' })).toBeInViewport();

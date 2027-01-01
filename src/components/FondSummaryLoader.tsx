@@ -8,7 +8,7 @@ import { FondDeposit } from '@/components/FondDeposit';
 import { useTranslations } from '@/components/LocaleProvider';
 import { useNumberFormat } from '@/components/NumberFormatProvider';
 import { Button, Card } from '@/components/ui';
-import { useSpotRate } from '@/hooks/useSpotRate';
+import { useFondSpotRate } from '@/hooks/useFondSpotRate';
 import { fetchFondSummary } from '@/lib/api';
 import type { FondSummary } from '@/lib/api-types';
 import { formatForumTime } from '@/lib/forum-time';
@@ -59,8 +59,9 @@ function FiatLine({
  * (₿ over the visitor's preferred fiat from the current spot; the spot is
  * read, never written), the {@link FondDeposit} block, and the paid
  * grant-payout line with the stored USD figure from the api. When the payment
- * list below hears of a change, the totals are read again with it; a 404 then
- * shows the not-found sentence too.
+ * list below hears of a change, the totals and the spot are read again with it;
+ * a 404 of the totals then shows the not-found sentence too. The totals and the
+ * list use the same spot ({@link useFondSpotRate}).
  *
  * A new component rather than `StatsDashboard`, which is the ink marketing
  * stats page with charts and a fiat picker, and rather than
@@ -73,7 +74,7 @@ export function FondSummaryLoader({ username }: { username: string }): ReactElem
   const { t, locale } = useTranslations();
   const { numberFormat } = useNumberFormat();
   const { fiat } = useFiatPreference();
-  const rateDay = useSpotRate();
+  const { rateDay, refresh: refreshSpot } = useFondSpotRate();
   const [status, setStatus] = useState<'loading' | 'missing' | 'error' | 'ready'>('loading');
   const [summary, setSummary] = useState<FondSummary | null>(null);
   const [roleHintOpen, setRoleHintOpen] = useState(false);
@@ -116,6 +117,8 @@ export function FondSummaryLoader({ username }: { username: string }): ReactElem
 
   // The totals change with the payments; the shown ones stay until the new ones are there.
   const refreshSummary = useCallback(async (): Promise<void> => {
+    // The price of the totals and the rows comes along; nothing waits for it or fails with it.
+    refreshSpot();
     latestLoad.current += 1;
     const load = latestLoad.current;
     const next = await fetchFondSummary(username);
@@ -131,7 +134,7 @@ export function FondSummaryLoader({ username }: { username: string }): ReactElem
     }
     setSummary(next);
     setStatus('ready');
-  }, [username]);
+  }, [refreshSpot, username]);
 
   if (status === 'loading') {
     return <p className="text-center text-sm text-app-muted">{t('forum.loading')}</p>;
@@ -240,7 +243,7 @@ export function FondSummaryLoader({ username }: { username: string }): ReactElem
       <p className="text-center text-sm text-app-muted">
         {t('fond.payoutsPaid', { count: ready.payoutsPaid, usd: `${ready.payoutsPaidUsd} USD` })}
       </p>
-      <FondPaymentList username={ready.username} onRefresh={refreshSummary} />
+      <FondPaymentList username={ready.username} rateDay={rateDay} onRefresh={refreshSummary} />
     </Card>
   );
 }

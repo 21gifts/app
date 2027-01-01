@@ -35,9 +35,7 @@ written back and is not filled from a daily close. The fiat shown beside the
 bitcoin is then the
 current spot in the viewer's currency. Bitcoin stands alone only when that
 spot is not available yet. A shop payment opened for an amount the payer
-typed in bitcoin also shows only bitcoin. So does a payment without a stored
-figure in the public Fond payment list, as long as the api announces no price
-change (see [ui.md](ui.md#money)).
+typed in bitcoin also shows only bitcoin.
 
 A shop payment opened for an amount the payer typed in bitcoin shows only
 bitcoin, even when the spot is available. The spot is not drawn under that

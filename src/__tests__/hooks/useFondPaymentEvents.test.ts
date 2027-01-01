@@ -130,43 +130,43 @@ describe('useFondPaymentEvents', () => {
     await FakeEventSource.latest.emit('error');
   };
 
-  it('stops after ten refusals in a row and starts anew on request', async () => {
+  it('comes back by itself after an outage of any length', async () => {
+    vi.useFakeTimers();
+    const refresh = vi.fn(async () => undefined);
+    const { result } = renderHook(() => useFondPaymentEvents('tondo-fond', refresh));
+    for (let refusal = 1; refusal <= 60; refusal += 1) {
+      await giveUp();
+      expect(result.current.freshness).toBe('failed');
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(FakeEventSource.opened).toHaveLength(1 + refusal);
+    }
+    await FakeEventSource.latest.emit('open');
+    expect(result.current.freshness).toBe('checking');
+    await FakeEventSource.latest.emit('compared', { ok: true });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(result.current.freshness).toBe('current');
+  });
+
+  it('starts with the short pause again after a request', async () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useFondPaymentEvents('tondo-fond', async () => undefined));
-    for (let refusal = 0; refusal < 11; refusal += 1) {
+    for (let refusal = 0; refusal < 7; refusal += 1) {
       await giveUp();
-      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
     }
-    expect(FakeEventSource.opened).toHaveLength(11);
-    await act(async () => vi.advanceTimersByTimeAsync(600_000));
-    expect(FakeEventSource.opened).toHaveLength(11);
-    expect(result.current.freshness).toBe('failed');
     act(() => result.current.check());
     expect(result.current.freshness).toBe('checking');
-    expect(FakeEventSource.opened).toHaveLength(12);
+    const count = FakeEventSource.opened.length;
     await giveUp();
     await act(async () => vi.advanceTimersByTimeAsync(1_000));
-    expect(FakeEventSource.opened).toHaveLength(13);
+    expect(FakeEventSource.opened).toHaveLength(count + 1);
   });
 
-  it('counts the refusals anew after a connection that worked', async () => {
-    vi.useFakeTimers();
-    renderHook(() => useFondPaymentEvents('tondo-fond', async () => undefined));
-    for (let round = 1; round <= 2; round += 1) {
-      for (let refusal = 0; refusal < 10; refusal += 1) {
-        await giveUp();
-        await act(async () => vi.advanceTimersByTimeAsync(30_000));
-      }
-      expect(FakeEventSource.opened).toHaveLength(1 + round * 10);
-      await FakeEventSource.latest.emit('open');
-    }
-  });
-
-  it('opens a connection the browser gave up again, each time later, up to 30 seconds', async () => {
+  it('opens a connection the browser gave up again, each time later, up to a minute', async () => {
     vi.useFakeTimers();
     renderHook(() => useFondPaymentEvents('tondo-fond', async () => undefined));
     let count = 1;
-    for (const pause of [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]) {
+    for (const pause of [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]) {
       await giveUp();
       await act(async () => vi.advanceTimersByTimeAsync(pause - 1));
       expect(FakeEventSource.opened).toHaveLength(count);

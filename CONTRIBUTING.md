@@ -426,6 +426,7 @@ app/
 │   │   ├── useAccountTotals.ts  # Profile given/received totals
 │   │   ├── useHydrateSession.ts # Restore or hold back a stored session until its wallet is open
 │   │   ├── useSpotRate.ts       # Current BTC price for live fiat amounts
+│   │   ├── useFondSpotRate.ts   # The same price for the public Fond page, read on events instead of a timer
 │   │   ├── usePasskeyLogin.ts   # Register / authenticate / claim
 │   │   ├── useUnreadCount.ts    # Menu badge unread
 │   │   ├── useWallet.ts         # /wallet balance status, receive availability, and retry

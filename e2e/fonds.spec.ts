@@ -201,8 +201,8 @@ test('Function: FondPage — public page shows the Fond totals', async ({ page }
   await expect(page.getByText('Alice')).toBeVisible();
   await expect(page.getByText('Sent')).toBeVisible();
   await expect(page.getByText("−₿5'000 · $3.00")).toBeVisible();
-  // Without a stored fiat figure a payment shows ₿ alone, also while the totals have a spot.
-  await expect(page.getByText(/^\+₿21'000/)).toHaveText("+₿21'000");
+  // Without a stored fiat figure a payment shows the same spot as the totals.
+  await expect(page.getByText(/^\+₿21'000/)).toHaveText("+₿21'000 · $21.00");
   await expect(page.getByText(/^Fee /)).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Back to the forum' })).toBeVisible();
 });
@@ -502,6 +502,33 @@ test('Function: useFondPaymentEvents — a reported payment and its totals appea
   await expect(payments.getByRole('listitem')).toHaveCount(4);
   await expect(payments.getByRole('listitem').first()).toContainText("₿42'000");
   await expect(page.getByText("₿252'000")).toBeVisible();
+});
+
+test('Function: useFondSpotRate — the price of the totals and the rows follows the events of the payments', async ({
+  page,
+}) => {
+  let usd = '100000.00';
+  await page.route('**/fx/spot', async (route) => {
+    await route.fulfill({
+      json: { asOf: SUMMARY.balanceSyncedAt, source: 'e2e', rates: { USD: usd } },
+    });
+  });
+  let report = (): void => undefined;
+  const reported = new Promise<void>((resolve) => (report = resolve));
+  await page.route(`**/fonds/${FOND_USERNAME}/payments/events`, async (route) => {
+    await reported;
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'event: payments\ndata: {}\n\n',
+    });
+  });
+  await page.goto(`/fonds/${FOND_USERNAME}`);
+  const row = page.getByText(/^\+₿21'000/);
+  await expect(row).toHaveText("+₿21'000 · $21.00");
+  usd = '200000.00';
+  report();
+  await expect(row).toHaveText("+₿21'000 · $42.00");
+  await expect(page.getByText('$420.00')).toBeVisible();
 });
 
 test('Function: useFondPaymentEvents — a failed comparison says so and Check again repeats it', async ({

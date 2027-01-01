@@ -221,7 +221,7 @@
 
 - **Purpose:** Same-origin proxy of api `GET /fx/spot`: the current price of 1 BTC in USD, CHF, EUR, and PHP with `asOf` and `source`. A code the api could not price is left out of `rates`. Without any quote the body is `{ "asOf": null, "source": null, "rates": {} }`; the route has no error status of its own.
 - **Errors:** The proxy forwards the upstream status, or 502 if this proxy cannot reach the api.
-- **Used by:** `fetchFxSpot` through `useSpotRate`, on every screen that enters or converts an amount live (the amount field, `/pos`, gift and reaction amounts, the wallet, the payment fiat suffixes, the `/stats` wallet totals and point tooltips, and the `/stats/wallet` volume and Tondo fund balance).
+- **Used by:** `fetchFxSpot` through `useSpotRate`, on every screen that enters or converts an amount live (the amount field, `/pos`, gift and reaction amounts, the wallet, the payment fiat suffixes, the `/stats` wallet totals and point tooltips, and the `/stats/wallet` volume and Tondo fund balance), and through `useFondSpotRate` on `/fonds/[username]`.
 - **Auth:** Public. No bearer.
 
 ## Endpoint: GET /shops/activity
@@ -1318,4 +1318,4 @@
 - **Auth:** Public, no session.
 - **Returns:** Upstream 200 `text/event-stream` with `Cache-Control: no-store, no-transform`, open until the visitor leaves, or the route's own 404 `{ error: "Not found" }` for another handle or the api's summary 404.
 - **Errors:** Upstream 503 `{ error }` passes through, from the summary or because the api takes no further connection; 502 when the api is unreachable or its summary body is invalid; the route's 404 for another handle.
-- **Used by:** `useFondPaymentEvents` in `FondPaymentList` on `/fonds/[username]`.
+- **Used by:** `useFondPaymentEvents` in `FondPaymentList` on `/fonds/[username]`, which opens the connection again until one works, after pauses of at most a minute.
