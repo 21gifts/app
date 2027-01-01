@@ -663,6 +663,37 @@ describe('FondPaymentList', () => {
     expect(shown()).toEqual(['Alice']);
   });
 
+  it('shows each answer while newer reads are still on their way', async () => {
+    const answers: ((page: FondPaymentPage) => void)[] = [];
+    vi.mocked(fetchFondPayments).mockImplementation(
+      () => new Promise((resolve) => void answers.push(resolve)),
+    );
+    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    await FakeEventSource.latest.emit('payments');
+    await act(async () => answers[0]?.({ payments: [BOB], next: null }));
+    expect(shown()).toEqual(['@bob']);
+    await FakeEventSource.latest.emit('payments');
+    await act(async () => answers[1]?.({ payments: [ALICE, BOB], next: null }));
+    expect(shown()).toEqual(['Alice', '@bob']);
+    await FakeEventSource.latest.emit('payments');
+    await act(async () => answers[2]?.({ payments: [PRIVATE, ALICE, BOB], next: null }));
+    expect(shown()).toEqual(['Private', 'Alice', '@bob']);
+    expect(answers).toHaveLength(4);
+  });
+
+  it('keeps loading when the first read finds no Fond and a newer one is on its way', async () => {
+    const answers: ((page: FondPaymentPage | null) => void)[] = [];
+    vi.mocked(fetchFondPayments).mockImplementation(
+      () => new Promise((resolve) => void answers.push(resolve)),
+    );
+    renderWithLocale(<FondPaymentList rateDay={null} username="tondo-fond" />);
+    await FakeEventSource.latest.emit('payments');
+    await act(async () => answers[0]?.(null));
+    expect(screen.getByText('Loading…')).toBeTruthy();
+    await act(async () => answers[1]?.({ payments: [ALICE], next: null }));
+    expect(shown()).toEqual(['Alice']);
+  });
+
   it('shows the payments error when the read that replaced the first one fails', async () => {
     let rejectFirst: (reason: Error) => void = () => undefined;
     vi.mocked(fetchFondPayments)

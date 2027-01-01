@@ -108,7 +108,9 @@ export function FondPaymentList({
   const mounted = useRef(true);
   const busy = useRef(false);
   const generation = useRef(0);
+  // Reads of the first page are numbered as they start; the list shows the newest that answered.
   const firstPageReads = useRef(0);
+  const shownRead = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -121,6 +123,8 @@ export function FondPaymentList({
     let cancelled = false;
     generation.current += 1;
     busy.current = false;
+    // Every read that started before this one belongs to the list that is replaced.
+    shownRead.current = firstPageReads.current;
     firstPageReads.current += 1;
     const read = firstPageReads.current;
     setStatus('loading');
@@ -130,15 +134,16 @@ export function FondPaymentList({
     void fetchFondPayments(username).then(
       (page) => {
         // A read that an event started later is newer than this one.
-        if (cancelled || firstPageReads.current !== read) {
+        if (cancelled || shownRead.current > read) {
           return;
         }
-        if (page === null) {
+        if (page !== null) {
+          shownRead.current = read;
+          setShown(page);
+          setStatus('ready');
+        } else if (firstPageReads.current === read) {
           setStatus('error');
-          return;
         }
-        setShown(page);
-        setStatus('ready');
       },
       () => {
         if (cancelled || firstPageReads.current !== read) {
@@ -155,18 +160,19 @@ export function FondPaymentList({
   const refresh = useCallback(async (): Promise<void> => {
     firstPageReads.current += 1;
     const read = firstPageReads.current;
-    const isLatest = (): boolean => mounted.current && firstPageReads.current === read;
     try {
       const [page] = await Promise.all([fetchFondPayments(username), onRefresh?.()]);
       if (page === null) {
         throw new FondPaymentsError(404);
       }
-      if (isLatest()) {
+      // Only a newer answer replaces this one; a newer read still on its way does not hold it back.
+      if (mounted.current && shownRead.current < read) {
+        shownRead.current = read;
         setShown((shown) => withFirstPage(shown, page));
         setStatus('ready');
       }
     } catch (error) {
-      if (isLatest()) {
+      if (mounted.current && firstPageReads.current === read) {
         // This read replaced the first one, so nobody else ends the loading line.
         setStatus((current) => (current === 'loading' ? 'error' : current));
       }

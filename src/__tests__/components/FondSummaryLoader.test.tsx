@@ -246,6 +246,24 @@ describe('FondSummaryLoader', () => {
     expect(screen.getByText("₿252'000")).toBeTruthy();
   });
 
+  it('shows each answer while a newer read of the totals is still on its way', async () => {
+    const answers: ((summary: FondSummary | null) => void)[] = [];
+    vi.mocked(fetchFondSummary)
+      .mockResolvedValueOnce(SUMMARY)
+      .mockImplementation(() => new Promise((resolve) => void answers.push(resolve)));
+    renderWithLocale(<FondSummaryLoader username="tondo-fond" />);
+    await screen.findByText("₿210'000");
+    const reads = [list.refresh(), list.refresh(), list.refresh()];
+    for (const [index, receivedSats] of [231_000, 252_000].entries()) {
+      await act(async () => {
+        answers[index]?.({ ...SUMMARY, receivedSats });
+        await reads[index];
+      });
+      expect(screen.getByText(`₿${receivedSats / 1000}'000`)).toBeTruthy();
+    }
+    expect(answers).toHaveLength(3);
+  });
+
   it('tells the payment list when the totals cannot be read again', async () => {
     vi.mocked(fetchFondSummary).mockResolvedValueOnce(SUMMARY).mockRejectedValue(new Error('503'));
     renderWithLocale(<FondSummaryLoader username="tondo-fond" />);

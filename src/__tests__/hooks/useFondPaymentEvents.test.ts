@@ -51,6 +51,68 @@ describe('useFondPaymentEvents', () => {
     expect(result.current.freshness).toBe('failed');
   });
 
+  /** Starts the hook with reads that end when the test says so, in the order they started. */
+  const withOpenReads = (): {
+    end: (read: number, how: 'succeed' | 'fail') => Promise<void>;
+    freshness: () => string;
+  } => {
+    const reads: { succeed: () => void; fail: () => void }[] = [];
+    const refresh = (): Promise<void> =>
+      new Promise((resolve, reject) => {
+        reads.push({ succeed: resolve, fail: () => reject(new Error('503')) });
+      });
+    const { result } = renderHook(() => useFondPaymentEvents('tondo-fond', refresh));
+    return {
+      end: (read, how) => act(async () => reads[read]?.[how]()),
+      freshness: () => result.current.freshness,
+    };
+  };
+
+  it('stays failed when the read of a later payment failed and the compared one ends after it', async () => {
+    const { end, freshness } = withOpenReads();
+    await FakeEventSource.latest.emit('compared', { ok: true });
+    await FakeEventSource.latest.emit('payments');
+    await end(1, 'fail');
+    expect(freshness()).toBe('failed');
+    await end(0, 'succeed');
+    expect(freshness()).toBe('failed');
+  });
+
+  it('is current again once a newer read holds what the failed one missed', async () => {
+    const { end, freshness } = withOpenReads();
+    await FakeEventSource.latest.emit('compared', { ok: true });
+    await FakeEventSource.latest.emit('payments');
+    await FakeEventSource.latest.emit('payments');
+    await end(1, 'fail');
+    expect(freshness()).toBe('failed');
+    await end(2, 'succeed');
+    expect(freshness()).toBe('current');
+    await end(0, 'fail');
+    expect(freshness()).toBe('current');
+  });
+
+  it('is not current through a read that started before the comparison ended', async () => {
+    const { end, freshness } = withOpenReads();
+    await FakeEventSource.latest.emit('payments');
+    await FakeEventSource.latest.emit('compared', { ok: true });
+    await end(0, 'succeed');
+    expect(freshness()).toBe('checking');
+    await end(1, 'succeed');
+    expect(freshness()).toBe('current');
+  });
+
+  it('ignores the reads of a connection that broke', async () => {
+    const { end, freshness } = withOpenReads();
+    await FakeEventSource.latest.emit('compared', { ok: true });
+    await FakeEventSource.latest.emit('payments');
+    await FakeEventSource.latest.emit('error');
+    await end(0, 'succeed');
+    expect(freshness()).toBe('failed');
+    await FakeEventSource.latest.emit('open');
+    await end(1, 'fail');
+    expect(freshness()).toBe('checking');
+  });
+
   it('leaves a broken connection to the browser and checks again when it is back', async () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useFondPaymentEvents('tondo-fond', async () => undefined));

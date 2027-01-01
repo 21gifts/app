@@ -12,14 +12,54 @@ const LONGEST_REOPEN_MS = 30_000;
  */
 export type FondPaymentsFreshness = 'checking' | 'current' | 'failed';
 
+/** What one connection reported so far; its reads are numbered in the order they started. */
+interface ConnectionState {
+  /** Number of the newest read. */
+  reads: number;
+  /** Newest read that succeeded, 0 for none. */
+  succeeded: number;
+  /** Newest read that failed, 0 for none. */
+  failed: number;
+  /** First read that holds the result of a comparison that worked, or `null`. */
+  comparedFrom: number | null;
+  /** Whether the connection broke or the api could not compare. */
+  broken: boolean;
+}
+
+/** A connection that reported nothing yet. */
+const NOTHING_REPORTED: ConnectionState = {
+  reads: 0,
+  succeeded: 0,
+  failed: 0,
+  comparedFrom: null,
+  broken: false,
+};
+
+/**
+ * How current the payments are after what a connection reported. A read counts
+ * by when it started, not by when it ended: an older success never hides that
+ * a newer read failed, and a newer success holds what an older one missed.
+ *
+ * @param state - What the connection reported so far.
+ * @returns The freshness to show.
+ */
+function freshnessOf(state: ConnectionState): FondPaymentsFreshness {
+  const { succeeded, failed, comparedFrom, broken } = state;
+  if (broken || failed > succeeded) {
+    return 'failed';
+  }
+  return comparedFrom !== null && succeeded >= comparedFrom ? 'current' : 'checking';
+}
+
 /**
  * Keeps the connection open over which the api reports new payments of a Fond.
  *
  * Every connection makes the api compare the Fond's wallet with its source at
  * once. `refresh` runs for each reported change and when that comparison ends,
  * so a new connection also brings what was missed while the old one was broken.
- * The browser reconnects by itself after a break; a connection it gives up
- * (another status than 200) is opened again here.
+ * The result of a read counts only for the connection it started on, and only
+ * until a newer read has one. The browser reconnects by itself after a break; a
+ * connection it gives up (another status than 200) is opened again here.
  *
  * @param username - Fond handle from the route (e.g. `tondo-fond`).
  * @param refresh - Reads the shown data again; rejects when that fails.
@@ -41,41 +81,53 @@ export function useFondPaymentEvents(
     let source: EventSource;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pause = REOPEN_MS;
-    let ended = false;
-    const show = (next: FondPaymentsFreshness): void => {
-      if (!ended) {
-        setFreshness(next);
-      }
+    let state = { ...NOTHING_REPORTED };
+    const restart = (broken: boolean): void => {
+      state = { ...NOTHING_REPORTED, broken };
+      setFreshness(freshnessOf(state));
+    };
+    const read = (): void => {
+      const own = state;
+      own.reads += 1;
+      const number = own.reads;
+      const end = (result: 'succeeded' | 'failed'): void => {
+        own[result] = Math.max(own[result], number);
+        if (own === state) {
+          setFreshness(freshnessOf(own));
+        }
+      };
+      latestRefresh.current().then(
+        () => end('succeeded'),
+        () => end('failed'),
+      );
     };
     const open = (): void => {
       const connection = new EventSource(`/fonds/${encodeURIComponent(username)}/payments/events`);
       source = connection;
       connection.addEventListener('open', () => {
         pause = REOPEN_MS;
-        show('checking');
+        restart(false);
       });
-      connection.addEventListener('payments', () => {
-        latestRefresh.current().catch(() => show('failed'));
-      });
+      connection.addEventListener('payments', read);
       connection.addEventListener('compared', (event) => {
         const { ok } = JSON.parse(event.data as string) as { ok: boolean };
-        latestRefresh.current().then(
-          () => show(ok ? 'current' : 'failed'),
-          () => show('failed'),
-        );
+        state.broken = !ok;
+        state.comparedFrom = state.reads + 1;
+        read();
       });
       connection.addEventListener('error', () => {
-        show('failed');
+        restart(true);
         if (connection.readyState === EventSource.CLOSED) {
           timer = setTimeout(open, pause);
           pause = Math.min(pause * 2, LONGEST_REOPEN_MS);
         }
       });
     };
-    setFreshness('checking');
+    restart(false);
     open();
     return () => {
-      ended = true;
+      // A read that ends later no longer counts.
+      state = { ...NOTHING_REPORTED };
       source.close();
       clearTimeout(timer);
     };

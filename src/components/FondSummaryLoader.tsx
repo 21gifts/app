@@ -77,11 +77,14 @@ export function FondSummaryLoader({ username }: { username: string }): ReactElem
   const [summary, setSummary] = useState<FondSummary | null>(null);
   const [roleHintOpen, setRoleHintOpen] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // Reads of the totals are numbered as they start; the card shows the newest that answered.
   const latestLoad = useRef(0);
+  const shownLoad = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
     latestLoad.current += 1;
+    shownLoad.current = latestLoad.current;
     setStatus('loading');
     setSummary(null);
     setRoleHintOpen(false);
@@ -115,7 +118,9 @@ export function FondSummaryLoader({ username }: { username: string }): ReactElem
     latestLoad.current += 1;
     const load = latestLoad.current;
     const next = await fetchFondSummary(username);
-    if (next !== null && latestLoad.current === load) {
+    // Only a newer answer replaces this one; a newer read still on its way does not hold it back.
+    if (next !== null && shownLoad.current < load) {
+      shownLoad.current = load;
       setSummary(next);
     }
   }, [username]);
