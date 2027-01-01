@@ -1,6 +1,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useFondSpotRate } from '@/hooks/useFondSpotRate';
+import { SPOT_REFRESH_MS } from '@/hooks/useSpotRate';
 import type { FxSpot } from '@/lib/api-types';
 
 vi.mock('@/lib/api', () => ({ fetchFxSpot: vi.fn() }));
@@ -34,17 +35,26 @@ afterEach(() => {
 });
 
 describe('useFondSpotRate', () => {
-  it('reads the price on opening and with every refresh, never by a timer', async () => {
-    vi.useFakeTimers();
+  it('reads the price on opening and at once with every refresh', async () => {
     const { result } = renderHook(() => useFondSpotRate());
     expect(result.current.rateDay).toBeNull();
     await answer(0, '80000.00');
     expect(result.current.rateDay?.chf).toBe('80000.00');
-    await act(async () => vi.advanceTimersByTimeAsync(60 * 60_000));
-    expect(reads).toHaveLength(1);
     act(() => result.current.refresh());
     await answer(1, '81000.00');
     expect(result.current.rateDay?.chf).toBe('81000.00');
+  });
+
+  it('does not let the price grow old on a page without events, and stops after unmount', async () => {
+    vi.useFakeTimers();
+    const { result, unmount } = renderHook(() => useFondSpotRate());
+    await answer(0, '80000.00');
+    await act(async () => vi.advanceTimersByTimeAsync(SPOT_REFRESH_MS));
+    await answer(1, '81000.00');
+    expect(result.current.rateDay?.chf).toBe('81000.00');
+    unmount();
+    await vi.advanceTimersByTimeAsync(2 * SPOT_REFRESH_MS);
+    expect(reads).toHaveLength(2);
   });
 
   it('keeps the last price when a read fails or has no price', async () => {
@@ -63,18 +73,5 @@ describe('useFondSpotRate', () => {
     await answer(1, '81000.00');
     await answer(0, '80000.00');
     expect(result.current.rateDay?.chf).toBe('81000.00');
-  });
-
-  it('reads the price again when the visitor returns to the page, and not after unmount', () => {
-    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    const { unmount } = renderHook(() => useFondSpotRate());
-    document.dispatchEvent(new Event('visibilitychange'));
-    expect(reads).toHaveLength(1);
-    visibility.mockReturnValue('visible');
-    document.dispatchEvent(new Event('visibilitychange'));
-    expect(reads).toHaveLength(2);
-    unmount();
-    document.dispatchEvent(new Event('visibilitychange'));
-    expect(reads).toHaveLength(2);
   });
 });

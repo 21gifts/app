@@ -1,15 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { SPOT_REFRESH_MS } from '@/hooks/useSpotRate';
 import { fetchFxSpot } from '@/lib/api';
 import { spotRateDay, type FiatRateDay } from '@/lib/stats-money';
 
 /**
- * Current price of 1 BTC for the public Fond page, read on events only.
+ * Current price of 1 BTC for the public Fond page, read with its events.
  *
- * `useSpotRate` asks again by a timer. This page has an event connection, so
- * the price is read when the page opens, when the visitor returns to it, and
- * with every `refresh`, which the page calls for each event of that connection.
+ * The price is read when the page opens and with every `refresh`, which the
+ * page calls for each event of its connection, so a new payment comes with the
+ * price of its moment. The api announces no price change, so the page also
+ * reads the price every {@link SPOT_REFRESH_MS}, as `useSpotRate` does: without
+ * an event the price would otherwise grow old without a limit.
  * The newest read with a usable price counts, whichever answers last. A failed
  * read or an answer without any price keeps the last rate. Never throws into
  * the caller. The price is for display only and is never stored on an amount.
@@ -37,15 +40,10 @@ export function useFondSpotRate(): { rateDay: FiatRateDay | null; refresh: () =>
   }, []);
 
   useEffect(() => {
-    const onVisible = (): void => {
-      if (document.visibilityState === 'visible') {
-        refresh();
-      }
-    };
     refresh();
-    document.addEventListener('visibilitychange', onVisible);
+    const timer = setInterval(refresh, SPOT_REFRESH_MS);
     return () => {
-      document.removeEventListener('visibilitychange', onVisible);
+      clearInterval(timer);
     };
   }, [refresh]);
 

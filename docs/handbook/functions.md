@@ -8233,11 +8233,11 @@ The class exists so the composer can tell a refused free first post from any oth
 
 ## Function: useFondSpotRate
 
-- **Purpose:** The current price of 1 BTC for the public Fond page, for its totals and for the payments without a stored fiat figure. Reads `GET /fx/spot` via `fetchFxSpot` on events only: when the page opens, when the visitor returns to it (`visibilitychange`), and with each `refresh`. Not `useSpotRate`, which asks again by a timer.
+- **Purpose:** The current price of 1 BTC for the public Fond page, for its totals and for the payments without a stored fiat figure. Reads `GET /fx/spot` via `fetchFxSpot` when the page opens, with each `refresh`, and every five minutes (`SPOT_REFRESH_MS`). Not `useSpotRate`, which cannot be asked to read again when an event arrives.
 - **Inputs:** None.
-- **Returns / side effects:** `{ rateDay, refresh }`: `rateDay` is `spotRateDay` of the newest read with a usable price, whichever answers last, or `null` before there is one; a failed read or an answer without any price keeps the last rate. `refresh` reads the price again and never throws. Nothing is stored. Unmount removes the listener.
+- **Returns / side effects:** `{ rateDay, refresh }`: `rateDay` is `spotRateDay` of the newest read with a usable price, whichever answers last, or `null` before there is one; a failed read or an answer without any price keeps the last rate. `refresh` reads the price again and never throws. Nothing is stored. Unmount clears the timer.
 - **Used by:** `FondSummaryLoader`, which calls `refresh` with each `payments` and `compared` event of `useFondPaymentEvents`.
-- **Defect:** The api announces no price change, so a new price reaches an open page only with the next of these events. That breaks the [hard rule on events](../../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). It is not the intended design.
+- **Defect:** The api announces no price change, so between these events a new price reaches an open page only through the five-minute timer. That breaks the [hard rule on events](../../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). It is not the intended design.
 
 ## Function: fondPaymentSchema
 
