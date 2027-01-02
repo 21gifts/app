@@ -35,7 +35,7 @@ POST /diagnostics,5.4,2026-12-30T13:09:38.279Z,
 PUT /fond/deposit-address,4.9,2026-12-30T13:09:38.285Z,
 GET /fond/payouts,5.0,2026-12-30T13:09:38.295Z,
 POST /fond/payouts/[id]/invoice,5.5,2026-12-30T13:09:38.290Z,
-/fonds/[username],184.0,2026-12-31T19:24:52.964Z,2027-01-25T08:00:00Z
+/fonds/[username],184.0,2027-01-02T04:01:38.434Z,2027-01-25T08:00:00Z
 GET /fonds/[username]/payments,17.7,2026-12-31T08:58:18.328Z,
 GET /fonds/[username]/payments/events,17.4,2026-12-31T08:58:18.310Z,
 GET /fonds/[username]/summary,12.0,2026-12-31T08:58:18.346Z,
