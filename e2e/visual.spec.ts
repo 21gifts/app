@@ -35918,7 +35918,13 @@ test.describe('public shop screen', () => {
     // The click scrolls to the button; a photo that comes later would move it away again.
     await photoLoaded(page);
     await page.getByRole('button', { name: 'Copy' }).click();
-    await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+    const copied = page.getByRole('button', { name: 'Copied' });
+    await expect(copied).toBeVisible();
+    // A click that needs a second try scrolls the button to another place than the first one.
+    await copied.evaluate((node) => {
+      node.scrollIntoView({ block: 'center', inline: 'nearest' });
+    });
+    await copied.hover();
     await shotScreen(page, 'state-npub-copied');
   });
 
