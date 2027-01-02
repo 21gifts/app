@@ -8,6 +8,7 @@ import { WALLET_VISUAL_FIXTURE_MNEMONIC } from '@/hooks/useWalletPhrase';
 import type { FiatRateDay } from '@/lib/stats-money';
 import { resetViewHistory } from '@/lib/view-history';
 import { useAuthStore } from '@/stores/auth-store';
+import { useOcpPaymentStore } from '@/stores/ocp-payment-store';
 import { renderWithLocale } from '@/__tests__/render-with-locale';
 
 const routerPush = vi.hoisted(() => vi.fn());
@@ -234,6 +235,38 @@ describe('WalletScreenView', () => {
     expect(follows(loans, history)).toBe(true);
     expect(follows(history, screen.getByRole('button', { name: 'Receive' }))).toBe(true);
     expect(follows(history, screen.getByRole('button', { name: 'Send' }))).toBe(true);
+  });
+
+  it('shows a shop payment the shop refused between the balance and the payment list', () => {
+    setWalletAccount();
+    useOcpPaymentStore.setState({
+      payments: [
+        {
+          transferId: '0190a8c2-3f4b-7d1e-8a6c-5b2f9e0d4c71',
+          wallet: '',
+          method: 'Spark',
+          payUrl: 'https://pay.example/l',
+          payment: 'p1',
+          quoteId: 'q1',
+          proofUrl: null,
+          statusUrl: null,
+          amountSats: 7_000,
+          recipient: 'Example Store',
+          figure: null,
+          startedAt: 0,
+          state: 'refused',
+          reportedAgain: true,
+          dismissed: false,
+        },
+      ],
+    });
+    renderWithLocale(<WalletScreenView {...ENTRY_PROPS} wallet={walletResult('ready')} />);
+    const notices = screen.getByRole('region', { name: 'Payments at shops' });
+    expect(follows(screen.getByRole('region', { name: 'Balance' }), notices)).toBe(true);
+    expect(follows(notices, screen.getByRole('region', { name: 'Payments history stub' }))).toBe(
+      true,
+    );
+    useOcpPaymentStore.setState({ payments: [] });
   });
 
   it('shows Receive on the left and Send on the right, with no recovery link', () => {
@@ -731,6 +764,8 @@ function idleSend(extra: Partial<UseWalletSendResult> = {}): UseWalletSendResult
     sendTo: vi.fn(),
     submitAmount: vi.fn(),
     setSpeed: vi.fn(),
+    setMethod: vi.fn(),
+    submitMethod: vi.fn(),
     confirm: vi.fn(),
     cancel: vi.fn(() => false),
     abandon: vi.fn(),

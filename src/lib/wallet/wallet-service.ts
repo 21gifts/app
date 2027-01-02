@@ -21,7 +21,7 @@ import {
 } from '@/lib/wallet/wallet-sdk';
 import { useAuthStore } from '@/stores/auth-store';
 import { useWalletStore } from '@/stores/wallet-store';
-import { visualPin } from '@/lib/visual-pin';
+import { OCP_E2E_PIN, visualPin } from '@/lib/visual-pin';
 
 /**
  * Loads a {@link WalletSdk}. Injected in tests; defaults to {@link loadWalletSdk}.
@@ -1189,7 +1189,7 @@ async function announcePayment(
 }
 
 /**
- * Handles one SDK event of the current connection: a sync reads the balance
+ * Handles one SDK event of the current connection: `synced` reads the balance
  * again, a new or unclaimed deposit is told to the {@link onWalletDeposits}
  * listeners, and a received payment that just completed is announced to the
  * {@link onIncomingPayment} listeners and read into the balance, once per
@@ -2108,6 +2108,38 @@ function payRoute(
 }
 
 /**
+ * The stand-in payment of {@link OCP_E2E_PIN}.
+ *
+ * @param request - Spark address with its amount, or a Lightning invoice in nano-bitcoin.
+ * @returns A confirmation whose `send` posts the request.
+ */
+function ocpE2ePayment(request: Extract<WalletPayRequest, { type: 'input' }>): WalletPayResult {
+  const spark = request.amountSats !== undefined;
+  const amountSats = request.amountSats ?? Number(/^lnbc(\d+)0n1/.exec(request.input)?.[1]);
+  const method: PayMethod = spark ? 'spark' : 'lightning';
+  const feeSats = spark ? 0 : 3;
+  return {
+    kind: 'confirm',
+    amountSats,
+    feeSats,
+    method,
+    send: async () => {
+      const response = await fetch('/e2e/wallet-send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      });
+      return response.ok
+        ? { kind: 'paid' }
+        : {
+            kind: 'failed',
+            failure: { stage: 'send', reason: 'timeout', method, amountSats, feeSats },
+          };
+    },
+  };
+}
+
+/**
  * Prepares a payment from the in-app wallet and returns its amount and fee for
  * confirmation, checked against a balance read after the wallet has synced.
  * That read also updates the store while it is the latest read; when a newer
@@ -2144,6 +2176,9 @@ export async function payFromWallet(request: WalletPayRequest): Promise<WalletPa
         },
       };
     }
+  }
+  if (visualPin() === OCP_E2E_PIN && request.type === 'input') {
+    return ocpE2ePayment(request);
   }
   const requestMethod = methodOf(request);
   const requestSats = request.amountSats ?? null;

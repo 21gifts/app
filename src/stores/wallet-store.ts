@@ -34,7 +34,8 @@ interface WalletState {
   identityPubkey: string | null;
   /**
    * Counts successful wallet reads (after connect and after each SDK sync).
-   * The payment list reloads when it changes.
+   * The payment list reloads when it changes. It proves no sync: the SDK also
+   * answers a read after a sync that failed.
    */
   syncCount: number;
   /**

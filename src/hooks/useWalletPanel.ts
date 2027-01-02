@@ -52,7 +52,7 @@ export interface UseWalletPanelResult {
 
 /**
  * Whether the Send view must stay on screen: while a send is in flight, its
- * Sent line shows, or an alert is up, so a closed view never hides a payment
+ * Sent line or the state of a shop payment shows, or an alert is up, so a closed view never hides a payment
  * that may already have left or the alert of one that failed.
  *
  * @param send - Send flow state.
@@ -62,6 +62,7 @@ function isSendPinned(send: UseWalletSendResult): boolean {
   return (
     send.busy ||
     send.state.step === 'sent' ||
+    send.state.step === 'ocp' ||
     (send.state.step === 'input' && send.state.error !== null)
   );
 }
@@ -99,7 +100,7 @@ export function useWalletPanel({
     if (seen.sendStep !== sendStep || wait !== null) {
       setManual(false);
     }
-    if (seen.sendStep === 'sent' && sendStep !== 'sent') {
+    if ((seen.sendStep === 'sent' || seen.sendStep === 'ocp') && sendStep !== seen.sendStep) {
       setPanel('none');
     }
   }

@@ -366,9 +366,21 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/pl:charge-passed",
+    "label": "/pl charge-passed",
+    "visual": "state-pl-charge-passed",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/pl:shop",
     "label": "/pl shop",
     "visual": "state-pl-shop",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/pl:shop-lightning-unavailable",
+    "label": "/pl shop-lightning-unavailable",
+    "visual": "state-pl-shop-lightning-unavailable",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -384,9 +396,33 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/pl:shop-invoice-busy",
+    "label": "/pl shop-invoice-busy",
+    "visual": "state-pl-shop-invoice-busy",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/pl:shop-invoice-limited",
+    "label": "/pl shop-invoice-limited",
+    "visual": "state-pl-shop-invoice-limited",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/pl:shop-too-late",
+    "label": "/pl shop-too-late",
+    "visual": "state-pl-shop-too-late",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/pl:shop-invoice-loading",
     "label": "/pl shop-invoice-loading",
     "visual": "state-pl-shop-invoice-loading",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/pl:shop-checking",
+    "label": "/pl shop-checking",
+    "visual": "state-pl-shop-checking",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -414,6 +450,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/pl:on-its-way-checking",
+    "label": "/pl on-its-way-checking",
+    "visual": "state-pl-on-its-way-checking",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/pl:paid",
     "label": "/pl paid",
     "visual": "state-pl-paid",
@@ -429,12 +471,6 @@
     "id": "/pl:start-failed",
     "label": "/pl start-failed",
     "visual": "state-pl-start-failed",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/pl:start-waiting",
-    "label": "/pl start-waiting",
-    "visual": "state-pl-start-waiting",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -819,6 +855,108 @@
     "id": "/wallet:send-confirm-member",
     "label": "/wallet send-confirm-member",
     "visual": "state-wallet-send-confirm-member",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-ocp-method",
+    "label": "/wallet send-ocp-method",
+    "visual": "state-wallet-send-ocp-method",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-ocp-method-busy",
+    "label": "/wallet send-ocp-method-busy",
+    "visual": "state-wallet-send-ocp-method-busy",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-ocp-method-gone",
+    "label": "/wallet send-ocp-method-gone",
+    "visual": "state-wallet-send-ocp-method-gone",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-ocp-confirm",
+    "label": "/wallet send-ocp-confirm",
+    "visual": "state-wallet-send-ocp-confirm",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-ocp-sending",
+    "label": "/wallet send-ocp-sending",
+    "visual": "state-wallet-send-ocp-sending",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-ocp-reporting",
+    "label": "/wallet send-ocp-reporting",
+    "visual": "state-wallet-send-ocp-reporting",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-ocp-accepted",
+    "label": "/wallet send-ocp-accepted",
+    "visual": "state-wallet-send-ocp-accepted",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-ocp-refused",
+    "label": "/wallet send-ocp-refused",
+    "visual": "state-wallet-send-ocp-refused",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-ocp-unconfirmed",
+    "label": "/wallet send-ocp-unconfirmed",
+    "visual": "state-wallet-send-ocp-unconfirmed",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-ocp-unsent",
+    "label": "/wallet send-ocp-unsent",
+    "visual": "state-wallet-send-ocp-unsent",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-ocp-no-payment",
+    "label": "/wallet send-ocp-no-payment",
+    "visual": "state-wallet-send-ocp-no-payment",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-ocp-expired",
+    "label": "/wallet send-ocp-expired",
+    "visual": "state-wallet-send-ocp-expired",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-ocp-ended",
+    "label": "/wallet send-ocp-ended",
+    "visual": "state-wallet-send-ocp-ended",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-ocp-busy",
+    "label": "/wallet send-ocp-busy",
+    "visual": "state-wallet-send-ocp-busy",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-ocp-no-method",
+    "label": "/wallet send-ocp-no-method",
+    "visual": "state-wallet-send-ocp-no-method",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-ocp-invalid",
+    "label": "/wallet send-ocp-invalid",
+    "visual": "state-wallet-send-ocp-invalid",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:ocp-notice",
+    "label": "/wallet ocp-notice",
+    "visual": "state-wallet-ocp-notice",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -3129,6 +3267,102 @@
     "id": "/welcome:wallet-send-confirm-member",
     "label": "/welcome wallet-send-confirm-member",
     "visual": "state-welcome-wallet-send-confirm-member",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-ocp-method",
+    "label": "/welcome wallet-send-ocp-method",
+    "visual": "state-welcome-wallet-send-ocp-method",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-ocp-method-busy",
+    "label": "/welcome wallet-send-ocp-method-busy",
+    "visual": "state-welcome-wallet-send-ocp-method-busy",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-ocp-method-gone",
+    "label": "/welcome wallet-send-ocp-method-gone",
+    "visual": "state-welcome-wallet-send-ocp-method-gone",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-ocp-confirm",
+    "label": "/welcome wallet-send-ocp-confirm",
+    "visual": "state-welcome-wallet-send-ocp-confirm",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-ocp-sending",
+    "label": "/welcome wallet-send-ocp-sending",
+    "visual": "state-welcome-wallet-send-ocp-sending",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-ocp-reporting",
+    "label": "/welcome wallet-send-ocp-reporting",
+    "visual": "state-welcome-wallet-send-ocp-reporting",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-ocp-accepted",
+    "label": "/welcome wallet-send-ocp-accepted",
+    "visual": "state-welcome-wallet-send-ocp-accepted",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-ocp-refused",
+    "label": "/welcome wallet-send-ocp-refused",
+    "visual": "state-welcome-wallet-send-ocp-refused",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-ocp-unconfirmed",
+    "label": "/welcome wallet-send-ocp-unconfirmed",
+    "visual": "state-welcome-wallet-send-ocp-unconfirmed",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-ocp-unsent",
+    "label": "/welcome wallet-send-ocp-unsent",
+    "visual": "state-welcome-wallet-send-ocp-unsent",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-ocp-no-payment",
+    "label": "/welcome wallet-send-ocp-no-payment",
+    "visual": "state-welcome-wallet-send-ocp-no-payment",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-ocp-expired",
+    "label": "/welcome wallet-send-ocp-expired",
+    "visual": "state-welcome-wallet-send-ocp-expired",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-ocp-ended",
+    "label": "/welcome wallet-send-ocp-ended",
+    "visual": "state-welcome-wallet-send-ocp-ended",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-ocp-busy",
+    "label": "/welcome wallet-send-ocp-busy",
+    "visual": "state-welcome-wallet-send-ocp-busy",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-ocp-no-method",
+    "label": "/welcome wallet-send-ocp-no-method",
+    "visual": "state-welcome-wallet-send-ocp-no-method",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-ocp-invalid",
+    "label": "/welcome wallet-send-ocp-invalid",
+    "visual": "state-welcome-wallet-send-ocp-invalid",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {

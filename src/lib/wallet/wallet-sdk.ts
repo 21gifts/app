@@ -810,9 +810,12 @@ export type WalletTarget =
  * `amountSats` when the text carries none; a base-chain address always needs
  * it). `lnurl` asks the receiver's
  * server for a request of `amountSats`, with an optional comment.
+ * `transferId` is a UUID chosen by the caller: the payment to a Spark address
+ * or a Lightning invoice then has it as its Spark transfer ID and its SDK
+ * payment id, and the SDK never pays twice under it.
  */
 export type WalletPayRequest =
-  | { type: 'input'; input: string; amountSats?: number }
+  | { type: 'input'; input: string; amountSats?: number; transferId?: string }
   | { type: 'lnurl'; request: WalletLnurlRequest; amountSats: number; comment?: string };
 
 /** Confirmation speed of a payment to a base-chain address, as the SDK names it. */
@@ -1308,13 +1311,16 @@ export async function loadWalletSdk(): Promise<WalletSdk> {
             amountSats: Number(prepared.amount),
             feeSats,
             async send(): Promise<void> {
+              const key =
+                request.transferId === undefined ? {} : { idempotencyKey: request.transferId };
               await handle.sendPayment(
                 prepared.paymentMethod.type === 'bolt11Invoice'
                   ? {
                       prepareResponse: prepared,
                       options: { type: 'bolt11Invoice', preferSpark: false },
+                      ...key,
                     }
-                  : { prepareResponse: prepared },
+                  : { prepareResponse: prepared, ...key },
               );
             },
           };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeLnurl } from '@/lib/lnurl';
-import { lnurlRelayTarget, ownShop } from '@/lib/wallet/lnurl-relay';
+import { lnurlRelayTarget, ownShop, shopPayLink } from '@/lib/wallet/lnurl-relay';
 
 const OUTSIDE = encodeLnurl('https://pay.example.com/lnurlp/bob');
 
@@ -82,5 +82,52 @@ describe('ownShop', () => {
     ['empty text', '  ', '21.gifts'],
   ])('gives null for %s', (_label, text, hostname) => {
     expect(ownShop(text, hostname)).toBeNull();
+  });
+});
+
+describe('shopPayLink', () => {
+  const LOCATION = { hostname: '21.gifts', origin: 'https://21.gifts' };
+
+  it.each([
+    ['a point-of-sale link', `https://21.gifts/pl/?lightning=${SHOP_LNURL}`, LOCATION],
+    ['a bare own-host LNURL', `lightning:${SHOP_LNURL.toLowerCase()}`, LOCATION],
+  ])('asks the shop behind %s', (_label, text, location) => {
+    expect(shopPayLink(text, location)).toEqual({
+      payUrl: 'https://21.gifts/.well-known/lnurlp/Shop',
+      recipient: 'shop@21.gifts',
+      ownShop: 'shop',
+    });
+  });
+
+  it('asks an own-host code on the origin of the page, which may be a local boot', () => {
+    expect(
+      shopPayLink(SHOP_LNURL, { hostname: 'localhost', origin: 'http://localhost:3000' }),
+    ).toMatchObject({ payUrl: 'http://localhost:3000/.well-known/lnurlp/Shop' });
+  });
+
+  it('asks a shop of another host behind a pay link, and names the host without an address', () => {
+    expect(shopPayLink(`https://app.example.com/pl?lightning=${OUTSIDE}`, LOCATION)).toEqual({
+      payUrl: 'https://pay.example.com/lnurlp/bob',
+      recipient: 'pay.example.com',
+      ownShop: null,
+    });
+    const named = encodeLnurl('https://pay.example.com/.well-known/lnurlp/bob?x=1');
+    expect(shopPayLink(`https://app.example.com/pl?lightning=${named}`, LOCATION)).toMatchObject({
+      payUrl: 'https://pay.example.com/.well-known/lnurlp/bob?x=1',
+    });
+  });
+
+  it.each([
+    ['a Lightning address', 'shop@21.gifts'],
+    ['a bare LNURL of another host', OUTSIDE],
+    ['a link without an LNURL', 'https://21.gifts/pl/'],
+    ['a link with another text', 'https://21.gifts/pl/?lightning=lnbc1'],
+    [
+      'a pay URL without TLS',
+      `https://21.gifts/pl/?lightning=${encodeLnurl('http://pay.example.com/l')}`,
+    ],
+    ['a payment request', 'lnbc210n1example'],
+  ])('gives null for %s', (_label, text) => {
+    expect(shopPayLink(text, LOCATION)).toBeNull();
   });
 });

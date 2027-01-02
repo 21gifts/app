@@ -8,13 +8,34 @@ import { LnurlRelayError, postLnurlInvoice, postLnurlPayRequest } from '@/lib/ap
 import { encodeLnurl } from '@/lib/lnurl';
 import { lnurlPayAddress } from '@/lib/pay-link';
 import { committedFiatFigure, type FiatCode } from '@/lib/committed-fiat';
-import { fetchMemberSparkInvoice, fetchShopChargeInvoice } from '@/lib/pos';
-import { visualPin } from '@/lib/visual-pin';
-import { lnurlRelayTarget, ownShop, type OwnShop } from '@/lib/wallet/lnurl-relay';
+import {
+  ocpPriceSats,
+  waitOcpStatus,
+  type OcpDetails,
+  type OcpPayRequest,
+  type OcpWalletMethod,
+} from '@/lib/open-crypto-pay';
+import { fetchMemberSparkInvoice, fetchShopChargeFiat, fetchShopChargeInvoice } from '@/lib/pos';
+import { OCP_E2E_PIN, visualPin } from '@/lib/visual-pin';
+import {
+  lnurlRelayTarget,
+  ownShop,
+  shopPayLink,
+  type OwnShop,
+  type ShopPayLink,
+} from '@/lib/wallet/lnurl-relay';
+import {
+  getOcpDetails,
+  readOcpOffer,
+  sendOcpPayment,
+  startedOcpPayment,
+  type OcpAlert,
+} from '@/lib/wallet/ocp-payment';
 import { reportPaymentFailure, type PayFlow, type PayReason } from '@/lib/wallet/payment-failure';
 import { canUnlockWallet } from '@/lib/wallet/wallet-phrase';
 import { needsWalletSetup } from '@/lib/wallet/wallet-setup';
 import { useAuthStore } from '@/stores/auth-store';
+import { updateOcpPayment, useOcpPaymentStore, type OcpPayment } from '@/stores/ocp-payment-store';
 import { useWalletStore } from '@/stores/wallet-store';
 import type { OnchainSpeed, WalletPayRequest, WalletTarget } from '@/lib/wallet/wallet-sdk';
 import {
@@ -28,9 +49,13 @@ import {
  * Whether the wallet can send right now: connected and ready, for an account
  * that is in wallet mode and not in the one-time wallet setup.
  *
- * @returns `true` while the store is `ready` and the account can use the wallet.
+ * @returns `true` while the store is `ready` and the account can use the wallet,
+ *   and under {@link OCP_E2E_PIN}, whose wallet is a stand-in.
  */
 function walletCanSend(): boolean {
+  if (visualPin() === OCP_E2E_PIN) {
+    return true;
+  }
   return (
     useWalletStore.getState().status === 'ready' &&
     canUnlockWallet(useAuthStore.getState().account) &&
@@ -53,6 +78,7 @@ function walletCanSend(): boolean {
  * - `unavailable`: a step needs the wallet, and this account has no wallet it
  *   can use here (the wallet is not configured, or the account cannot hold one).
  * - `unreadable`: reading the text ended in an unexpected error.
+ * - {@link OcpAlert}: why a shop's OpenCryptoPay payment cannot be paid now.
  */
 export type WalletSendError =
   | 'invalid'
@@ -64,7 +90,8 @@ export type WalletSendError =
   | 'insufficient'
   | 'failed'
   | 'unavailable'
-  | 'unreadable';
+  | 'unreadable'
+  | OcpAlert;
 
 /**
  * What a step that needs the open wallet waits for: `opening` while the
@@ -132,6 +159,28 @@ export interface WalletSendOnchain extends WalletOnchainFees {
 /** Stored fiat of a till charge on the quote, confirm, or sent step. `null` means the charge stored no fiat figure. */
 type ChargeFigure = { code: FiatCode; amount: string } | null;
 
+/** An open payment of a shop that speaks OpenCryptoPay version 2. */
+export interface WalletSendOffer {
+  /** The pay link of the code. */
+  link: ShopPayLink;
+  /** What the shop answered. */
+  request: OcpPayRequest;
+  /** Fiat the till stored with this payment, or the shop's own fiat price. Absent without one. */
+  chargeFigure?: ChargeFigure;
+}
+
+/** What the confirm step of a shop payment shows and watches besides the amount. */
+export interface WalletSendOcp {
+  /** `displayName` of the shop. */
+  merchant: string;
+  /** The method the payer chose. */
+  method: OcpWalletMethod;
+  /** When the payment data ends (epoch ms); nothing is sent after it. */
+  expiresAtMs: number;
+  /** Where the status of the payment is read, or `null`. */
+  statusUrl: string | null;
+}
+
 /** Step of the `/wallet` send flow. */
 export type WalletSendState =
   | { step: 'input'; error: WalletSendError | null }
@@ -141,6 +190,26 @@ export type WalletSendState =
       amountError: boolean;
       /** Set when the receiver refused the comment as too long. */
       commentError?: true;
+    }
+  | {
+      /**
+       * The methods a shop offers for its open payment, the preferred one
+       * chosen. The shop is asked for the amount only after **Continue**.
+       */
+      step: 'method';
+      offer: WalletSendOffer;
+      methods: OcpWalletMethod[];
+      method: OcpWalletMethod;
+      /** Set when the method chosen before cannot pay and was taken off. */
+      gone?: true;
+    }
+  | {
+      /**
+       * A shop payment the wallet was asked to send, kept up to date while it
+       * is brought to an end.
+       */
+      step: 'ocp';
+      payment: OcpPayment;
     }
   | {
       /**
@@ -160,6 +229,8 @@ export type WalletSendState =
       feeSats: number;
       /** Speed choice when the payment goes to a base-chain address. */
       onchain?: WalletSendOnchain;
+      /** Set when a shop is paid with OpenCryptoPay version 2. */
+      ocp?: WalletSendOcp;
       /** Typed fiat, or a till figure. Absent for a bitcoin amount. */
       chargeFigure?: ChargeFigure;
     }
@@ -227,10 +298,20 @@ export interface UseWalletSendResult {
    * @param speed - The speed to send with.
    */
   setSpeed: (speed: OnchainSpeed) => void;
+  /**
+   * Chooses how a shop is paid on the method step. Ignored while the amount is
+   * being fetched.
+   *
+   * @param method - One of the step's methods.
+   */
+  setMethod: (method: OcpWalletMethod) => void;
+  /** **Continue** on the method step: asks the shop for the amount and opens the confirm step. */
+  submitMethod: () => void;
   /** Sends the confirmed payment once. */
   confirm: () => void;
   /**
-   * Closes the amount, quote, or confirm step (back to input) or the sent step. While
+   * Closes the amount, method, quote, or confirm step (back to input), the sent
+   * step, or the state of a shop payment, which goes on in the background. While
    * a confirm send is in flight it closes nothing and still consumes Back;
    * while an expired quote is being renewed it closes the step and drops the
    * renewal.
@@ -293,6 +374,16 @@ interface PrepareOptions {
    * typed. `null` means the charge stored no fiat.
    */
   chargeFigure?: ChargeFigure;
+  /** Set for a shop paid with OpenCryptoPay version 2. */
+  ocp?: PreparedOcp;
+}
+
+/** A shop payment from the checked details to the send. */
+interface PreparedOcp {
+  offer: WalletSendOffer;
+  details: OcpDetails;
+  /** Chosen before the send; the same for every prepare of these details. */
+  transferId: string;
 }
 
 /** The last prepare that opened the confirm step, kept to renew an expired quote. */
@@ -302,6 +393,28 @@ interface PreparedSend {
   options: PrepareOptions;
   /** The wallet opening it was prepared in (see `walletEpoch` in {@link useWalletSend}). */
   epoch: number;
+}
+
+/** The shop's name as the payer sees it: `displayName`, or the receiver without one. */
+function merchantOf(offer: WalletSendOffer): string {
+  return offer.request.displayName ?? offer.link.recipient;
+}
+
+/** The stored payment as it stands now, or as it was when the step opened. */
+function latestPayment(payment: OcpPayment, payments: readonly OcpPayment[]): OcpPayment {
+  return payments.find((entry) => entry.transferId === payment.transferId) ?? payment;
+}
+
+/** The shop's price when it is in a fiat the app shows. */
+function fiatPrice(request: OcpPayRequest): { chargeFigure: ChargeFigure } | null {
+  const { priceAsset, priceAmount } = request;
+  return (priceAsset === 'USD' ||
+    priceAsset === 'CHF' ||
+    priceAsset === 'EUR' ||
+    priceAsset === 'PHP') &&
+    typeof priceAmount === 'string'
+    ? { chargeFigure: { code: priceAsset, amount: priceAmount } }
+    : null;
 }
 
 /**
@@ -372,7 +485,100 @@ function visualState(name: string | null): WalletSendState | null {
       ...(renewed ? { renewed: true as const } : {}),
     },
   });
+  const ocpMerchant = 'Example Store';
+  const ocpMethods = (
+    methods: [OcpWalletMethod, ...OcpWalletMethod[]],
+    gone: boolean,
+  ): WalletSendState => ({
+    step: 'method',
+    offer: {
+      link: {
+        payUrl: 'https://21.gifts/.well-known/lnurlp/shop',
+        recipient: 'shop@21.gifts',
+        ownShop: 'shop',
+      },
+      request: {
+        id: 'shop',
+        callback: 'https://21.gifts/lnurlp/cb/shop',
+        quoteId: 'quote',
+        quoteExpiresAt: '2999-01-01T00:00:00.000Z',
+        payment: 'payment',
+        priceAsset: 'BTC',
+        priceAmount: '0.00007',
+        methods: [],
+        displayName: ocpMerchant,
+        metadata: '[]',
+      },
+      chargeFigure: { code: 'USD', amount: '7.00' },
+    },
+    methods,
+    method: methods[0],
+    ...(gone ? { gone: true as const } : {}),
+  });
+  const ocpPayment = (paymentState: OcpPayment['state']): WalletSendState => ({
+    step: 'ocp',
+    payment: {
+      transferId: '0190a8c2-3f4b-7d1e-8a6c-5b2f9e0d4c71',
+      wallet: '',
+      method: 'Spark',
+      payUrl: 'https://21.gifts/.well-known/lnurlp/shop',
+      payment: 'payment',
+      quoteId: 'quote',
+      proofUrl: 'https://21.gifts/lnurlp/tx/shop',
+      statusUrl: null,
+      amountSats: fixture.fixedAmountSats,
+      recipient: ocpMerchant,
+      figure: { code: 'USD', amount: '7.00' },
+      startedAt: 0,
+      state: paymentState,
+      reportedAgain: false,
+      dismissed: false,
+    },
+  });
   switch (name) {
+    case 'send-ocp-method':
+    case 'send-ocp-method-busy':
+      return ocpMethods(['Spark', 'Lightning'], false);
+    case 'send-ocp-method-gone':
+      return ocpMethods(['Lightning'], true);
+    case 'send-ocp-confirm':
+      return {
+        step: 'confirm',
+        recipient: 'shop@21.gifts',
+        amountSats: fixture.fixedAmountSats,
+        feeSats: fixture.feeSats,
+        chargeFigure: { code: 'USD', amount: '7.00' },
+        ocp: {
+          merchant: ocpMerchant,
+          method: 'Spark',
+          expiresAtMs: Number.MAX_SAFE_INTEGER,
+          statusUrl: null,
+        },
+      };
+    case 'send-ocp-sending':
+      return ocpPayment('sending');
+    case 'send-ocp-reporting':
+      return ocpPayment('sent');
+    case 'send-ocp-accepted':
+      return ocpPayment('accepted');
+    case 'send-ocp-refused':
+      return ocpPayment('refused');
+    case 'send-ocp-unconfirmed':
+      return ocpPayment('unconfirmed');
+    case 'send-ocp-unsent':
+      return ocpPayment('unsent');
+    case 'send-ocp-no-payment':
+      return { step: 'input', error: 'ocpNoPayment' };
+    case 'send-ocp-expired':
+      return { step: 'input', error: 'ocpExpired' };
+    case 'send-ocp-ended':
+      return { step: 'input', error: 'ocpEnded' };
+    case 'send-ocp-busy':
+      return { step: 'input', error: 'ocpBusy' };
+    case 'send-ocp-no-method':
+      return { step: 'input', error: 'ocpNoMethod' };
+    case 'send-ocp-invalid':
+      return { step: 'input', error: 'ocpInvalid' };
     case 'send-input':
     case 'send-input-busy':
       return { step: 'input', error: null };
@@ -588,7 +794,19 @@ interface HeldWalletStep {
  * host (see `lnurlRelayTarget`) is read through the api instead, without the
  * wallet: its pay request gives the bounds and comment length, the api
  * returns the invoice for the chosen amount, and the wallet pays that
- * invoice. A 21.gifts shop on this host (`ownShop`) is asked for an open
+ * invoice. A shop's pay link (`shopPayLink`) is first asked as OpenCryptoPay
+ * version 2 (`readOcpOffer`): with an open payment the `method` step shows the
+ * shop, the price, and the methods this wallet pays (Spark first);
+ * `submitMethod` gets the checked details (`getOcpDetails`), and the confirm
+ * step shows shop, method, amount, and fee. That step closes by itself when the
+ * details run out or the shop's status says that the payment has ended.
+ * `confirm` then sends once through `sendOcpPayment`, and the `ocp` step
+ * follows that payment until the shop has decided. A payment this browser
+ * already sent shows that step instead of a second payment. A Spark prepare
+ * that fails before anything is sent takes Spark off the method step. A pay
+ * link that gives no version 2 answer, and one on this host without an open
+ * payment, is read as the following describes.
+ * A 21.gifts shop on this host (`ownShop`) is asked for an open
  * charge first (`fetchShopChargeInvoice`, also without the wallet): with
  * one, the wallet pays its Spark invoice for
  * exactly that amount, without a fee; with none, no Spark invoice, or a
@@ -632,6 +850,9 @@ export function useWalletSend(): UseWalletSendResult {
   const [text, setTextState] = useState('');
   const [comment, setComment] = useState('');
   const [pinSpeed, setPinSpeed] = useState<OnchainSpeed | null>(null);
+  /** Ends the wait for a shop's answer when the flow leaves the method step. */
+  const ocpRequest = useRef<AbortController | null>(null);
+  const ocpPayments = useOcpPaymentStore((store) => store.payments);
   const sendRef = useRef<((speed?: OnchainSpeed) => Promise<WalletSendResult>) | null>(null);
   /** Feature that started the payment `sendRef` sends. */
   const sendFlowRef = useRef<PayFlow>('send');
@@ -650,7 +871,9 @@ export function useWalletSend(): UseWalletSendResult {
   const status = useWalletStore((store) => store.status);
   const account = useAuthStore((store) => store.account);
   const session = useAuthStore((store) => store.session);
-  const ready = status === 'ready' && canUnlockWallet(account) && !needsWalletSetup(account);
+  const ready =
+    pin === OCP_E2E_PIN ||
+    (status === 'ready' && canUnlockWallet(account) && !needsWalletSetup(account));
   const wallet = useWallet();
   const setup = useWalletSetup();
   const { fiat } = useFiatPreference();
@@ -682,6 +905,7 @@ export function useWalletSend(): UseWalletSendResult {
   useEffect(
     () => () => {
       generation.current += 1;
+      ocpRequest.current?.abort();
     },
     [],
   );
@@ -795,6 +1019,17 @@ export function useWalletSend(): UseWalletSendResult {
       const { expectedSats, fallback, onchainTarget, renewSpeed, flow = 'send' } = options;
       const figureFields =
         options.chargeFigure === undefined ? {} : { chargeFigure: options.chargeFigure };
+      const ocpFields =
+        options.ocp === undefined
+          ? {}
+          : {
+              ocp: {
+                merchant: merchantOf(options.ocp.offer),
+                method: options.ocp.details.method,
+                expiresAtMs: options.ocp.details.expiresAtMs,
+                statusUrl: options.ocp.details.statusUrl,
+              },
+            };
       const run = generation.current;
       const again = (): void => {
         prepareSend(request, recipient, amountSats, options);
@@ -835,6 +1070,7 @@ export function useWalletSend(): UseWalletSendResult {
                 amountSats: result.amountSats,
                 feeSats: result.feeSats,
                 ...figureFields,
+                ...ocpFields,
               });
               return;
             }
@@ -1082,18 +1318,14 @@ export function useWalletSend(): UseWalletSendResult {
     [payAmount],
   );
 
-  /** Reads `value` the way **Continue** on the input step reads the field. */
-  const submitText = useCallback(
+  /**
+   * Reads `value` without OpenCryptoPay: a receiver on another host through the
+   * api, a member of this host by the open charge or as a receiver of any
+   * amount, and everything else with the wallet.
+   */
+  const readPlain = useCallback(
     (value: string): void => {
-      if (inert) {
-        setPinBusy(pin === 'send-input-busy');
-        return;
-      }
-      if (busy || state.step !== 'input') {
-        return;
-      }
       const run = generation.current;
-      setBusy(true);
       const relay = lnurlRelayTarget(value, window.location.hostname);
       if (relay !== null) {
         const request =
@@ -1252,7 +1484,76 @@ export function useWalletSend(): UseWalletSendResult {
           failRun(run, 'unreadable');
         });
     },
-    [pin, inert, busy, state.step, session, prepare, askAmount, failRun, holdForWallet, fiat],
+    [session, prepare, askAmount, failRun, holdForWallet, fiat],
+  );
+
+  /** Reads `value` the way **Continue** on the input step reads the field. */
+  const submitText = useCallback(
+    (value: string): void => {
+      if (inert) {
+        setPinBusy(pin === 'send-input-busy');
+        return;
+      }
+      if (busy || state.step !== 'input') {
+        return;
+      }
+      setBusy(true);
+      const link = shopPayLink(value, window.location);
+      if (link === null) {
+        readPlain(value);
+        return;
+      }
+      const run = generation.current;
+      void (async () => {
+        const offer = await readOcpOffer(link.payUrl);
+        if (run !== generation.current) {
+          return;
+        }
+        if (
+          offer.kind === 'plain' ||
+          (offer.kind === 'alert' && offer.error === 'ocpNoPayment' && link.ownShop !== null)
+        ) {
+          // A plain Lightning code, or a member of this host without an open payment: any amount.
+          readPlain(value);
+          return;
+        }
+        if (offer.kind === 'alert') {
+          failRun(run, offer.error);
+          return;
+        }
+        const { request, methods } = offer;
+        const started = startedOcpPayment(request.payment);
+        if (started !== null) {
+          setBusy(false);
+          setState({ step: 'ocp', payment: started });
+          return;
+        }
+        const sats = ocpPriceSats(request);
+        const stored =
+          link.ownShop === null || sats === null
+            ? null
+            : await fetchShopChargeFiat(link.ownShop, sats);
+        if (run !== generation.current) {
+          return;
+        }
+        setBusy(false);
+        setState({
+          step: 'method',
+          offer: {
+            link,
+            request,
+            ...(stored === null
+              ? fiatPrice(request)
+              : { chargeFigure: committedFiatFigure(stored, fiat) }),
+          },
+          methods,
+          method: methods[0] as OcpWalletMethod,
+        });
+      })().catch(() => {
+        failRun(run, 'unreadable');
+      });
+    },
+    [pin, inert, busy, state.step, readPlain, failRun, fiat],
   );
 
   const submitInput = useCallback((): void => {
@@ -1290,6 +1591,178 @@ export function useWalletSend(): UseWalletSendResult {
     [pin, inert, busy, state, comment, payAmount],
   );
 
+  const setMethod = useCallback(
+    (method: OcpWalletMethod): void => {
+      if (inert || busy) {
+        return;
+      }
+      setState((current) =>
+        current.step === 'method' && current.methods.includes(method)
+          ? { ...current, method }
+          : current,
+      );
+    },
+    [inert, busy],
+  );
+
+  const submitMethod = useCallback((): void => {
+    if (inert || busy || state.step !== 'method') {
+      return;
+    }
+    const { offer, method } = state;
+    const others = state.methods.filter((entry) => entry !== method);
+    const run = generation.current;
+    /** Takes the chosen method off, or ends the payment when no other is left. */
+    const without = (): void => {
+      const next = others[0];
+      if (next === undefined) {
+        failRun(run, 'ocpNoMethod');
+        return;
+      }
+      setBusy(false);
+      setState({ step: 'method', offer, methods: others, method: next, gone: true });
+    };
+    const controller = new AbortController();
+    ocpRequest.current = controller;
+    setBusy(true);
+    void getOcpDetails(offer.link.payUrl, offer.request, method, controller.signal)
+      .then((answer) => {
+        if (run !== generation.current) {
+          return;
+        }
+        if (answer.kind === 'alert') {
+          failRun(run, answer.error);
+          return;
+        }
+        if (answer.kind === 'method') {
+          without();
+          return;
+        }
+        const { details } = answer;
+        const transferId = crypto.randomUUID();
+        prepare(
+          {
+            type: 'input',
+            input: details.input,
+            // An invoice carries its amount; an address needs it.
+            ...(details.method === 'Spark' ? { amountSats: details.amountSats } : {}),
+            transferId,
+          },
+          offer.link.recipient,
+          details.amountSats,
+          {
+            expectedSats: details.amountSats,
+            flow: 'pos',
+            fallback: without,
+            ...(offer.chargeFigure === undefined ? {} : { chargeFigure: offer.chargeFigure }),
+            ocp: { offer, details, transferId },
+          },
+        );
+      })
+      .catch(() => {
+        failRun(run, 'unreadable');
+      });
+  }, [inert, busy, state, prepare, failRun]);
+
+  /** The shop payment on an idle confirm step, which its expiry or its end at the shop closes. */
+  const watched = !inert && !sending && state.step === 'confirm' ? state.ocp : undefined;
+  useEffect(() => {
+    if (watched === undefined) {
+      return;
+    }
+    const run = generation.current;
+    const end = (error: OcpAlert): void => {
+      if (sendingRef.current || run !== generation.current) {
+        return;
+      }
+      failRun(run, error);
+      generation.current += 1;
+      sendRef.current = null;
+    };
+    const timer = window.setTimeout(
+      () => {
+        end('ocpExpired');
+      },
+      Math.max(0, watched.expiresAtMs - Date.now()),
+    );
+    const controller = new AbortController();
+    if (watched.statusUrl !== null) {
+      // Spark is only offered with a held status read (`getOcpDetails`).
+      const provider = { holds: watched.method === 'Spark' };
+      void waitOcpStatus(watched.statusUrl, controller.signal, provider).then((final) => {
+        if (final !== null && !controller.signal.aborted) {
+          end(final === 'Expired' ? 'ocpExpired' : 'ocpEnded');
+        }
+      });
+    }
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [watched, failRun]);
+
+  /** Sends a confirmed shop payment once and opens the step that follows it. */
+  const confirmOcp = useCallback(
+    (ocp: PreparedOcp, send: () => Promise<WalletSendResult>): void => {
+      const { offer, details, transferId } = ocp;
+      const run = generation.current;
+      if (Date.now() >= details.expiresAtMs) {
+        failRun(run, 'ocpExpired');
+        return;
+      }
+      const session = useAuthStore.getState().session;
+      setBusy(true);
+      sendingRef.current = true;
+      setSending(true);
+      void sendOcpPayment(
+        {
+          transferId,
+          wallet: useWalletStore.getState().identityPubkey ?? '',
+          method: details.method,
+          payUrl: offer.link.payUrl,
+          payment: offer.request.payment,
+          quoteId: details.quoteId,
+          proofUrl: details.proofUrl,
+          statusUrl: details.statusUrl,
+          amountSats: details.amountSats,
+          recipient: merchantOf(offer),
+          figure: offer.chargeFigure ?? null,
+        },
+        send,
+      ).then((outcome) => {
+        sendingRef.current = false;
+        setSending(false);
+        const result = outcome.kind === 'started' ? outcome.result : null;
+        if (result !== null && result.kind !== 'paid') {
+          reportPaymentFailure({ ...result.failure, amountSats: details.amountSats }, 'pos', {
+            session,
+            sentLate: result.kind === 'failed' ? result.sentLate : undefined,
+          });
+        }
+        if (run !== generation.current) {
+          return;
+        }
+        const payment =
+          outcome.kind === 'known' ? outcome.payment : startedOcpPayment(offer.request.payment);
+        if (payment === null) {
+          failRun(
+            run,
+            outcome.kind === 'known'
+              ? 'ocpBusy'
+              : result?.kind === 'insufficient'
+                ? 'insufficient'
+                : 'failed',
+          );
+          return;
+        }
+        setBusy(false);
+        setTextState('');
+        setState({ step: 'ocp', payment });
+      });
+    },
+    [failRun],
+  );
+
   const confirm = useCallback((): void => {
     const send = sendRef.current;
     if (inert || !ready || busy || state.step !== 'confirm' || send === null) {
@@ -1301,6 +1774,10 @@ export function useWalletSend(): UseWalletSendResult {
       // Prepared on a connection that has closed since: quote it again instead of sending.
       generation.current += 1;
       prepare(prepared.request, prepared.recipient, state.amountSats, prepared.options);
+      return;
+    }
+    if (prepared?.options.ocp !== undefined) {
+      confirmOcp(prepared.options.ocp, () => send());
       return;
     }
     const { amountSats, recipient, chargeFigure } = state;
@@ -1354,7 +1831,7 @@ export function useWalletSend(): UseWalletSendResult {
         error: result.kind === 'insufficient' ? 'insufficient' : 'failed',
       });
     });
-  }, [inert, ready, busy, state, prepare]);
+  }, [inert, ready, busy, state, prepare, confirmOcp]);
 
   const setSpeed = useCallback(
     (speed: OnchainSpeed): void => {
@@ -1399,20 +1876,29 @@ export function useWalletSend(): UseWalletSendResult {
     if (state.step === 'confirm' && busy && sendingRef.current) {
       return true;
     }
+    if (state.step === 'ocp') {
+      const { transferId, state: end } = latestPayment(state.payment, ocpPayments);
+      if (end !== 'sending' && end !== 'sent') {
+        // The payer has read how it ended; the wallet page does not show it again.
+        updateOcpPayment(transferId, { dismissed: true });
+      }
+    }
     generation.current += 1;
+    ocpRequest.current?.abort();
     heldRef.current = null;
     setHolding(false);
     sendRef.current = null;
     setBusy(false);
     setState({ step: 'input', error: null });
     return true;
-  }, [inert, state.step, busy]);
+  }, [inert, state, busy, ocpPayments]);
 
   const abandon = useCallback((): void => {
     if (inert || sendingRef.current) {
       return;
     }
     generation.current += 1;
+    ocpRequest.current?.abort();
     heldRef.current = null;
     setHolding(false);
     sendRef.current = null;
@@ -1447,7 +1933,11 @@ export function useWalletSend(): UseWalletSendResult {
           onchain: { ...pinned.onchain, speed: pinSpeed },
         }
       : pinned);
-  const current = shown ?? state;
+  const live: WalletSendState =
+    state.step === 'ocp'
+      ? { step: 'ocp', payment: latestPayment(state.payment, ocpPayments) }
+      : state;
+  const current = shown ?? live;
   const waits = current.step === 'quote' || (current.step === 'input' && holding);
   const liveWait: WalletSendWait | null = waits
     ? wallet.status === 'error'
@@ -1460,7 +1950,11 @@ export function useWalletSend(): UseWalletSendResult {
     busy:
       pinned === null
         ? busy
-        : pinSending || pinBusy || pin === 'send-confirm-onchain-renewing' || pinWait !== null,
+        : pinSending ||
+          pinBusy ||
+          pin === 'send-ocp-method-busy' ||
+          pin === 'send-confirm-onchain-renewing' ||
+          pinWait !== null,
     sending: pinned === null ? sending : pinSending,
     walletWait: pinned === null ? liveWait : pinWait,
     retryWallet,
@@ -1472,6 +1966,8 @@ export function useWalletSend(): UseWalletSendResult {
     sendTo,
     submitAmount,
     setSpeed,
+    setMethod,
+    submitMethod,
     confirm,
     cancel,
     abandon,

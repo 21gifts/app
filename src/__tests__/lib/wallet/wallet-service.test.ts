@@ -4217,6 +4217,59 @@ describe('payFromWallet', () => {
     }
   });
 
+  it('pays a shop with the stand-in wallet only under the e2e pin of a Playwright build', async () => {
+    const beforePath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    const beforeNow = process.env.NEXT_PUBLIC_E2E_NOW;
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response())
+      .mockResolvedValueOnce(new Response(null, { status: 504 }));
+    try {
+      window.history.replaceState({}, '', '/wallet?visual=ocp-e2e-payment');
+      delete process.env.NEXT_PUBLIC_E2E_NOW;
+      await expect(payFromWallet({ type: 'input', input: 'spark1x' })).resolves.toMatchObject({
+        kind: 'unlock',
+      });
+      process.env.NEXT_PUBLIC_E2E_NOW = '2026-11-11T12:00:00.000Z';
+      const spark = {
+        type: 'input',
+        input: 'spark1x',
+        amountSats: 21,
+        transferId: 't1',
+      } as const;
+      const first = await payFromWallet(spark);
+      expect(first).toMatchObject({ kind: 'confirm', amountSats: 21, feeSats: 0, method: 'spark' });
+      const second = await payFromWallet({ type: 'input', input: 'lnbc210n1shop' });
+      expect(second).toMatchObject({
+        kind: 'confirm',
+        amountSats: 21,
+        feeSats: 3,
+        method: 'lightning',
+      });
+      if (first.kind !== 'confirm' || second.kind !== 'confirm') {
+        throw new Error('expected confirm');
+      }
+      await expect(first.send()).resolves.toEqual({ kind: 'paid' });
+      expect(fetchMock).toHaveBeenCalledWith('/e2e/wallet-send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(spark),
+      });
+      await expect(second.send()).resolves.toMatchObject({
+        kind: 'failed',
+        failure: { stage: 'send', reason: 'timeout' },
+      });
+    } finally {
+      fetchMock.mockRestore();
+      window.history.replaceState({}, '', beforePath);
+      if (beforeNow === undefined) {
+        delete process.env.NEXT_PUBLIC_E2E_NOW;
+      } else {
+        process.env.NEXT_PUBLIC_E2E_NOW = beforeNow;
+      }
+    }
+  });
+
   it('asks to unlock without a connection', async () => {
     await expect(payFromWallet({ type: 'input', input: 'spark1x' })).resolves.toEqual({
       kind: 'unlock',

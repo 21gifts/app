@@ -5,6 +5,7 @@ import { Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { AppShellTopLeft } from '@/components/AppShell';
 import { useTranslations } from '@/components/LocaleProvider';
+import { OcpPaymentNotices } from '@/components/OcpPaymentStatus';
 import { ProfileChromeLeft } from '@/components/ProfileChromeLeft';
 import { LoansCard } from '@/components/LoansCard';
 import { WalletBalance } from '@/components/WalletBalance';
@@ -38,7 +39,8 @@ export type WalletScreenViewProps = UseWalletPhraseResult & {
 };
 
 /**
- * `/wallet` home shows the large balance and, while the wallet is ready, the
+ * `/wallet` home shows the large balance, a shop payment that has not ended
+ * well (`OcpPaymentNotices`), and, while the wallet is ready, the
  * member's loan card followed by the payment list, with Receive and Send side by side in the shell footer
  * (`WalletFooterActions`, Receive on the left). Recovery-phrase access lives
  * on `/security`. The views and their Back steps come from `useWalletPanel`,
@@ -210,6 +212,7 @@ export function WalletScreenView({
           </Link>
         ) : null}
       </Card>
+      <OcpPaymentNotices />
       {walletReady ? (
         <>
           <LoansCard place="wallet" />

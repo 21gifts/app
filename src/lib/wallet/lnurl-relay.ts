@@ -69,6 +69,53 @@ export interface OwnShop {
   address: string;
 }
 
+/** A pay link that may speak OpenCryptoPay version 2. */
+export interface ShopPayLink {
+  /** HTTPS pay URL the code carries; on this app's own host, that path on this page's origin. */
+  payUrl: string;
+  /** Receiver shown to the payer: `<name>@<host>` where the URL names one, otherwise the host. */
+  recipient: string;
+  /** The shop's name when it is a member on this app's own host, otherwise `null`. */
+  ownShop: string | null;
+}
+
+/**
+ * The pay link in a scanned or pasted text that the wallet asks with
+ * `version=2`: an `https` link that carries an LNURL in its `lightning` query,
+ * as an OpenCryptoPay code does, on any host; and a bare LNURL (with or without
+ * `lightning:`) of this app's own host. A Lightning address, a bare LNURL of
+ * another host, and every other text are no pay link and are read as before.
+ *
+ * @param text - Text as pasted or scanned.
+ * @param location - This page's host name and origin.
+ * @returns The pay link, or `null`.
+ */
+export function shopPayLink(
+  text: string,
+  location: Pick<Location, 'hostname' | 'origin'>,
+): ShopPayLink | null {
+  const bare = text.trim().replace(/^lightning:/i, '');
+  const isLink = /^https:\/\//i.test(bare);
+  try {
+    const lnurl = isLink ? new URL(bare).searchParams.get('lightning') : bare;
+    const target = new URL(decodeLnurl(lnurl ?? '') ?? '');
+    const own = isOwnHost(target.hostname, location.hostname);
+    if (target.protocol !== 'https:' || (!own && !isLink)) {
+      return null;
+    }
+    const shop = own ? ownShop(bare, location.hostname) : null;
+    return {
+      payUrl: own
+        ? new URL(`${target.pathname}${target.search}`, location.origin).href
+        : target.href,
+      recipient: shop?.address ?? lnurlPayAddress(bare) ?? target.host,
+      ownShop: shop?.name ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The 21.gifts shop on this app's own host that a pasted or scanned text
  * pays: a Lightning address `<name>@<host>`, or an LNURL (bare, with

@@ -235,6 +235,27 @@ async function readOpenCharge(path: string): Promise<z.infer<typeof payChargeSch
 }
 
 /**
+ * The fiat figure the till stored with a shop's open charge, so the wallet
+ * shows it beside the amount of the same payment. Never rejects.
+ *
+ * @param username - Shop's 21.gifts username.
+ * @param amountSats - Whole sats of the payment the wallet is asked for.
+ * @returns The stored fields, or `null` when no charge of that amount is open
+ *   or the read fails.
+ */
+export async function fetchShopChargeFiat(
+  username: string,
+  amountSats: number,
+): Promise<StoredFiat | null> {
+  try {
+    const charge = await readOpenCharge(`/pay/${encodeURIComponent(username)}`);
+    return charge?.amountSats === amountSats ? charge : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Spark invoice for the open charge of a 21.gifts shop, so the in-app wallet
  * pays that charge without a fee. Reads `GET /pay/:username`; when its
  * `charge` is pending and not expired, asks `POST /pay/:username/invoice` for

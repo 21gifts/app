@@ -14,6 +14,7 @@ import { AppShellFooter } from '@/components/AppShell';
 import { useFiatPreference } from '@/components/FiatPreferenceProvider';
 import { useTranslations } from '@/components/LocaleProvider';
 import { useNumberFormat } from '@/components/NumberFormatProvider';
+import { OcpPaymentStatus } from '@/components/OcpPaymentStatus';
 import { preferredFiatSuffix } from '@/components/PreferredFiatSuffix';
 import { QrScanner } from '@/components/QrScanner';
 import { Button, Field, IconButton } from '@/components/ui';
@@ -26,6 +27,7 @@ import { useSpotRate } from '@/hooks/useSpotRate';
 import type { FiatCode } from '@/lib/committed-fiat';
 import { formatDefinedGoalAmount } from '@/lib/forum-goal';
 import type { MessageKey } from '@/lib/messages';
+import { ocpPriceSats } from '@/lib/open-crypto-pay';
 import type { OnchainSpeed } from '@/lib/wallet/wallet-sdk';
 import {
   addDecimalStrings,
@@ -68,6 +70,12 @@ const ERROR_KEYS: Record<WalletSendError, MessageKey> = {
   failed: 'wallet.sendFailed',
   unavailable: 'wallet.payUnavailable',
   unreadable: 'wallet.sendUnreadable',
+  ocpNoPayment: 'wallet.ocpNoPayment',
+  ocpExpired: 'wallet.ocpExpired',
+  ocpEnded: 'wallet.ocpEnded',
+  ocpBusy: 'wallet.ocpBusy',
+  ocpNoMethod: 'wallet.ocpNoMethod',
+  ocpInvalid: 'wallet.ocpInvalid',
 };
 
 /** Speeds of a payment to a base-chain address, fastest first, with their labels. */
@@ -76,6 +84,13 @@ const SPEEDS: readonly { speed: OnchainSpeed; key: MessageKey }[] = [
   { speed: 'medium', key: 'wallet.sendSpeedMedium' },
   { speed: 'slow', key: 'wallet.sendSpeedSlow' },
 ];
+
+/** One row of a choice: a speed, or a way to pay a shop. */
+function optionClass(selected: boolean): string {
+  return `flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-4 py-2 text-left text-sm text-app-fg disabled:cursor-not-allowed disabled:opacity-50 ${
+    selected ? 'border-app-accent bg-app-card-muted font-semibold' : 'border-app-border'
+  }`;
+}
 
 /**
  * Bordered step box with the Cancel close (`X`) in the top-left corner. The
@@ -146,7 +161,11 @@ function StepBox({
  * until the payment is prepared. When the wallet could not be opened, both
  * show **Your wallet could not be opened. Please try again.** with
  * **Try again** instead (filled on the input camera, secondary on the quote
- * step), and continue on their own once it is open.
+ * step), and continue on their own once it is open. A shop that speaks
+ * OpenCryptoPay version 2 gets two more steps: **Way to pay** shows the price,
+ * the shop's name and address, and one row per method the wallet pays; and after
+ * **Send** the state of that payment shows (`OcpPaymentStatus`) until Done. Its
+ * confirm step also names the shop and the chosen method.
  *
  * @param props - Send flow and the manual-entry sheet.
  * @returns The send region.
@@ -348,13 +367,23 @@ export function WalletSend({ send, manualEntry, onManualEntry }: WalletSendProps
       </div>
     );
   };
+  const shopName = (name: string | null): ReactElement | null =>
+    name === null ? null : (
+      <p className="w-full min-w-0 truncate text-center text-lg font-semibold text-app-fg">
+        {name}
+      </p>
+    );
   const footerAction = (children: ReactNode): ReactElement => (
     <AppShellFooter>
       <div className="mx-auto flex w-full max-w-sm flex-col items-stretch gap-3">{children}</div>
     </AppShellFooter>
   );
 
-  const confirmFooter = (quoted: boolean): ReactElement =>
+  /** The large button of a step over its Cancel: **Send**, or **Continue** on the method step. */
+  const confirmFooter = (
+    quoted: boolean,
+    action: { key: MessageKey; run: () => void } = { key: 'wallet.sendButton', run: send.confirm },
+  ): ReactElement =>
     footerAction(
       <>
         <Button
@@ -362,9 +391,9 @@ export function WalletSend({ send, manualEntry, onManualEntry }: WalletSendProps
           className="min-h-14 text-base"
           disabled={busy || !quoted}
           icon={quoted ? spinner : undefined}
-          onClick={send.confirm}
+          onClick={action.run}
         >
-          {t('wallet.sendButton')}
+          {t(action.key)}
         </Button>
         <button
           type="button"
@@ -653,11 +682,7 @@ export function WalletSend({ send, manualEntry, onManualEntry }: WalletSendProps
                 onClick={() => {
                   send.setSpeed(speed);
                 }}
-                className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-4 py-2 text-left text-sm text-app-fg disabled:cursor-not-allowed disabled:opacity-50 ${
-                  selected
-                    ? 'border-app-accent bg-app-card-muted font-semibold'
-                    : 'border-app-border'
-                }`}
+                className={optionClass(selected)}
               >
                 <span>{t(key)}</span>
                 <span className="flex flex-col items-end tabular-nums lining-nums">
@@ -681,6 +706,82 @@ export function WalletSend({ send, manualEntry, onManualEntry }: WalletSendProps
         {confirmFooter(true)}
       </div>
     );
+  } else if (state.step === 'method') {
+    const { offer } = state;
+    const sats = ocpPriceSats(offer.request);
+    const figure = offer.chargeFigure ?? null;
+    const price =
+      figure === null
+        ? `${String(offer.request.priceAmount)} ${offer.request.priceAsset}`
+        : storedFiatText(figure.amount, figure.code);
+    body = (
+      <div className="flex w-full flex-col items-center gap-4 py-6">
+        {sats === null ? (
+          <p className={LARGE_AMOUNT_CLASS}>{price}</p>
+        ) : (
+          largeAmount(sats, formatBitcoin(sats, numberFormat), figure)
+        )}
+        {shopName(offer.request.displayName)}
+        <p className="w-full min-w-0 truncate text-center text-sm text-app-muted">
+          {t('wallet.sendTo', { recipient: offer.link.recipient })}
+        </p>
+        <div
+          role="group"
+          aria-label={t('wallet.ocpChoose')}
+          className="flex w-full max-w-sm flex-col gap-2"
+        >
+          <p className="text-center text-xs tracking-widest text-app-subtle uppercase">
+            {t('wallet.ocpChoose')}
+          </p>
+          {state.methods.map((method) => {
+            const selected = state.method === method;
+            return (
+              <button
+                key={method}
+                type="button"
+                aria-pressed={selected}
+                disabled={busy}
+                onClick={() => {
+                  send.setMethod(method);
+                }}
+                className={optionClass(selected)}
+              >
+                <span>{`${method} (BTC)`}</span>
+              </button>
+            );
+          })}
+        </div>
+        {state.gone === true ? (
+          <p role="alert" className="max-w-sm text-center text-sm text-app-danger">
+            {t('wallet.ocpMethodGone')}
+          </p>
+        ) : null}
+        {busy ? (
+          <p role="status" className="text-center text-sm text-app-muted">
+            {t('wallet.ocpAsking')}
+          </p>
+        ) : null}
+        {confirmFooter(true, { key: 'wallet.sendContinue', run: send.submitMethod })}
+      </div>
+    );
+  } else if (state.step === 'ocp') {
+    const { payment } = state;
+    body = (
+      <div className="flex w-full flex-col items-center gap-4 py-6">
+        {largeAmount(
+          payment.amountSats,
+          formatBitcoin(payment.amountSats, numberFormat),
+          payment.figure,
+        )}
+        {shopName(payment.recipient)}
+        <OcpPaymentStatus payment={payment} />
+        {footerAction(
+          <Button size="lg" className="min-h-14 text-base" onClick={close}>
+            {t('wallet.sendDone')}
+          </Button>,
+        )}
+      </div>
+    );
   } else if (state.step === 'confirm') {
     body = (
       <div className="flex w-full flex-col items-center gap-4 py-6">
@@ -689,6 +790,7 @@ export function WalletSend({ send, manualEntry, onManualEntry }: WalletSendProps
           formatBitcoin(state.amountSats, numberFormat),
           state.chargeFigure,
         )}
+        {state.ocp === undefined ? null : shopName(state.ocp.merchant)}
         <p className="w-full min-w-0 truncate text-center text-sm text-app-muted">
           {t('wallet.sendTo', { recipient: state.recipient })}
         </p>
@@ -696,6 +798,11 @@ export function WalletSend({ send, manualEntry, onManualEntry }: WalletSendProps
           {t('wallet.payFee', { amount: formatBitcoin(state.feeSats, numberFormat) })}
           {state.feeSats > 0 ? fiatOf(state.feeSats) : null}
         </p>
+        {state.ocp === undefined ? null : (
+          <p className="text-center text-xs text-app-muted">
+            {t('wallet.ocpVia', { method: state.ocp.method })}
+          </p>
+        )}
         {confirmFooter(true)}
       </div>
     );

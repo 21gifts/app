@@ -599,8 +599,14 @@ const en = {
   'pay.startFailed': 'This payment could not be started. Try again.',
   'pay.replaced': 'Another payer entered an amount first. Enter yours again.',
   'pay.onItsWay': 'On its way',
-  'pay.stablecoinScan': 'To pay with USDT or USDC, scan the sticker with an OpenCryptoPay wallet.',
+  'pay.stablecoinScan':
+    'To pay with {names}, scan the sticker with a wallet that supports OpenCryptoPay version 2.',
+  'pay.lightningUnavailable': 'A Bitcoin invoice is not available for this payment right now.',
+  'pay.invoiceBusy': 'A payment may already be on its way. Wait a moment, then try again.',
+  'pay.invoiceLimited': 'Too many attempts. Wait a moment, then try again.',
+  'pay.tooLate': 'Not enough time is left for this payment. A new one is needed.',
   'pay.waiting': 'Waiting for payment…',
+  'pay.checking': 'Checking the payment…',
   'pay.ended': 'Ended',
   'forum.attach': 'Add a photo or video',
   'camera.takePhoto': 'Take a photo',
@@ -1048,6 +1054,31 @@ const en = {
   'wallet.sendUnsupported': 'This payment request cannot be paid from your wallet yet.',
   'wallet.sendFailed': 'The payment could not be sent. Check your balance before you try again.',
   'wallet.sendUnreadable': 'This could not be read. Please try again.',
+  'wallet.ocpChoose': 'Way to pay',
+  'wallet.ocpVia': 'With {method} (BTC)',
+  'wallet.ocpAsking': 'Getting the amount…',
+  'wallet.ocpMethodGone': 'This way to pay is not available right now. Choose the other one.',
+  'wallet.ocpNoPayment':
+    'This shop has no open payment right now. Ask the shop to enter the amount, then scan the code again.',
+  'wallet.ocpExpired':
+    'The time for this payment has run out. Nothing was paid. Scan the code again.',
+  'wallet.ocpEnded':
+    'This payment is no longer open at the shop. Nothing was paid from your wallet.',
+  'wallet.ocpBusy':
+    'The shop cannot take this payment right now. Nothing was paid. Please try again shortly.',
+  'wallet.ocpNoMethod': 'This shop offers no way to pay that works with your wallet.',
+  'wallet.ocpInvalid': "The shop's payment details are not correct. Nothing was paid.",
+  'wallet.ocpSending': 'Checking whether your payment went out. Do not pay again.',
+  'wallet.ocpReporting': 'Your payment was sent. The shop is checking it. You can close this.',
+  'wallet.ocpAccepted': 'Paid. The shop has received your payment.',
+  'wallet.ocpRefused':
+    'Your payment was sent, but the shop did not accept it. Do not pay again. Show the shop this transfer number.',
+  'wallet.ocpUnconfirmed':
+    'Your payment was sent, but the shop has not confirmed it. Do not pay again. Show the shop this transfer number.',
+  'wallet.ocpUnsent': 'Nothing was sent from your wallet. You can scan the code again.',
+  'wallet.ocpTransfer': 'Transfer number: {id}',
+  'wallet.ocpCheckAgain': 'Check again',
+  'wallet.ocpNotices': 'Payments at shops',
   'wallet.payment.heading': 'Payment',
   'wallet.payment.completed': 'Completed',
   'wallet.payment.date': 'Date',
@@ -2507,8 +2538,15 @@ const de = {
     'Eine andere Person hat zuerst einen Betrag eingegeben. Bitte geben Sie Ihren Betrag erneut ein.',
   'pay.onItsWay': 'Unterwegs',
   'pay.stablecoinScan':
-    'Um mit USDT oder USDC zu zahlen, scannen Sie den Sticker mit einer OpenCryptoPay-Wallet.',
+    'Um mit {names} zu zahlen, scannen Sie den Sticker mit einer Wallet, die OpenCryptoPay Version 2 unterstützt.',
+  'pay.lightningUnavailable': 'Für diese Zahlung ist gerade keine Bitcoin-Rechnung verfügbar.',
+  'pay.invoiceBusy':
+    'Möglicherweise ist bereits eine Zahlung unterwegs. Warten Sie einen Moment und versuchen Sie es dann erneut.',
+  'pay.invoiceLimited':
+    'Zu viele Versuche. Warten Sie einen Moment und versuchen Sie es dann erneut.',
+  'pay.tooLate': 'Für diese Zahlung bleibt nicht genug Zeit. Es braucht eine neue.',
   'pay.waiting': 'Zahlung wird erwartet…',
+  'pay.checking': 'Die Zahlung wird geprüft…',
   'pay.ended': 'Beendet',
   'forum.attach': 'Foto oder Video hinzufügen',
   'camera.takePhoto': 'Foto aufnehmen',
@@ -2985,6 +3023,33 @@ const de = {
   'wallet.sendFailed':
     'Die Zahlung konnte nicht gesendet werden. Prüfen Sie Ihr Guthaben, bevor Sie es erneut versuchen.',
   'wallet.sendUnreadable': 'Das konnte nicht gelesen werden. Bitte versuchen Sie es erneut.',
+  'wallet.ocpChoose': 'Zahlungsart',
+  'wallet.ocpVia': 'Mit {method} (BTC)',
+  'wallet.ocpAsking': 'Betrag wird abgefragt…',
+  'wallet.ocpMethodGone': 'Diese Zahlungsart ist gerade nicht verfügbar. Wählen Sie die andere.',
+  'wallet.ocpNoPayment':
+    'Bei diesem Shop ist gerade keine Zahlung offen. Bitten Sie den Shop, den Betrag einzugeben, und scannen Sie den Code dann erneut.',
+  'wallet.ocpExpired':
+    'Die Zeit für diese Zahlung ist abgelaufen. Es wurde nichts bezahlt. Scannen Sie den Code erneut.',
+  'wallet.ocpEnded':
+    'Diese Zahlung ist beim Shop nicht mehr offen. Aus Ihrer Wallet wurde nichts bezahlt.',
+  'wallet.ocpBusy':
+    'Der Shop kann diese Zahlung gerade nicht annehmen. Es wurde nichts bezahlt. Bitte versuchen Sie es gleich noch einmal.',
+  'wallet.ocpNoMethod': 'Dieser Shop bietet keine Zahlungsart an, die mit Ihrer Wallet geht.',
+  'wallet.ocpInvalid': 'Die Zahlungsdaten des Shops stimmen nicht. Es wurde nichts bezahlt.',
+  'wallet.ocpSending':
+    'Es wird geprüft, ob Ihre Zahlung gesendet wurde. Zahlen Sie nicht noch einmal.',
+  'wallet.ocpReporting':
+    'Ihre Zahlung wurde gesendet. Der Shop prüft sie. Sie können das hier schließen.',
+  'wallet.ocpAccepted': 'Bezahlt. Der Shop hat Ihre Zahlung erhalten.',
+  'wallet.ocpRefused':
+    'Ihre Zahlung wurde gesendet, aber der Shop hat sie nicht angenommen. Zahlen Sie nicht noch einmal. Zeigen Sie dem Shop diese Überweisungsnummer.',
+  'wallet.ocpUnconfirmed':
+    'Ihre Zahlung wurde gesendet, aber der Shop hat sie nicht bestätigt. Zahlen Sie nicht noch einmal. Zeigen Sie dem Shop diese Überweisungsnummer.',
+  'wallet.ocpUnsent': 'Aus Ihrer Wallet wurde nichts gesendet. Sie können den Code erneut scannen.',
+  'wallet.ocpTransfer': 'Überweisungsnummer: {id}',
+  'wallet.ocpCheckAgain': 'Erneut prüfen',
+  'wallet.ocpNotices': 'Zahlungen bei Shops',
   'wallet.payment.heading': 'Zahlung',
   'wallet.payment.completed': 'Abgeschlossen',
   'wallet.payment.date': 'Datum',
@@ -4472,8 +4537,14 @@ const es = {
   'pay.replaced': 'Otra persona introdujo un importe primero. Introduce el tuyo de nuevo.',
   'pay.onItsWay': 'En camino',
   'pay.stablecoinScan':
-    'Para pagar con USDT o USDC, escanea el adhesivo con una billetera OpenCryptoPay.',
+    'Para pagar con {names}, escanea el adhesivo con una billetera compatible con la versión 2 de OpenCryptoPay.',
+  'pay.lightningUnavailable': 'Ahora mismo no hay una factura Bitcoin disponible para este pago.',
+  'pay.invoiceBusy':
+    'Puede que ya haya un pago en camino. Espera un momento y vuelve a intentarlo.',
+  'pay.invoiceLimited': 'Demasiados intentos. Espera un momento y vuelve a intentarlo.',
+  'pay.tooLate': 'No queda tiempo suficiente para este pago. Hace falta uno nuevo.',
   'pay.waiting': 'Esperando el pago…',
+  'pay.checking': 'Comprobando el pago…',
   'pay.ended': 'Finalizado',
   'forum.attach': 'Añadir una foto o un vídeo',
   'camera.takePhoto': 'Tomar una foto',
@@ -4938,6 +5009,30 @@ const es = {
   'wallet.sendUnsupported': 'Esta solicitud de pago todavía no se puede pagar desde tu wallet.',
   'wallet.sendFailed': 'No se pudo enviar el pago. Revisa tu saldo antes de volver a intentarlo.',
   'wallet.sendUnreadable': 'No se pudo leer. Inténtalo de nuevo.',
+  'wallet.ocpChoose': 'Forma de pago',
+  'wallet.ocpVia': 'Con {method} (BTC)',
+  'wallet.ocpAsking': 'Consultando el importe…',
+  'wallet.ocpMethodGone': 'Esta forma de pago no está disponible ahora. Elige la otra.',
+  'wallet.ocpNoPayment':
+    'Esta tienda no tiene ningún pago abierto ahora. Pide a la tienda que introduzca el importe y vuelve a escanear el código.',
+  'wallet.ocpExpired':
+    'Se acabó el tiempo para este pago. No se pagó nada. Vuelve a escanear el código.',
+  'wallet.ocpEnded': 'Este pago ya no está abierto en la tienda. No se pagó nada desde tu wallet.',
+  'wallet.ocpBusy':
+    'La tienda no puede aceptar este pago ahora. No se pagó nada. Inténtalo de nuevo en un momento.',
+  'wallet.ocpNoMethod': 'Esta tienda no ofrece ninguna forma de pago que funcione con tu wallet.',
+  'wallet.ocpInvalid': 'Los datos de pago de la tienda no son correctos. No se pagó nada.',
+  'wallet.ocpSending': 'Comprobando si tu pago salió. No vuelvas a pagar.',
+  'wallet.ocpReporting': 'Tu pago se envió. La tienda lo está comprobando. Puedes cerrar esto.',
+  'wallet.ocpAccepted': 'Pagado. La tienda recibió tu pago.',
+  'wallet.ocpRefused':
+    'Tu pago se envió, pero la tienda no lo aceptó. No vuelvas a pagar. Muestra a la tienda este número de transferencia.',
+  'wallet.ocpUnconfirmed':
+    'Tu pago se envió, pero la tienda no lo ha confirmado. No vuelvas a pagar. Muestra a la tienda este número de transferencia.',
+  'wallet.ocpUnsent': 'No se envió nada desde tu wallet. Puedes volver a escanear el código.',
+  'wallet.ocpTransfer': 'Número de transferencia: {id}',
+  'wallet.ocpCheckAgain': 'Comprobar de nuevo',
+  'wallet.ocpNotices': 'Pagos en tiendas',
   'wallet.payment.heading': 'Pago',
   'wallet.payment.completed': 'Completado',
   'wallet.payment.date': 'Fecha',
@@ -6403,8 +6498,15 @@ const fil = {
   'pay.replaced': 'May ibang tao na naglagay muna ng halaga. Ilagay muli ang sa iyo.',
   'pay.onItsWay': 'Papunta na',
   'pay.stablecoinScan':
-    'Para magbayad gamit ang USDT o USDC, i-scan ang sticker gamit ang isang OpenCryptoPay wallet.',
+    'Para magbayad gamit ang {names}, i-scan ang sticker gamit ang wallet na sumusuporta sa OpenCryptoPay version 2.',
+  'pay.lightningUnavailable': 'Walang available na Bitcoin invoice para sa bayad na ito sa ngayon.',
+  'pay.invoiceBusy':
+    'Maaaring may bayad nang papunta. Maghintay sandali, pagkatapos ay subukan ulit.',
+  'pay.invoiceLimited':
+    'Masyadong maraming pagsubok. Maghintay sandali, pagkatapos ay subukan ulit.',
+  'pay.tooLate': 'Kulang na ang oras para sa bayad na ito. Kailangan ng bago.',
   'pay.waiting': 'Naghihintay ng bayad…',
+  'pay.checking': 'Tinitingnan ang bayad…',
   'pay.ended': 'Hindi na aktibo',
   'forum.attach': 'Magdagdag ng litrato o bidyo',
   'camera.takePhoto': 'Kumuha ng litrato',
@@ -6870,6 +6972,33 @@ const fil = {
   'wallet.sendUnsupported': 'Hindi pa mababayaran mula sa wallet mo ang payment request na ito.',
   'wallet.sendFailed': 'Hindi naipadala ang bayad. Tingnan ang balanse mo bago subukan ulit.',
   'wallet.sendUnreadable': 'Hindi ito mabasa. Subukan ulit.',
+  'wallet.ocpChoose': 'Paraan ng pagbayad',
+  'wallet.ocpVia': 'Gamit ang {method} (BTC)',
+  'wallet.ocpAsking': 'Kinukuha ang halaga…',
+  'wallet.ocpMethodGone': 'Hindi magamit ngayon ang paraang ito. Piliin ang isa pa.',
+  'wallet.ocpNoPayment':
+    'Walang bukas na bayarin ang tindahang ito ngayon. Hilingin sa tindahan na ilagay ang halaga, saka i-scan ulit ang code.',
+  'wallet.ocpExpired':
+    'Lumipas na ang oras para sa bayad na ito. Walang nabayaran. I-scan ulit ang code.',
+  'wallet.ocpEnded':
+    'Hindi na bukas ang bayaring ito sa tindahan. Walang nabayaran mula sa wallet mo.',
+  'wallet.ocpBusy':
+    'Hindi matanggap ng tindahan ang bayad na ito ngayon. Walang nabayaran. Pakisubukan ulit maya-maya.',
+  'wallet.ocpNoMethod':
+    'Walang iniaalok na paraan ng pagbayad ang tindahang ito na gumagana sa wallet mo.',
+  'wallet.ocpInvalid': 'Mali ang mga detalye ng bayad mula sa tindahan. Walang nabayaran.',
+  'wallet.ocpSending': 'Tinitingnan kung naipadala ang bayad mo. Huwag nang magbayad ulit.',
+  'wallet.ocpReporting':
+    'Naipadala na ang bayad mo. Tinitingnan ito ng tindahan. Puwede mo na itong isara.',
+  'wallet.ocpAccepted': 'Bayad na. Natanggap ng tindahan ang bayad mo.',
+  'wallet.ocpRefused':
+    'Naipadala ang bayad mo, pero hindi ito tinanggap ng tindahan. Huwag nang magbayad ulit. Ipakita sa tindahan ang transfer number na ito.',
+  'wallet.ocpUnconfirmed':
+    'Naipadala ang bayad mo, pero hindi pa ito kinumpirma ng tindahan. Huwag nang magbayad ulit. Ipakita sa tindahan ang transfer number na ito.',
+  'wallet.ocpUnsent': 'Walang naipadala mula sa wallet mo. Puwede mong i-scan ulit ang code.',
+  'wallet.ocpTransfer': 'Transfer number: {id}',
+  'wallet.ocpCheckAgain': 'Tingnan ulit',
+  'wallet.ocpNotices': 'Mga bayad sa tindahan',
   'wallet.payment.heading': 'Bayad',
   'wallet.payment.completed': 'Tapos na',
   'wallet.payment.date': 'Petsa',

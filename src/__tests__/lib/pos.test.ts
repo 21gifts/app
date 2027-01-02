@@ -7,6 +7,7 @@ import {
   createPosCharge,
   fetchMemberSparkInvoice,
   fetchPosState,
+  fetchShopChargeFiat,
   fetchShopChargeInvoice,
   fetchShopChargeReceipt,
 } from '@/lib/pos';
@@ -449,5 +450,46 @@ describe('fetchShopChargeReceipt', () => {
     await expect(fetchShopChargeReceipt('gone', null)).resolves.toBeNull();
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
     await expect(fetchShopChargeReceipt('gone', 'shop')).resolves.toBeNull();
+  });
+});
+
+describe('fetchShopChargeFiat', () => {
+  const OPEN = {
+    amountSats: 7_000,
+    status: 'pending',
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    amountCurrency: 'PHP',
+    amount: '12.00',
+  };
+
+  function shop(charge: unknown): ReturnType<typeof vi.fn> {
+    const mock = vi.fn(async () =>
+      json({ name: 'Shop', username: 'shop', minSats: 1, maxSats: 9, charge }),
+    );
+    vi.stubGlobal('fetch', mock);
+    return mock;
+  }
+
+  it('gives the figure the till stored with a charge of this amount', async () => {
+    const mock = shop(OPEN);
+    await expect(fetchShopChargeFiat('my shop', 7_000)).resolves.toMatchObject({
+      amountCurrency: 'PHP',
+      amount: '12.00',
+    });
+    expect(mock).toHaveBeenCalledWith('/pay/my%20shop');
+  });
+
+  it('gives null for another amount, no charge, and a failed read', async () => {
+    shop(OPEN);
+    await expect(fetchShopChargeFiat('shop', 7_001)).resolves.toBeNull();
+    shop(null);
+    await expect(fetchShopChargeFiat('shop', 7_000)).resolves.toBeNull();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('offline');
+      }),
+    );
+    await expect(fetchShopChargeFiat('shop', 7_000)).resolves.toBeNull();
   });
 });

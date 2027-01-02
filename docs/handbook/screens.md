@@ -944,6 +944,108 @@ Pinned fixture (`?visual=send-confirm-member`, Playwright builds only). The conf
 
 ![21.gifts wallet send confirm member](images/wallet-send-confirm-member.png)
 
+### Variant: send-ocp-method
+
+Pinned fixture (`?visual=send-ocp-method`, Playwright builds only). A shop's code that answers OpenCryptoPay version 2 with an open payment. The large **₿7'000** with the till's **$7.00** under it, **Example Store**, **To shop@21.gifts**, and **Way to pay** with **Spark (BTC)** chosen and **Lightning (BTC)**; **Continue** and **Cancel** at the bottom. Nothing is asked of the shop until **Continue**.
+
+![21.gifts wallet send ocp method](images/wallet-send-ocp-method.png)
+
+### Variant: send-ocp-method-busy
+
+Pinned fixture (`?visual=send-ocp-method-busy`, Playwright builds only). The same step while the details of the chosen way are asked for. The large **₿7'000** with the till's **$7.00** under it, **Example Store**, **To shop@21.gifts**, and **Way to pay** with both rows disabled, **Getting the amount…**, and **Continue** disabled with a spinner.
+
+![21.gifts wallet send ocp method busy](images/wallet-send-ocp-method-busy.png)
+
+### Variant: send-ocp-method-gone
+
+Pinned fixture (`?visual=send-ocp-method-gone`, Playwright builds only). After the chosen way could not pay now (`METHOD_UNAVAILABLE`, no answer, or the wallet could not prepare it) and before anything was sent. The large **₿7'000** with the till's **$7.00** under it, **Example Store**, **To shop@21.gifts**, and **Way to pay** with only **Lightning (BTC)**, chosen, and the alert **This way to pay is not available right now. Choose the other one.**
+
+![21.gifts wallet send ocp method gone](images/wallet-send-ocp-method-gone.png)
+
+### Variant: send-ocp-confirm
+
+Pinned fixture (`?visual=send-ocp-confirm`, Playwright builds only). The confirm step of a shop's code that answers OpenCryptoPay version 2, after **Continue** with Spark: the large **₿7'000** with the till's **$7.00** under it, **Example Store**, **To shop@21.gifts**, **Fee ₿0**, and **With Spark (BTC)**; at the bottom the large **Send** and **Cancel**. It closes with an alert when the payment data runs out or the payment ends at the shop.
+
+![21.gifts wallet send ocp confirm](images/wallet-send-ocp-confirm.png)
+
+### Variant: send-ocp-sending
+
+Pinned fixture (`?visual=send-ocp-sending`, Playwright builds only). While it is not known whether the payment left the wallet: the large **₿7'000** with **$7.00** under it, **Example Store**, a spinner, **Checking whether your payment went out. Do not pay again.**, and **Check again**, which looks at once; **Done** at the bottom.
+
+![21.gifts wallet send ocp sending](images/wallet-send-ocp-sending.png)
+
+### Variant: send-ocp-reporting
+
+Pinned fixture (`?visual=send-ocp-reporting`, Playwright builds only). While the shop checks the transfer: the large **₿7'000** with **$7.00** under it, **Example Store**, a spinner, **Your payment was sent. The shop is checking it. You can close this.**, and **Check again**, which asks the shop at once; **Done** at the bottom.
+
+![21.gifts wallet send ocp reporting](images/wallet-send-ocp-reporting.png)
+
+### Variant: send-ocp-accepted
+
+Pinned fixture (`?visual=send-ocp-accepted`, Playwright builds only). After the shop accepted the payment: the large **₿7'000** with **$7.00** under it, **Example Store**, a check icon, **Paid. The shop has received your payment.**; **Done** at the bottom.
+
+![21.gifts wallet send ocp accepted](images/wallet-send-ocp-accepted.png)
+
+### Variant: send-ocp-refused
+
+Pinned fixture (`?visual=send-ocp-refused`, Playwright builds only). After the shop refused a transfer that left the wallet: the large **₿7'000** with **$7.00** under it, **Example Store**, a warning icon, **Your payment was sent, but the shop did not accept it. Do not pay again. Show the shop this transfer number.**, and **Transfer number** with the transfer ID, which can be selected; **Done** at the bottom.
+
+![21.gifts wallet send ocp refused](images/wallet-send-ocp-refused.png)
+
+### Variant: send-ocp-unconfirmed
+
+Pinned fixture (`?visual=send-ocp-unconfirmed`, Playwright builds only). 15 minutes after the send, without a decision of the shop: the large **₿7'000** with **$7.00** under it, **Example Store**, a warning icon, **Your payment was sent, but the shop has not confirmed it. Do not pay again. Show the shop this transfer number.**, and **Transfer number** with the transfer ID, which can be selected; **Done** at the bottom.
+
+![21.gifts wallet send ocp unconfirmed](images/wallet-send-ocp-unconfirmed.png)
+
+### Variant: send-ocp-unsent
+
+Pinned fixture (`?visual=send-ocp-unsent`, Playwright builds only). When nothing left the wallet: the large **₿7'000** with **$7.00** under it, **Example Store**, a warning icon, **Nothing was sent from your wallet. You can scan the code again.**; **Done** at the bottom.
+
+![21.gifts wallet send ocp unsent](images/wallet-send-ocp-unsent.png)
+
+### Variant: send-ocp-no-payment
+
+Pinned fixture (`?visual=send-ocp-no-payment`, Playwright builds only). After a shop's code without an open payment (`NO_PENDING_PAYMENT`): the alert **This shop has no open payment right now. Ask the shop to enter the amount, then scan the code again.** over the black camera area, with **Try again** under it.
+
+![21.gifts wallet send ocp no payment](images/wallet-send-ocp-no-payment.png)
+
+### Variant: send-ocp-expired
+
+Pinned fixture (`?visual=send-ocp-expired`, Playwright builds only). After the payment data ran out before anything was sent (`expiryDate` or `QUOTE_EXPIRED`): the alert **The time for this payment has run out. Nothing was paid. Scan the code again.** over the black camera area, with **Try again** under it.
+
+![21.gifts wallet send ocp expired](images/wallet-send-ocp-expired.png)
+
+### Variant: send-ocp-ended
+
+Pinned fixture (`?visual=send-ocp-ended`, Playwright builds only). After someone else paid, or the shop cancelled, before anything was sent (`PAYMENT_NOT_PENDING` or a final status): the alert **This payment is no longer open at the shop. Nothing was paid from your wallet.** over the black camera area, with **Try again** under it.
+
+![21.gifts wallet send ocp ended](images/wallet-send-ocp-ended.png)
+
+### Variant: send-ocp-busy
+
+Pinned fixture (`?visual=send-ocp-busy`, Playwright builds only). After an answer that the shop cannot give now (`TEMPORARILY_UNAVAILABLE`, `RATE_LIMITED`, `INTERNAL_ERROR`, or no readable code): the alert **The shop cannot take this payment right now. Nothing was paid. Please try again shortly.** over the black camera area, with **Try again** under it.
+
+![21.gifts wallet send ocp busy](images/wallet-send-ocp-busy.png)
+
+### Variant: send-ocp-no-method
+
+Pinned fixture (`?visual=send-ocp-no-method`, Playwright builds only). After a shop that offers neither Spark nor Lightning with BTC (`METHOD_UNAVAILABLE` for the last one): the alert **This shop offers no way to pay that works with your wallet.** over the black camera area, with **Try again** under it.
+
+![21.gifts wallet send ocp no method](images/wallet-send-ocp-no-method.png)
+
+### Variant: send-ocp-invalid
+
+Pinned fixture (`?visual=send-ocp-invalid`, Playwright builds only). After payment details that failed a check, such as another amount or address (also `INVALID_REQUEST`): the alert **The shop's payment details are not correct. Nothing was paid.** over the black camera area, with **Try again** under it.
+
+![21.gifts wallet send ocp invalid](images/wallet-send-ocp-invalid.png)
+
+### Variant: ocp-notice
+
+The ready wallet with a shop payment of an earlier visit that the shop refused: between the balance and the loans the card **Payments at shops** with **Example Store · ₿7'000**, a warning icon, **Your payment was sent, but the shop did not accept it. Do not pay again. Show the shop this transfer number.**, **Transfer number** with the transfer ID, and **Done**, which closes it for good. A payment the shop still checks shows there too, with **Check again** instead of **Done**.
+
+![21.gifts wallet ocp notice](images/wallet-ocp-notice.png)
+
 ### Variant: send-input-busy
 
 Pinned fixture (`?visual=send-input-busy`, Playwright builds only). The input step while the pasted text is read: `bob@example.com` in the disabled **Payment request or address** field and **Continue** disabled with a spinner.
@@ -2922,11 +3024,10 @@ Heading **Help someone**, explainer lead, **Open the forum**.
 ## Screen: /pl
 
 - **URL:** `/pl?lightning=LNURL…` — public, no auth gate. `/pl` without a usable link stays on this page and does not 404.
-- **What the user sees:** Chrome is the page-frame header (`ProfileChromeLeft` with `HomeWordmark` and the light language switcher inside the rounded sheet; the arrow returns to the previous in-app view, or `/welcome` when this tab has none). The shop sticker's storefront sits above the person's name, which is the only heading. With no open payment, under it an **Amount** field and **Continue**. The field has the ₿ / fiat switch, and the other unit sits under it. With no account the switch starts at ₿ and is not stored. There is no **Pay** and no invoice QR. When a payment is active, either because `GET /pay/:username` returned an unexpired `charge` or because **Continue** opened a shop payment (or, in the fallback cases under **Shop payment**, minted an invoice), that amount field and **Continue** are gone. The page shows the same active payment: five minutes left, the sat amount, and **Pay**. A minted invoice, including a till charge shown without a shop payment, also shows the viewer's default fiat beside the sat amount, priced from the spot. A till's shop payment shows the figure stored on the charge under the bitcoin, and the current spot when none was stored. An amount the payer typed in fiat on this page shows that typed figure, exactly as typed, under the sat amount ([docs/fiat-amounts.md](../fiat-amounts.md)). That document requires an open till charge to show the figure the shop operator typed: typing 12.00 shows 12.00, never 12.01 or 11.99, and the payer's display currency does not replace it. A till charge shown without a shop payment shows that stored figure, or the current spot when none was stored. A shop payment shows the BOLT11 of the callback's Lightning detail, and its **Pay** and invoice QR stay only while it is waiting. **Pay** is the width of the invoice QR plate (232px plus its padding and border), centered, not the width of the page. **Pay** hands the invoice to the visitor's own Bitcoin wallet app with a generic `lightning:` link; no particular wallet is named. The fiat code is the profile cookie when set, otherwise the language default. Desktop shows the Bitcoin invoice QR only while that payment is active (for a shop payment, only while it is waiting). A smartphone (`isSmartphoneUserAgent`, not viewport) never shows it. A bad link shows the gift glyph and **This payment link is not valid.** and no form. A shop payment of the pay link adds a status line and, while it waits, the stablecoin lines (see **Shop payment**).
-- **Actions:** With no open payment, type a whole number and press **Continue** (`forum.payContinue`). An empty or non-whole amount shows **Enter a whole number.** and keeps the form. A positive fiat amount that the spot rate cannot price in the preferred fiat (typed before that fiat changed to one without a price) shows **No {code} exchange rate yet.** and keeps the form; `{code}` is the preferred fiat. Success leaves that form and shows the active payment: the locked sat amount and **Pay** (`forum.payOpenWallet`, aria **Pay with a Bitcoin wallet app**), which sets `location.href` to `lightning:` plus the invoice (`lightningHref`), so the device opens whichever Bitcoin wallet app handles that link. A minted invoice shows the stored figure beside the sats, or the current spot when none was stored; a till's shop payment shows that same stored figure or the spot, and a figure the payer typed in fiat shows as typed (see **Shop payment**). An open till shows that exact amount with no amount step: its shop payment's invoice when the pay link carries one, otherwise a mint, but only for the plain Lightning pay request. Desktop shows the Bitcoin invoice QR. A smartphone does not. On an open till, a pay link that cannot be read, or a failed mint, keeps the charge and shows **Could not create the invoice.**; **Pay** reads the pay link again and mints only for the plain Lightning pay request. After **Continue**, the same sentence shows only when the fallback mint fails; it keeps the amount form. The other outcomes of **Continue** (409, the one repeat, the start error, another payer) are under **Shop payment**. Change language from the header. With no open payment, type a whole number and press **Continue** (`forum.payContinue`). An empty or non-whole amount shows **Enter a whole number.** and keeps the form. A whole amount outside the profile window shows **Enter an amount from {min} to {max}.**, with those bounds formatted as bitcoin amounts, and keeps the form. A positive PHP amount while the gift-day request has not returned shows **The PHP exchange rate is still loading.** and keeps the form; when the request then settles, that loading alert changes in place without another press and without creating the payment: **No PHP exchange rate yet.** when the currency still cannot be priced, **Enter a whole number.** when the amount is not a safe sat count, **Enter an amount from {min} to {max}.** when that count sits outside the profile window, and the alert goes away when it is inside the window; after that request settles, a positive PHP amount when no gift day can price PHP shows **No PHP exchange rate yet.** and keeps the form. `{code}` in the product is the preferred fiat; these variants use PHP.
-- **Shop payment:** An open till first reads the pay link (`/.well-known/lnurlp/:username` on this site, without `timeout`). When it is an OpenCryptoPay pay request (`standard` OpenCryptoPay, or `possibleStandards` names it), the page shows that shop payment and reads its invoice from the callback's Lightning detail; it never mints a second invoice. Only the plain Lightning pay request keeps minting the till's amount. A pay link that cannot be read mints nothing: the till shows **Could not create the invoice.**, and **Pay** reads the pay link again. **Continue** with an entered amount opens a shop payment (`POST /pay/[username]/payment`). A 409 `payment_open` loads the page again and shows the open till. A 503 `stablecoin_unavailable` or any 4xx other than that 409 on the first answer mints as before; a 409 counts as that other 4xx only when its body is readable and names another code. A 200 with a payment id is that payment, also without a readable window end (then only the quote's time left shows). A failed request, a 200 without a payment id, a 409 whose body cannot be read (it may be the till's `payment_open`), an answer that takes longer than 15 s (the page then aborts it, which the api sees as a disconnect), or another 5xx is repeated once, because a payment may have been opened. From then on, until a call returns a payment, the page does not know whether a payment is open, and the repeat and every later **Continue**, with any amount, follow these rules: a payment ends that state and is shown; a 409 `payment_open` loads the page again and shows the open till; a 503 `stablecoin_unavailable` or another 4xx reads the pay link once 20 s have passed since the end of the most recent call that timed out, failed, or answered another 5xx (the form stays disabled meanwhile, see **start-waiting**), and mints only when the pay link is the plain Lightning request (no open amount), while a pay request (an open amount) or a pay link that cannot be read shows **This payment could not be started. Try again.** and mints nothing; another timeout, failure, or 5xx shows the same alert. **Continue** under that alert repeats the call with the amount in the field. Leaving the pay link (another link, a reload, or closing the page) aborts a running **Continue**, its repeat, and its 20 s wait. A call that was still running when the page left counts as a call whose outcome is unknown, ending at that moment, because it may have opened a payment. The page keeps that state per pay link for as long as it is open: another pay link has its own, and coming back to the first one finds its state unchanged. Only a pay request with `tag` `payRequest`, a `callback`, whole `minSendable` and `maxSendable` with 0 < min ≤ max, and `metadata` counts as the plain Lightning request; any other readable body counts as a pay link that cannot be read. After opening, the page reads the pay link and checks that `quote.payment` is the opened payment and that its sats are the sats the payer entered, so the entered sats never show beside an invoice for other sats. A pay request that names another payment, or the opened payment for other sats, means another payer's amount replaced it; a later 2 s re-read of a payment opened without a readable pay link that names the opened payment for other sats counts as replaced too: the page leaves the locked view and shows the amount form with **Another payer entered an amount first. Enter yours again.** A plain Lightning request on that first read counts as replaced too, because something else already ended the opened payment (a till's charge or another payer's later payment), and shows the same alert and the amount field. When the pay link cannot be read, the page keeps the opened payment (**Waiting for payment…**, **Pay** disabled until the invoice is read, nothing minted), follows its status, and reads the pay link again every 2 s while the payment is still waiting; such a later read that is the plain Lightning request (which it also is once the payment was accepted or its window passed) keeps the payment too, and its status tells which. It never opens the payment again, because that would replace the live one. Once the status moved on (**On its way**, **Paid ✓**, **Ended**), the pay link is no longer read for it. A shown shop payment has time left, the sat amount, a status line, the invoice QR off a smartphone, and **Pay**. A till's shop payment shows the figure stored on the charge under the bitcoin. A missing stored figure shows the current spot beside the bitcoin and is not written back. An amount typed in bitcoin stays bitcoin. An amount the payer typed in fiat before **Continue** shows that typed figure under the sat amount, in the currency it was typed in, with every typed digit (padded to two decimals, never rounded, `formatDefinedGoalAmount`). Under **Pay**, one line per stablecoin method and asset of the quote (method, amount, asset), the quote's time left, and **To pay with USDT or USDC, scan the sticker with an OpenCryptoPay wallet.** When the quote runs out, the lines, the quote's time left, and the scan hint are hidden and the page reads the pay link again; all three show again once a read returns a new quote. A read that fails keeps the payment and is repeated after 2 s, a quote whose expiry has already passed is read again after 2 s, and a read that names another payment or is the plain Lightning request hides the lines, the quote's time left, and the scan hint for good but keeps the payment, its invoice, and its status. A Lightning-only quote shows no such lines. The status follows `GET /lnurlp/wait/:payment`, first without `since`, then with `since` set to the last `paymentStatus`, asking again at once after each answer (the api holds a read with `since` while the status is unchanged) and pausing 2 s only after a read that failed or could not be read: **Waiting for payment…** (`open`), **On its way** (`accepted`), **Paid ✓** (`paid`), or **Ended** (`ended`; also a replaced, superseded, or cancelled payment). **On its way**, **Paid ✓**, and **Ended** hide the invoice QR, **Pay**, and the stablecoin lines at once. The page keeps reading while `status` is `Pending`, also on **Ended**, because a transfer made in time can still move the payment; once `status` is final it stops reading the status and the pay link. **Paid ✓** stays on screen. A payment that is final and **Ended** (closed without being paid) leaves the screen the way an expired minted invoice does, with no alert: an entered amount returns to the amount form with the amount kept, and a till that ran out shows the amount form too. A till still in its window reads its pay link again and, as for a new till, mints its amount only for the plain Lightning request, so the charge stays payable by Lightning until its window ends; a pay request that still names the closed payment shows **Could not create the invoice.**, and **Pay** reads it again. A window that ran out alone hides nothing but its time left while the payment is still waiting. Only a 404 with the api's error body (the api does not know the payment) starts it again from the pay link, once per payment, for a till and for an entered amount alike: a pay request that still names that payment for its sats keeps it on screen and follows its status from the start; another payment, other sats, or the plain Lightning request loads the page again for a till and shows the amount form with **Another payer entered an amount first. Enter yours again.** for an entered amount; a pay link that cannot be read keeps the payment and is read again on the next such 404. Any other 404 is read again after 2 s.
-- **Calls:** `PayLinkPage`, `PayLinkScreen`, `PageChrome`, `ProfileChromeLeft`, `HomeWordmark`, `LanguageSwitcher`, `payLinkUsername`, `fetchShopPayLink`, `fetchShopInvoice`, `openShopPayment`, `waitShopPayment`, `GET /pay/[username]`, `POST /pay/[username]/invoice`, `POST /pay/[username]/payment`, `GET /.well-known/lnurlp/[username]`, `GET /lnurlp/cb/:username`, `GET /lnurlp/wait/:payment`.
-- **Defect:** Reading the pay link again every 2 s, as the variant `shop-awaiting` shows, breaks the [hard rule on events](../../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based). It is not the intended design.
+- **What the user sees:** Chrome is the page-frame header (`ProfileChromeLeft` with `HomeWordmark` and the light language switcher inside the rounded sheet; the arrow returns to the previous in-app view, or `/welcome` when this tab has none). The shop sticker's storefront sits above the person's name, which is the only heading. With no open payment, under it an **Amount** field and **Continue**. The field has the ₿ / fiat switch, and the other unit sits under it. With no account the switch starts at ₿ and is not stored. There is no **Pay** and no invoice QR. When a payment is active, either because `GET /pay/:username` returned an unexpired `charge` or because **Continue** opened a shop payment (or, in the fallback cases under **Shop payment**, minted an invoice), that amount field and **Continue** are gone. The page shows the same active payment: five minutes left, the sat amount, and **Pay**. A minted invoice, including a till charge shown without a shop payment, also shows the viewer's default fiat beside the sat amount, priced from the spot. A till's shop payment shows the figure stored on the charge under the bitcoin, and the current spot when none was stored. An amount the payer typed in fiat on this page shows that typed figure, exactly as typed, under the sat amount ([docs/fiat-amounts.md](../fiat-amounts.md)). That document requires an open till charge to show the figure the shop operator typed: typing 12.00 shows 12.00, never 12.01 or 11.99, and the payer's display currency does not replace it. A till charge shown without a shop payment shows that stored figure, or the current spot when none was stored. A shop payment shows the BOLT11 of the callback's Lightning detail, and its **Pay** and invoice QR stay only while it is waiting and before the invoice's deadline. **Pay** is the width of the invoice QR plate (232px plus its padding and border), centered, not the width of the page. **Pay** hands the invoice to the visitor's own Bitcoin wallet app with a generic `lightning:` link; no particular wallet is named. The fiat code is the profile cookie when set, otherwise the language default. Desktop shows the Bitcoin invoice QR only while that payment is active (for a shop payment, only while it is waiting and its invoice has not run out). A smartphone (`isSmartphoneUserAgent`, not viewport) never shows it. A bad link shows the gift glyph and **This payment link is not valid.** and no form. A shop payment of the pay link adds a status line and, while it waits, the lines of the payment methods (see **Shop payment**).
+- **Actions:** With no open payment, type a whole number and press **Continue** (`forum.payContinue`). An empty or non-whole amount shows **Enter a whole number.** and keeps the form. A positive fiat amount that the spot rate cannot price in the preferred fiat (typed before that fiat changed to one without a price) shows **No {code} exchange rate yet.** and keeps the form; `{code}` is the preferred fiat. Success leaves that form and shows the active payment: the locked sat amount and **Pay** (`forum.payOpenWallet`, aria **Pay with a Bitcoin wallet app**), which sets `location.href` to `lightning:` plus the invoice (`lightningHref`), so the device opens whichever Bitcoin wallet app handles that link. A minted invoice shows the stored figure beside the sats, or the current spot when none was stored; a till's shop payment shows that same stored figure or the spot, and a figure the payer typed in fiat shows as typed (see **Shop payment**). An open till shows that exact amount with no amount step and the invoice of its shop payment; it is never minted here. Desktop shows the Bitcoin invoice QR. A smartphone does not. On an open till, a pay link that names no payment or cannot be read keeps the charge and shows **Could not create the invoice.** with **Try again**, which reads the pay link again. After **Continue**, the same sentence on the amount form shows only when the fallback mint, or the profile read after it, fails. The other outcomes of **Continue** (409, the one repeat, the start error, another payer) are under **Shop payment**. Change language from the header. With no open payment, type a whole number and press **Continue** (`forum.payContinue`). An empty or non-whole amount shows **Enter a whole number.** and keeps the form. A whole amount outside the profile window shows **Enter an amount from {min} to {max}.**, with those bounds formatted as bitcoin amounts, and keeps the form. A positive PHP amount while the gift-day request has not returned shows **The PHP exchange rate is still loading.** and keeps the form; when the request then settles, that loading alert changes in place without another press and without creating the payment: **No PHP exchange rate yet.** when the currency still cannot be priced, **Enter a whole number.** when the amount is not a safe sat count, **Enter an amount from {min} to {max}.** when that count sits outside the profile window, and the alert goes away when it is inside the window; after that request settles, a positive PHP amount when no gift day can price PHP shows **No PHP exchange rate yet.** and keeps the form. `{code}` in the product is the preferred fiat; these variants use PHP.
+- **Shop payment:** The page speaks OpenCryptoPay version 2 only. One rule holds for every path: one charge or opened payment has one payable invoice. Where the page cannot be certain that no payment is open or accepted, it offers no new one and shows the error and **Try again**. An open till reads the pay link (`/.well-known/lnurlp/:username?version=2` on this site). It reads with `timeout=10`: the api holds the read until the till's payment opens (**charge**). At the same time the page opens a connection to the api (`GET /lnurlp/events/:username` with the charge's id), which names the charge's payment, its sats and its status in one message. Once it did, the page shows that payment and its invoice from the callback's Lightning detail; until then the charge stands alone with **Checking the payment…**. A payment that is accepted and not settled yet is no longer named by the pay link, but the connection tells it: a page reloaded meanwhile shows **On its way** and then **Paid ✓**. While the api has told nothing, `NO_PENDING_PAYMENT`, an unreadable pay link, or a broken connection shows **Could not create the invoice.** and **Try again**, which starts again (**charge-failed**); a till's charge is never minted here. A pay request must belong to this pay link: its `id` is the username, and its `callback` is this shop's `/lnurlp/cb/:username` on the pay link's own origin; anything else counts as unreadable. The invoice must be a Bitcoin mainnet BOLT11 for exactly the payment's sats whose description hash commits to the pay request's `metadata`; any other invoice is never shown or handed to a wallet. A payment belongs to the till on the page only when the api names it for this charge and these sats, whether the price is in bitcoin or in fiat. When the api tells other sats or another payment for this charge, that the payment closed unpaid, or that there is none, the till replaced or ended its charge: the page removes that payment and its status at once, loads the profile again once per charge, and shows the error when it still differs. **Continue** with an entered amount opens a shop payment (`POST /pay/[username]/payment`). A 409 `payment_open` loads the page again and shows the open till. A 503 `stablecoin_unavailable` or any other 4xx on the first answer means that no payment was opened, and the page mints the amount with `POST /pay/[username]/invoice`; a 409 counts as that other 4xx only when its body is readable and names another code. The mint's answer names the till charge that was involved (`charge`), also one that was paid or cancelled meanwhile. Right after the mint the page reads the profile again and shows the invoice only when that answer says `charge: null` and no till charge is pending: with a pending one, it loads the page again and shows the till; with one named only by the mint's answer, or without that field, it shows **This payment could not be started. Try again.**; and a profile that cannot be read shows **Could not create the invoice.** A 200 with a payment id is that payment, also without a readable window end (then no time left shows). A failed request, a 200 without a payment id, a 409 whose body cannot be read, an answer that takes longer than 15 s (the page then aborts it), or another 5xx is repeated once, because a payment may have been opened. From then on, until a call returns a payment, every refusal and every failure shows **This payment could not be started. Try again.** and mints nothing, for any amount; a 409 `payment_open` still shows the till. Leaving the pay link aborts a running **Continue**; a call that was still running then counts as unknown too. The page keeps that state per pay link for as long as it is open. After opening, the page reads the pay link. A pay request for another payment or other sats, or `NO_PENDING_PAYMENT`, offers no way to pay, and it does not say what became of the payment: something else can have replaced it, or a wallet has paid it from the sticker already. So the page keeps following the opened payment. Only when the api tells that it was replaced (`Cancelled`) does the amount form show with **Another payer entered an amount first. Enter yours again.** When the pay link cannot be read, the page keeps the opened payment, follows its status, and shows **Could not create the invoice.** with **Try again** (**shop-awaiting**). It never opens the payment again, because that would replace the live one. A shown shop payment has time left, the sat amount, a status line, the invoice QR off a smartphone, and **Pay**. A till's shop payment shows the figure stored on the charge under the bitcoin. A missing stored figure shows the current spot beside the bitcoin and is not written back. An amount typed in bitcoin stays bitcoin. An amount the payer typed in fiat before **Continue** shows that typed figure under the sat amount, in the currency it was typed in, with every typed digit (padded to two decimals, never rounded, `formatDefinedGoalAmount`). Under **Pay**, one line per payment method the quote marks as available, with its assets and without an amount, because only the callback tells one: **Lightning** and **Spark** with BTC, and **Ethereum**, **Arbitrum**, **Optimism**, **Polygon**, **Base**, and **BNB Smart Chain** with USDT and USDC. Any other method or asset is left out. When a line other than Lightning shows, the scan hint names what those lines take: **To pay with Spark, USDT, or USDC, scan the sticker with a wallet that supports OpenCryptoPay version 2.** The lines and the hint are hidden once the quote has run out. From the invoice's deadline (`expiryDate`) on, the invoice QR, **Pay**, and the **Lightning** line are gone, and **Pay** checks the deadline once more when it is pressed; the payment itself stays and is followed (**shop-window-passed**). When Lightning is not available under the quote (the quote says so, or the callback answers `METHOD_UNAVAILABLE`), **A Bitcoin invoice is not available for this payment right now.** shows with **Try again** in place of the invoice QR and **Pay**. When the callback answers `QUOTE_EXPIRED` or `PAYMENT_NOT_PENDING`, the page first removes everything that can be paid, then reads the pay link once and, while it still names this payment for its sats, asks once more with the new quote. When it gets no invoice then either, the lines of the payment methods and the scan hint stay away, because the api refused the payment. When then less than 30 seconds of the window are left, **Not enough time is left for this payment. A new one is needed.** shows, without **Try again**, because the api starts nothing new so close to the end (**shop-too-late**). `TEMPORARILY_UNAVAILABLE` shows **A payment may already be on its way. Wait a moment, then try again.** (**shop-invoice-busy**) and takes the lines of the payment methods and the scan hint away until the callback names an invoice again, also while **Try again** reads; `RATE_LIMITED` shows **Too many attempts. Wait a moment, then try again.** (**shop-invoice-limited**), both with **Try again**. Any other callback error shows **Could not create the invoice.** with **Try again**. No timer repeats any of these reads. **Try again** removes the invoice, reads the pay link once and, only while it still names this payment for the same sats, asks for the invoice once; another payment, other sats, or no payment removes the lines of the payment methods and the scan hint too and shows the error again, and the payment and its status stay. An invoice for other sats ends the payment of a till and its status on the page; for an entered amount it is never shown, the error shows, and the payment is followed on. Only the api's events say in which state the payment is. The invoice QR, **Pay**, the lines of the payment methods, and the scan hint show only while the newest event says that it is open, after the api compared that with its sources, and while the connection stands; until then **Checking the payment…** shows and **Pay** is disabled (**shop-checking**). A break also ends everything read before it: once the api tells again that the payment is open, the page reads the pay link and the invoice anew before it offers them. **On its way** and **Ended** show at once, with **Checking the payment…** under them for as long as the api compares that state or the connection is broken (**on-its-way-checking**). A till that runs out before the api told anything of its payment, or that the profile names although it has run out on this device, stays on screen with **Checking the payment…** and keeps its connection, because the payment can have been accepted or paid during a break; the amount form shows only once the api says that there is no payment (**charge-passed**). An event whose two statuses do not belong together counts as a broken connection. The status comes over the open connection, as soon as the api stored it, and a new connection after a break or a reload starts with the state on hand: **Waiting for payment…** (`open`), **On its way** (`accepted`), **Paid ✓** (`paid`), or **Ended** (`ended`; also a replaced, superseded, or cancelled payment). **On its way**, **Paid ✓**, and **Ended** hide the invoice QR, **Pay**, **Try again**, and the lines of the payment methods at once. The page keeps listening on **Ended**, because a transfer made in time can still move the payment; once it is paid the connection closes. **Paid ✓** stays on screen. A payment that closed without being paid leaves the screen: an entered amount returns to the amount form with the amount kept, with no alert when its time ran out (`Expired`) and with **Another payer entered an amount first. Enter yours again.** when it was replaced (`Cancelled`), and a till loads its profile again, which shows the amount form when its charge ran out. When the api no longer knows the payment of an entered amount, the amount form shows with **Another payer entered an amount first. Enter yours again.**
+- **Calls:** `PayLinkPage`, `PayLinkScreen`, `PageChrome`, `ProfileChromeLeft`, `HomeWordmark`, `LanguageSwitcher`, `payLinkUsername`, `fetchShopPayLink`, `readOcpPayLink`, `readShopInvoice`, `fetchOcpInvoice`, `openShopPayment`, `startShopPayment`, `nextShopPayment`, `useShopPaymentEvents`, `GET /pay/[username]`, `POST /pay/[username]/invoice`, `POST /pay/[username]/payment`, `GET /.well-known/lnurlp/[username]`, `GET /lnurlp/cb/:username`, `GET /lnurlp/events/:username`.
 
 ### Variant: default
 
@@ -2972,91 +3073,127 @@ The form stays, and **Could not create the invoice.** is shown under it.
 
 ### Variant: charge
 
-The open till: the shop sticker's storefront above the name, then time left, the sat amount, the viewer's default fiat beside it, and **Pay**. Desktop also shows the Bitcoin invoice QR. A smartphone does not. No gift glyph and no amount field.
+An open till whose payment is still opening: the api holds the read of the pay link until it is. The shop sticker's storefront above the name, then time left, the sat amount, the viewer's default fiat beside it, **Checking the payment…** until the api names the payment, and a disabled **Pay**. No invoice QR, no error, no gift glyph, and no amount field. Once the payment opens, **shop** shows.
 
 ![21.gifts pay link charge](images/pl-charge.png)
 
 ### Variant: charge-failed
 
-Open till, and the pay link could not be read or the mint failed. The shop sticker, time left, the sat amount, the viewer's default fiat beside it, **Could not create the invoice.**, and **Pay**. No invoice QR. **Pay** reads the pay link again and mints only for the plain Lightning pay request.
+An open till whose pay link names no payment or could not be read. The shop sticker, time left, the sat amount, the viewer's default fiat beside it, **Checking the payment…**, because the api can still name a payment of this charge, **Could not create the invoice.**, and **Try again**, which reads the pay link once more. No **Pay** and no invoice QR: a payment may be opening, or be accepted already, so nothing is minted.
 
 ![21.gifts pay link charge failed](images/pl-charge-failed.png)
 
+### Variant: charge-passed
+
+A till that ran out before the api told anything of its payment, for example because the connection was broken, or that had run out on this device already when the page loaded. The shop sticker, the sat amount, the current spot beside it (the till stored no figure), and **Checking the payment…**. No time left, no **Pay**, no invoice QR, no error, and no amount field, because the payment can already be accepted or paid. Once the api names the payment, its state shows; when the api says that there is none, the amount form shows.
+
+![21.gifts pay link charge passed](images/pl-charge-passed.png)
+
 ### Variant: shop
 
-An open till whose pay link carries a shop payment. The shop sticker, time left, the sat amount without fiat (the till stores none), **Waiting for payment…**, the Bitcoin invoice QR on a desktop, and **Pay**. Under **Pay**, one line per stablecoin method and asset (for example **Polygon** and **238.21 USDT**), the quote's time left, and **To pay with USDT or USDC, scan the sticker with an OpenCryptoPay wallet.** No amount field.
+An open till whose pay link carries a shop payment. The shop sticker, time left, the sat amount with the current spot under it (the till stored no fiat figure), **Waiting for payment…**, the Bitcoin invoice QR on a desktop, and **Pay**. Under **Pay**, one line per available payment method with its assets and no amount (**Lightning** and **Spark** with **BTC**; **Ethereum**, **Arbitrum**, **Optimism**, **Polygon**, **Base**, and **BNB Smart Chain** with **USDT, USDC**), and **To pay with Spark, USDT, or USDC, scan the sticker with a wallet that supports OpenCryptoPay version 2.** No amount field.
 
 ![21.gifts pay link shop payment](images/pl-shop.png)
 
+### Variant: shop-lightning-unavailable
+
+An open till whose shop payment cannot be paid over Lightning right now. The shop sticker, time left, the sat amount with the current spot under it (the till stored no fiat figure), **Waiting for payment…**, and **A Bitcoin invoice is not available for this payment right now.** No invoice QR and no **Pay**; **Try again** in its place asks once more. Under it, the lines of the other payment methods, without Lightning, and the scan hint.
+
+![21.gifts pay link shop Lightning unavailable](images/pl-shop-lightning-unavailable.png)
+
 ### Variant: lightning-only
 
-An open till whose pay link carries a shop payment with a Lightning-only quote. The shop sticker, time left, the sat amount without fiat (the till stores none), **Waiting for payment…**, the Bitcoin invoice QR on a desktop, and **Pay**. No stablecoin lines, no quote time left, and no scan hint. No amount field.
+An open till whose pay link carries a shop payment with a Lightning-only quote. The shop sticker, time left, the sat amount with the current spot under it (the till stored no fiat figure), **Waiting for payment…**, the Bitcoin invoice QR on a desktop, and **Pay**. Under **Pay**, only the line **Lightning** with **BTC**, and no scan hint. No amount field.
 
 ![21.gifts pay link Lightning-only shop payment](images/pl-lightning-only.png)
 
 ### Variant: shop-invoice-failed
 
-An open till whose shop payment's invoice could not be read from the callback's Lightning detail. The shop sticker, time left, the sat amount without fiat (the till stores none), **Waiting for payment…**, **Could not create the invoice.**, and an enabled **Pay**, which reads the invoice again and never mints. No invoice QR. The stablecoin lines, the quote's time left, and the scan hint stay.
+An open till whose shop payment's invoice could not be read from the callback's Lightning detail. The shop sticker, time left, the sat amount with the current spot under it (the till stored no fiat figure), **Waiting for payment…**, **Could not create the invoice.**, and **Try again**, which reads the pay link and the invoice once more and never mints. No **Pay** and no invoice QR. The lines of the payment methods and the scan hint stay.
 
 ![21.gifts pay link shop invoice failed](images/pl-shop-invoice-failed.png)
 
+### Variant: shop-invoice-busy
+
+An open till whose shop payment may already have been paid: the callback answers `TEMPORARILY_UNAVAILABLE`, for example while another transfer settles, and names no invoice. The shop sticker, time left, the sat amount and the current spot (the till stored no figure), **Waiting for payment…**, **A payment may already be on its way. Wait a moment, then try again.**, and **Try again**. No **Pay**, no invoice QR, no lines of the payment methods, and no scan hint, also while **Try again** reads: they come back with the next invoice the callback names.
+
+![21.gifts pay link shop invoice busy](images/pl-shop-invoice-busy.png)
+
+### Variant: shop-invoice-limited
+
+An open till whose invoice was asked for too often: the callback answers `RATE_LIMITED`. The shop sticker, time left, the sat amount and the current spot (the till stored no figure), **Waiting for payment…**, **Too many attempts. Wait a moment, then try again.**, and **Try again**. No **Pay** and no invoice QR. The lines of the payment methods and the scan hint stay.
+
+![21.gifts pay link shop invoice limited](images/pl-shop-invoice-limited.png)
+
+### Variant: shop-too-late
+
+An open till whose shop payment ends in less than 30 seconds, before the page had an invoice: the api starts nothing new any more, with any method. The shop sticker, time left, the sat amount and the current spot (the till stored no figure), **Waiting for payment…**, and **Not enough time is left for this payment. A new one is needed.** No **Try again**, no **Pay**, no invoice QR, no lines of the payment methods, and no scan hint. The page keeps following the payment.
+
+![21.gifts pay link shop too late](images/pl-shop-too-late.png)
+
 ### Variant: shop-invoice-loading
 
-An open till whose pay link carries a shop payment, while the callback's Lightning detail has not answered yet. The shop sticker, time left, the sat amount without fiat (the till stores none), **Waiting for payment…**, and a disabled **Pay**. No invoice QR and no error. Under **Pay**, the stablecoin lines, the quote's time left, and the scan hint. Once the detail answers, the invoice QR shows on a desktop and **Pay** is enabled; a failed detail shows **shop-invoice-failed**.
+An open till whose pay link carries a shop payment, while the callback's Lightning detail has not answered yet. The shop sticker, time left, the sat amount with the current spot under it (the till stored no fiat figure), **Waiting for payment…**, and a disabled **Pay**. No invoice QR and no error. Under **Pay**, the lines of the payment methods and the scan hint. Once the detail answers, the invoice QR shows on a desktop and **Pay** is enabled; a failed detail shows **shop-invoice-failed**.
 
 ![21.gifts pay link shop invoice loading](images/pl-shop-invoice-loading.png)
 
+### Variant: shop-checking
+
+An open till whose payment the api has not confirmed as open: it still compares the state with its sources, or the connection broke. The shop sticker, time left, the sat amount and the current spot (the till stored no figure), **Checking the payment…**, and a disabled **Pay**. No invoice QR, no lines of the payment methods, and no scan hint, because the payment can already be on its way with another method. Once the api tells that the payment is open, **shop** shows; any other state shows as told.
+
+![21.gifts pay link shop checking](images/pl-shop-checking.png)
+
 ### Variant: shop-awaiting
 
-**Continue** opened a shop payment, but its pay link could not be read yet. The shop sticker, time left, the sat amount typed in bitcoin and without fiat, **Waiting for payment…**, and a disabled **Pay**. No invoice QR, no stablecoin lines, and no amount field. The page reads the pay link again every 2 s and never opens the payment again.
+**Continue** opened a shop payment, but its pay link could not be read. The shop sticker, time left, the sat amount typed in bitcoin and without fiat, **Waiting for payment…**, **Could not create the invoice.**, and **Try again**, which reads the pay link once. No **Pay**, no invoice QR, no stablecoin lines, and no amount field. The page follows the payment's status and never opens the payment again.
 
 ![21.gifts pay link shop awaiting](images/pl-shop-awaiting.png)
 
 ### Variant: shop-window-passed
 
-A shop payment that is still waiting but has no window time to show: its window has passed, or the opening answer had no readable `expiresAt`. The shop sticker, the sat amount typed in bitcoin and without fiat, **Waiting for payment…**, the Bitcoin invoice QR on a desktop, and **Pay**. Under **Pay**, the stablecoin lines, only the quote's time left, and the scan hint. No window time line. The invoice and **Pay** stay, because a transfer made in time can still move the payment.
+A shop payment whose window has passed while it is still waiting. The shop sticker, the sat amount typed in bitcoin and without fiat, and **Waiting for payment…**. No time left, no invoice QR, no **Pay**, no lines of the payment methods, and no scan hint: the invoice and the quote ended with the window. The page keeps following the payment, because a transfer made in time can still move it.
 
 ![21.gifts pay link shop window passed](images/pl-shop-window-passed.png)
 
 ### Variant: shop-typed-fiat
 
-**Continue** opened a shop payment for an amount the payer typed in fiat (for example 12.50 USD). The shop sticker, time left, the sat amount, and under it the fiat amount exactly as the payer typed it (**$12.50**: every typed digit, padded to two decimals, never rounded and never derived from the sats or the spot), **Waiting for payment…**, the Bitcoin invoice QR on a desktop, and **Pay**. Under **Pay**, the stablecoin lines, the quote's time left, and the scan hint. No amount field. Only this typed figure is the fiat on this frame. An amount typed in bitcoin on a shop payment shows no fiat line. The minted fallback still shows the current spot beside the bitcoin. A till's payment shows the figure stored on the charge, or the current spot when none was stored.
+**Continue** opened a shop payment for an amount the payer typed in fiat (for example 12.50 USD). The shop sticker, time left, the sat amount, and under it the fiat amount exactly as the payer typed it (**$12.50**: every typed digit, padded to two decimals, never rounded and never derived from the sats or the spot), **Waiting for payment…**, the Bitcoin invoice QR on a desktop, and **Pay**. Under **Pay**, the lines of the payment methods and the scan hint. No amount field. Only this typed figure is the fiat on this frame. An amount typed in bitcoin on a shop payment shows no fiat line. The minted fallback still shows the current spot beside the bitcoin. A till's payment shows the figure stored on the charge, or the current spot when none was stored.
 
 ![21.gifts pay link shop typed fiat](images/pl-shop-typed-fiat.png)
 
 ### Variant: on-its-way
 
-The shop payment's transfer was accepted. The shop sticker, the sat amount without fiat (see **Shop payment**), and **On its way**. No time left, no invoice QR, no **Pay**, and no stablecoin lines.
+The shop payment's transfer was accepted. The shop sticker, the sat amount with the current spot under it (the till stored no fiat figure, see **Shop payment**), and **On its way**. No time left, no invoice QR, no **Pay**, and no stablecoin lines.
 
 ![21.gifts pay link on its way](images/pl-on-its-way.png)
 
+### Variant: on-its-way-checking
+
+The same accepted payment while the api still compares that state with its sources, as after a reload, or after the connection broke. The shop sticker, the sat amount and the current spot (the till stored no figure), **On its way**, and under it **Checking the payment…**. No time left, no invoice QR, and no **Pay**. An ended payment shows the same second line under **Ended**. Once the state is compared, the line goes away, or the new state shows.
+
+![21.gifts pay link on its way checking](images/pl-on-its-way-checking.png)
+
 ### Variant: paid
 
-The shop payment is paid. The shop sticker, the sat amount without fiat (see **Shop payment**), and **Paid ✓**. No time left, no invoice QR, no **Pay**, and no stablecoin lines.
+The shop payment is paid. The shop sticker, the sat amount with the current spot under it (the till stored no fiat figure, see **Shop payment**), and **Paid ✓**. No time left, no invoice QR, no **Pay**, and no stablecoin lines.
 
 ![21.gifts pay link paid](images/pl-paid.png)
 
 ### Variant: ended
 
-The shop payment ended before it was paid, and its final status is not known yet. The shop sticker, the sat amount without fiat (see **Shop payment**), and **Ended**. No time left, no invoice QR, no **Pay**, and no stablecoin lines. Once the status is final, the page leaves this view for the amount form (or, for a till still in its window, reads its pay link again).
+The shop payment ended before it was paid, and its final status is not known yet. The shop sticker, the sat amount with the current spot under it (the till stored no fiat figure, see **Shop payment**), and **Ended**. No time left, no invoice QR, no **Pay**, and no stablecoin lines. Once the status is final, the page leaves this view for the amount form (or, for a till still in its window, reads its pay link again).
 
 ![21.gifts pay link ended](images/pl-ended.png)
 
 ### Variant: start-failed
 
-**Continue** could not open the shop payment, also on the repeat: the repeat timed out, failed, or answered a 5xx other than 503 `stablecoin_unavailable`, a 200 without a payment id, or a 409 whose body cannot be read too; or, after such an unknown outcome, a 503 `stablecoin_unavailable` or a readable 4xx other than 409 `payment_open` came back and the pay link, read 20 s after the end of the most recent unknown call, still shows an open amount or could not be read (only the plain Lightning request falls back to the invoice route). The form stays with the amount, and **This payment could not be started. Try again.** is shown under it. Nothing was minted. **Continue** tries again, with the amount in the field, under the same rules until a call returns a payment.
+**Continue** could not open the shop payment, also on the repeat: the first call got no clear answer (a timeout, a failed request, a 5xx other than 503 `stablecoin_unavailable`, a 200 without a payment id, or a 409 whose body cannot be read), and the repeat got none either or was refused. The form stays with the amount, and **This payment could not be started. Try again.** is shown under it. Nothing was minted, because the unclear call may have opened a payment. **Continue** tries again, with the amount in the field, under the same rule until a call returns a payment.
 
 ![21.gifts pay link start failed](images/pl-start-failed.png)
 
-### Variant: start-waiting
-
-**Continue** got no clear answer (a timeout, a failed request, a 5xx other than 503 `stablecoin_unavailable`, a 200 without a payment id, or a 409 whose body cannot be read), and then the repeat, or a later **Continue** while that outcome is still unknown, answered a 503 `stablecoin_unavailable` or a readable 4xx other than 409 `payment_open`. The page waits until 20 s have passed since the end of the most recent unknown call before it reads the pay link. Meanwhile the amount field keeps the entered amount, and the field, its ₿ / fiat switch, and **Continue** are disabled and dimmed. No alert and nothing minted. After the wait the page reads the pay link once: the plain Lightning request mints as before, and an open amount or a pay link that cannot be read shows **start-failed**. Leaving the pay link ends the wait.
-
-![21.gifts pay link start waiting](images/pl-start-waiting.png)
-
 ### Variant: replaced
 
-**Continue** opened a shop payment, but the pay link already names another payer's amount, names the opened payment for other sats than the payer entered, or is already the plain Lightning request because something else ended the opened payment. The form stays with the amount, and **Another payer entered an amount first. Enter yours again.** is shown under it. The same form and alert show when the wait route later answers that the api does not know the shown payment and the pay link, read once then, names another payment, other sats, or the plain Lightning request.
+**Continue** opened a shop payment, and then the api told that another one took its place, that it knows no such payment, or other sats for it. The form stays with the amount, and **Another payer entered an amount first. Enter yours again.** is shown under it. A pay link that names another payment or none does not show this: the opened payment can also have been paid from the sticker, so the page follows it until the api tells which it was.
 
 ![21.gifts pay link replaced](images/pl-replaced.png)
 
@@ -3693,6 +3830,102 @@ The `/wallet` variant `send-confirm-shop` in the Send view the `?visual=send-con
 The `/wallet` variant `send-confirm-member` in the Send view the `?visual=send-confirm-member` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
 
 ![21.gifts welcome wallet send confirm member](images/welcome-wallet-send-confirm-member.png)
+
+### Variant: wallet-send-ocp-method
+
+The `/wallet` variant `send-ocp-method` in the Send view the `?visual=send-ocp-method` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp method](images/welcome-wallet-send-ocp-method.png)
+
+### Variant: wallet-send-ocp-method-busy
+
+The `/wallet` variant `send-ocp-method-busy` in the Send view the `?visual=send-ocp-method-busy` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp method busy](images/welcome-wallet-send-ocp-method-busy.png)
+
+### Variant: wallet-send-ocp-method-gone
+
+The `/wallet` variant `send-ocp-method-gone` in the Send view the `?visual=send-ocp-method-gone` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp method gone](images/welcome-wallet-send-ocp-method-gone.png)
+
+### Variant: wallet-send-ocp-confirm
+
+The `/wallet` variant `send-ocp-confirm` in the Send view the `?visual=send-ocp-confirm` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp confirm](images/welcome-wallet-send-ocp-confirm.png)
+
+### Variant: wallet-send-ocp-sending
+
+The `/wallet` variant `send-ocp-sending` in the Send view the `?visual=send-ocp-sending` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp sending](images/welcome-wallet-send-ocp-sending.png)
+
+### Variant: wallet-send-ocp-reporting
+
+The `/wallet` variant `send-ocp-reporting` in the Send view the `?visual=send-ocp-reporting` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp reporting](images/welcome-wallet-send-ocp-reporting.png)
+
+### Variant: wallet-send-ocp-accepted
+
+The `/wallet` variant `send-ocp-accepted` in the Send view the `?visual=send-ocp-accepted` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp accepted](images/welcome-wallet-send-ocp-accepted.png)
+
+### Variant: wallet-send-ocp-refused
+
+The `/wallet` variant `send-ocp-refused` in the Send view the `?visual=send-ocp-refused` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp refused](images/welcome-wallet-send-ocp-refused.png)
+
+### Variant: wallet-send-ocp-unconfirmed
+
+The `/wallet` variant `send-ocp-unconfirmed` in the Send view the `?visual=send-ocp-unconfirmed` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp unconfirmed](images/welcome-wallet-send-ocp-unconfirmed.png)
+
+### Variant: wallet-send-ocp-unsent
+
+The `/wallet` variant `send-ocp-unsent` in the Send view the `?visual=send-ocp-unsent` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp unsent](images/welcome-wallet-send-ocp-unsent.png)
+
+### Variant: wallet-send-ocp-no-payment
+
+The `/wallet` variant `send-ocp-no-payment` in the Send view the `?visual=send-ocp-no-payment` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp no payment](images/welcome-wallet-send-ocp-no-payment.png)
+
+### Variant: wallet-send-ocp-expired
+
+The `/wallet` variant `send-ocp-expired` in the Send view the `?visual=send-ocp-expired` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp expired](images/welcome-wallet-send-ocp-expired.png)
+
+### Variant: wallet-send-ocp-ended
+
+The `/wallet` variant `send-ocp-ended` in the Send view the `?visual=send-ocp-ended` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp ended](images/welcome-wallet-send-ocp-ended.png)
+
+### Variant: wallet-send-ocp-busy
+
+The `/wallet` variant `send-ocp-busy` in the Send view the `?visual=send-ocp-busy` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp busy](images/welcome-wallet-send-ocp-busy.png)
+
+### Variant: wallet-send-ocp-no-method
+
+The `/wallet` variant `send-ocp-no-method` in the Send view the `?visual=send-ocp-no-method` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp no method](images/welcome-wallet-send-ocp-no-method.png)
+
+### Variant: wallet-send-ocp-invalid
+
+The `/wallet` variant `send-ocp-invalid` in the Send view the `?visual=send-ocp-invalid` pin opens over the forum home (Playwright builds only): the same view and step as on `/wallet`, with the top-left arrow, without the feed or the bottom buttons.
+
+![21.gifts welcome wallet send ocp invalid](images/welcome-wallet-send-ocp-invalid.png)
 
 ### Variant: wallet-send-amount-onchain
 

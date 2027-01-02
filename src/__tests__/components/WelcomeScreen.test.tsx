@@ -179,6 +179,8 @@ const SEND: UseWalletSendResult = {
   sendTo: vi.fn(),
   submitAmount: vi.fn(),
   setSpeed: vi.fn(),
+  setMethod: vi.fn(),
+  submitMethod: vi.fn(),
   confirm: vi.fn(),
   cancel: vi.fn(() => false),
   abandon: vi.fn(),
