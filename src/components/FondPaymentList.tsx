@@ -9,7 +9,7 @@ import { useNumberFormat } from '@/components/NumberFormatProvider';
 import { Button } from '@/components/ui';
 import { useFondPaymentEvents } from '@/hooks/useFondPaymentEvents';
 import { fetchFondPayments, FondPaymentsError } from '@/lib/api';
-import type { FondPayment } from '@/lib/api-types';
+import type { FondPayment, FxSpot } from '@/lib/api-types';
 import { formatForumTime } from '@/lib/forum-time';
 import type { FiatRateDay } from '@/lib/stats-money';
 import {
@@ -107,6 +107,7 @@ function reachesBackTo(payments: FondPayment[], oldest: FondPayment | null): boo
  * @param props.rateDay - Current spot, or `null` while there is none.
  * @param props.onRefresh - Reads what else changes with the payments; rejects when that fails.
  * @param props.onAsk - Reads the spot when the visitor asks for payments (**Show more**, **Try again**).
+ * @param props.onPrice - Takes each price of 1 BTC the connection of the list brings.
  * @returns The payments section with loading, empty, error, rows, and paging.
  */
 export function FondPaymentList({
@@ -114,11 +115,13 @@ export function FondPaymentList({
   rateDay = null,
   onRefresh,
   onAsk,
+  onPrice,
 }: {
   username: string;
   rateDay?: FiatRateDay | null;
   onRefresh?: () => Promise<void>;
   onAsk?: () => void;
+  onPrice?: (spot: FxSpot) => void;
 }): ReactElement {
   const { t, locale } = useTranslations();
   const { numberFormat } = useNumberFormat();
@@ -211,7 +214,7 @@ export function FondPaymentList({
     // Both start at once and neither waits for the other; one that fails makes the refresh fail.
     await Promise.all([readList(), onRefresh?.()]);
   }, [onRefresh, readList]);
-  const { freshness, check } = useFondPaymentEvents(username, refresh);
+  const { freshness, check } = useFondPaymentEvents(username, refresh, onPrice);
 
   const loadMore = (): void => {
     if (nextPageRead.current !== 0) {

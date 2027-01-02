@@ -601,6 +601,17 @@ describe('FondPaymentList', () => {
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 
+  it('hands on each price of its connection and reads no payment for it', async () => {
+    vi.mocked(fetchFondPayments).mockResolvedValue({ payments: [PRIVATE], next: null });
+    const spot = { asOf: '2026-10-07T12:00:00.000Z', source: 'test', rates: { CHF: '80000.00' } };
+    const onPrice = vi.fn();
+    renderWithLocale(<FondPaymentList username="tondo-fond" onPrice={onPrice} />);
+    await screen.findByText('Private');
+    await FakeEventSource.latest.emit('price', spot);
+    expect(onPrice.mock.calls).toEqual([[spot]]);
+    expect(fetchFondPayments).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the whole list again when it has become shorter', async () => {
     vi.mocked(fetchFondPayments)
       .mockResolvedValueOnce({ payments: [ALICE, BOB], next: 'cursor-2' })

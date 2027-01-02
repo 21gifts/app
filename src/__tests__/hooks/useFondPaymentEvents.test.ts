@@ -41,6 +41,28 @@ describe('useFondPaymentEvents', () => {
     expect(FakeEventSource.opened).toHaveLength(1);
   });
 
+  it('hands each price to the newest callback and leaves the payments as they are', async () => {
+    const spot = { asOf: '2026-10-07T12:00:00.000Z', source: 'test', rates: { CHF: '80000.00' } };
+    const refresh = vi.fn(async () => undefined);
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender, result } = renderHook(
+      ({ onPrice }: { onPrice?: () => void }) =>
+        useFondPaymentEvents('tondo-fond', refresh, onPrice),
+      { initialProps: {} },
+    );
+    await FakeEventSource.latest.emit('price', spot);
+    rerender({ onPrice: first });
+    await FakeEventSource.latest.emit('price', spot);
+    rerender({ onPrice: second });
+    await FakeEventSource.latest.emit('price', { ...spot, rates: { CHF: '81000.00' } });
+    expect(first.mock.calls).toEqual([[spot]]);
+    expect(second.mock.calls).toEqual([[{ ...spot, rates: { CHF: '81000.00' } }]]);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(result.current.freshness).toBe('checking');
+    expect(FakeEventSource.opened).toHaveLength(1);
+  });
+
   it.each<[string, string, object, () => Promise<void>]>([
     ['the api could not compare', 'compared', { ok: false }, () => Promise.resolve()],
     ['the refresh after the comparison fails', 'compared', { ok: true }, () => Promise.reject()],

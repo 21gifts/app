@@ -5,15 +5,20 @@ import type { FondSummary } from '@/lib/api-types';
 import type { FiatRateDay } from '@/lib/stats-money';
 import { renderWithLocale } from '@/__tests__/render-with-locale';
 
-const spot = vi.hoisted(() => ({ value: null as FiatRateDay | null, refresh: vi.fn() }));
+const spot = vi.hoisted(() => ({
+  value: null as FiatRateDay | null,
+  show: vi.fn(),
+  refresh: vi.fn(),
+}));
 
 vi.mock('@/hooks/useFondSpotRate', () => ({
-  useFondSpotRate: () => ({ rateDay: spot.value, refresh: spot.refresh }),
+  useFondSpotRate: () => ({ rateDay: spot.value, show: spot.show, refresh: spot.refresh }),
 }));
 
 const list = vi.hoisted(() => ({
   refresh: (): Promise<void> => Promise.resolve(),
   ask: (): void => undefined,
+  price: undefined as unknown,
 }));
 
 vi.mock('@/components/FondPaymentList', () => ({
@@ -22,14 +27,17 @@ vi.mock('@/components/FondPaymentList', () => ({
     rateDay,
     onRefresh,
     onAsk,
+    onPrice,
   }: {
     username: string;
     rateDay: FiatRateDay | null;
     onRefresh: () => Promise<void>;
     onAsk: () => void;
+    onPrice: unknown;
   }) => {
     list.refresh = onRefresh;
     list.ask = onAsk;
+    list.price = onPrice;
     return (
       <div data-testid="fond-payment-list" data-usd={rateDay?.usd}>
         {username}
@@ -129,6 +137,7 @@ describe('FondSummaryLoader', () => {
     expect(spot.refresh).toHaveBeenCalledTimes(1);
     list.ask();
     expect(spot.refresh).toHaveBeenCalledTimes(2);
+    expect(list.price).toBe(spot.show);
   });
 
   it('shows a ₿0 fee with its fiat figure', async () => {

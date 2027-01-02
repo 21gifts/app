@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { fxSpotSchema, type FxSpot } from '@/lib/api-types';
 
 /** First pause before a connection the browser gave up is opened again; it doubles up to the longest one. */
 const REOPEN_MS = 1_000;
@@ -62,21 +63,29 @@ function freshnessOf(state: ConnectionState): FondPaymentsFreshness {
  * connection it gives up (another status than 200) is opened again here until one
  * works, after pauses that grow to a minute.
  *
+ * The same connection brings the price of 1 BTC, on opening and with each new
+ * one. It says nothing about the payments, so it reads none and leaves the
+ * freshness as it is.
+ *
  * @param username - Fond handle from the route (e.g. `tondo-fond`).
  * @param refresh - Reads the shown data again; rejects when that fails.
+ * @param onPrice - Takes each price the api reports.
  * @returns The freshness, and `check` to connect and compare again now.
  */
 export function useFondPaymentEvents(
   username: string,
   refresh: () => Promise<void>,
+  onPrice?: (spot: FxSpot) => void,
 ): { freshness: FondPaymentsFreshness; check: () => void } {
   const [freshness, setFreshness] = useState<FondPaymentsFreshness>('checking');
   const [attempt, setAttempt] = useState(0);
   const latestRefresh = useRef(refresh);
+  const latestOnPrice = useRef(onPrice);
 
   useEffect(() => {
     latestRefresh.current = refresh;
-  }, [refresh]);
+    latestOnPrice.current = onPrice;
+  }, [refresh, onPrice]);
 
   useEffect(() => {
     let source: EventSource;
@@ -115,6 +124,9 @@ export function useFondPaymentEvents(
         state.broken = !ok;
         state.comparedFrom = state.reads + 1;
         read();
+      });
+      connection.addEventListener('price', (event) => {
+        latestOnPrice.current?.(fxSpotSchema.parse(JSON.parse(event.data as string)));
       });
       connection.addEventListener('error', () => {
         restart(true);

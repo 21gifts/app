@@ -10,14 +10,19 @@ import { fetchFxSpot } from '@/lib/api';
 /** Reads in the order they started; each ends when the test says so. */
 let reads: { resolve: (spot: FxSpot) => void; reject: (error: Error) => void }[] = [];
 
+/** A quote of this CHF price, taken at this minute. */
+const quote = (chf: string, minute = 0): FxSpot => ({
+  asOf: `2026-10-07T12:0${minute}:00.000Z`,
+  source: 'test',
+  rates: { CHF: chf },
+});
+
 /** Ends one read with this CHF price, or without any price. */
-const answer = (read: number, chf?: string): Promise<void> =>
+const answer = (read: number, chf?: string, minute?: number): Promise<void> =>
   act(async () =>
-    reads[read]?.resolve({
-      asOf: '2026-10-07T12:00:00.000Z',
-      source: 'test',
-      rates: chf === undefined ? {} : { CHF: chf },
-    }),
+    reads[read]?.resolve(
+      chf === undefined ? { asOf: null, source: null, rates: {} } : quote(chf, minute),
+    ),
   );
 
 beforeEach(() => {
@@ -84,8 +89,19 @@ describe('useFondSpotRate', () => {
   it('shows the newer of two reads, whichever answers last', async () => {
     const { result } = renderHook(() => useFondSpotRate());
     act(() => result.current.refresh());
-    await answer(1, '81000.00');
+    await answer(1, '81000.00', 5);
     await answer(0, '80000.00');
+    expect(result.current.rateDay?.chf).toBe('81000.00');
+  });
+
+  it('shows a reported price without a read, and no older answer replaces it', async () => {
+    const { result } = renderHook(() => useFondSpotRate());
+    await answer(0, '80000.00');
+    act(() => result.current.show(quote('81000.00', 5)));
+    expect(result.current.rateDay?.chf).toBe('81000.00');
+    expect(reads).toHaveLength(1);
+    act(() => result.current.refresh());
+    await answer(1, '80000.00');
     expect(result.current.rateDay?.chf).toBe('81000.00');
   });
 });

@@ -531,6 +531,31 @@ test('Function: useFondSpotRate — the price of the totals and the rows follows
   await expect(page.getByText('$420.00')).toBeVisible();
 });
 
+test('Function: useFondSpotRate — a new price alone reaches the open page without a read', async ({
+  page,
+}) => {
+  await fulfillSpot(page);
+  let report = (): void => undefined;
+  const reported = new Promise<void>((resolve) => (report = resolve));
+  await page.route(`**/fonds/${FOND_USERNAME}/payments/events`, async (route) => {
+    await reported;
+    const price = { asOf: new Date().toISOString(), source: 'e2e', rates: { USD: '200000.00' } };
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: `event: price\ndata: ${JSON.stringify(price)}\n\n`,
+    });
+  });
+  await page.goto(`/fonds/${FOND_USERNAME}`);
+  const row = page.getByText(/^\+₿21'000/);
+  await expect(row).toHaveText("+₿21'000 · $21.00");
+  const reads: string[] = [];
+  page.on('request', (request) => reads.push(new URL(request.url()).pathname));
+  report();
+  await expect(row).toHaveText("+₿21'000 · $42.00");
+  await expect(page.getByText('$420.00')).toBeVisible();
+  expect(reads).not.toContain('/fx/spot');
+});
+
 test('Function: useFondSpotRate — Show more and a return to the page read the price again', async ({
   page,
 }) => {

@@ -61,8 +61,8 @@ function FiatLine({
  * grant-payout line with the stored USD figure from the api. When the payment
  * list below hears of a change, the totals and the spot are read again with it;
  * a 404 of the totals then shows the not-found sentence too. The totals and the
- * list use the same spot ({@link useFondSpotRate}); **Show more** and
- * **Try again** read it again too.
+ * list use the same spot ({@link useFondSpotRate}); a new price arrives over the
+ * connection of the list, and **Show more** and **Try again** read it again too.
  *
  * A new component rather than `StatsDashboard`, which is the ink marketing
  * stats page with charts and a fiat picker, and rather than
@@ -75,7 +75,7 @@ export function FondSummaryLoader({ username }: { username: string }): ReactElem
   const { t, locale } = useTranslations();
   const { numberFormat } = useNumberFormat();
   const { fiat } = useFiatPreference();
-  const { rateDay, refresh: refreshSpot } = useFondSpotRate();
+  const { rateDay, show: showSpot, refresh: refreshSpot } = useFondSpotRate();
   const [status, setStatus] = useState<'loading' | 'missing' | 'error' | 'ready'>('loading');
   const [summary, setSummary] = useState<FondSummary | null>(null);
   const [roleHintOpen, setRoleHintOpen] = useState(false);
@@ -250,6 +250,7 @@ export function FondSummaryLoader({ username }: { username: string }): ReactElem
         rateDay={rateDay}
         onRefresh={refreshSummary}
         onAsk={refreshSpot}
+        onPrice={showSpot}
       />
     </Card>
   );
