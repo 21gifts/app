@@ -38,9 +38,8 @@ This rule binds every change in this repository. Nothing is exempt from it witho
 **What this means in this repository.** This repository is the web app. It does not meet the rule everywhere today, and
 each place where it does not is a defect under point 8; the handbook marks the main ones with a **Defect** line.
 
-- **The 21.gifts API.** It offers the app two event streams so far, for the payments of the public Fond
-  (`GET /fond/payments/events`) and for the payment shown at a pay link (`GET /lnurlp/events/:username`), both
-  server-sent events; beyond that it only holds some payment and message requests open.
+- **The 21.gifts API.** It offers the app one event stream so far, for the payments of the public Fond
+  (`GET /fond/payments/events`, server-sent events); beyond that it only holds some payment and message requests open.
   The app therefore reads new posts, messages, loan states and other changes by timer, or only once when a screen
   opens. That is a defect. The API must push these events to the app through a connection that stays open, as points 2
   and 5 demand. The kind of connection for them is not decided yet. An event that is missing has to be added in
@@ -506,7 +505,6 @@ app/
 │   │   ├── note-translate.ts    # Browser translation availability cache + POST helper
 │   │   ├── note-links.ts        # splitNoteLinks + isInternalAppUrl for note bodies
 │   │   ├── payment-link.ts      # Generic lightning: link + smartphone detection (public pay link, move-funds)
-│   │   ├── open-crypto-pay.ts   # OpenCryptoPay version 2 reader: pay request, error body, Lightning invoice (no page, no shop)
 │   │   ├── project-donate.ts    # Donation address: platform account username @ app host
 │   │   ├── utc-day.ts           # UTC YYYY-MM-DD calendar check
 │   │   ├── visual-pin.ts        # The one ?visual= screenshot pin reader (Playwright builds only)
