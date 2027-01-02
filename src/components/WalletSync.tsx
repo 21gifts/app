@@ -21,9 +21,9 @@ export const WALLET_REPORT_INTERVAL_MS = 5 * 60_000;
  * the connection the setup then reuses. While signed in, it sends the wallet
  * data report after every successful wallet read (login, each sync, after a
  * payment) and reads the synced balance every
- * {@link WALLET_REPORT_INTERVAL_MS}. Shop payments this browser sent before the
- * app was closed are brought to an end when it opens, and again when the
- * wallet opens ({@link resumeOcpPayments}).
+ * {@link WALLET_REPORT_INTERVAL_MS}. Shop payments of this browser that have not
+ * ended are looked at again when the app opens, comes to the front, or is back
+ * online, and when the wallet opens ({@link resumeOcpPayments}).
  *
  * @returns `null` because the root listener has no visual surface.
  */
@@ -33,8 +33,17 @@ export function WalletSync(): null {
     const stopSetup = listenForWalletSetup();
     const stopLabels = listenForHeldShareLabels();
     const stopPayments = listenForOcpPayments();
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'visible') {
+        resumeOcpPayments();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', resumeOcpPayments);
     resumeOcpPayments();
     return () => {
+      window.removeEventListener('online', resumeOcpPayments);
+      document.removeEventListener('visibilitychange', onVisibility);
       stopPayments();
       stopLabels();
       stopSetup();

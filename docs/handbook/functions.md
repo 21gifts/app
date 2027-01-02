@@ -4042,7 +4042,7 @@ The No gifts yet mode keeps only loaded messages with exactly zero sats, includi
 
 - **Purpose:** Report a Spark transfer to the shop (sections 11.2 and 11.4): one GET of the proof URL with `quote`, `method`, `asset`, and `tx`.
 - **Inputs:** `{ proofUrl, quoteId, transferId }`.
-- **Returns / side effects:** `accepted` for a success of version 2; `refused` with its code for any 4xx, which is final; `pending` with the wait the shop named for a 5xx, a timeout after 20 s, or a lost answer, so the same proof is sent again. Never throws.
+- **Returns / side effects:** `accepted` for a success of version 2; `refused` with its code for any 4xx, which is final; `pending` for a 5xx, a timeout after 20 s, or a lost answer, so the same proof is sent again with the next event. Never throws.
 - **Used by:** `settleOcpPayment`.
 
 ## Function: waitOcpStatus
@@ -5926,26 +5926,26 @@ The api names the other side only from the transfer its own read of the wallet o
 
 ## Function: settleOcpPayment
 
-- **Purpose:** Bring a sent payment to its end without ever sending again. An unclear send is looked up in the wallet's own list after a sync. A Spark transfer is reported to the shop with the same proof until the shop decides or `OCP_PROOF_WINDOW_MS` (15 minutes) have passed since the send.
+- **Purpose:** Look at a sent payment once, without ever sending again. An unclear send is looked up in the wallet's own list after a sync. A Spark transfer is reported to the shop with the same proof while `OCP_PROOF_WINDOW_MS` (15 minutes) have not passed since the send. While the payment stays open, the tab then follows its events.
 - **Inputs:** `transferId` of a stored payment.
-- **Returns / side effects:** Resolves when the payment has ended, or when only an open wallet can tell. Writes the state: `accepted`, `refused`, `unconfirmed` (15 minutes without a decision), or `unsent`. Lightning has no proof: it is `accepted` when the wallet reports it paid. Never rejects.
-- **Race, the app closes after the send:** The payment is in `localStorage` with its transfer ID before the wallet is asked to send. The next start (`resumeOcpPayments`) reports that same ID until the shop decides or 15 minutes have passed since the send.
-- **Race, the app closes during the send, or its result is unclear:** The state stays `sending`. The transfer ID is also the wallet's payment ID, so the wallet's synced list says whether the payment left; the shop is asked with the same ID meanwhile. Nothing is sent again and no other method is offered. Only when the synced list does not hold the payment and the 15 minutes are over, or the wallet marks it failed, does it count as `unsent`.
-- **Race, a late result:** The wallet may report the send after the app stopped waiting for it (30 s). That report turns `sending` into `sent` and starts the report to the shop.
-- **Race, two tabs or two presses:** A browser lock per payment lets one tab send; the other one shows the stored payment. A tab that gets the lock later finds the payment stored and does not send. One tab at a time settles a payment, and the next one takes over when that tab closes. Two browsers or two devices share nothing: there the shop refuses the second transfer, and its payer sees the refusal with the transfer number.
+- **Returns / side effects:** Resolves after the look. Writes the state: `accepted`, `refused`, `unconfirmed` (the transfer left, 15 minutes without a decision), or `unsent`. Lightning has no proof: it is `accepted` when the wallet reports it paid. Never rejects.
+- **Repeats, on events only:** The same proof is sent again when the app starts, comes to the front, or is back online, when the wallet opens, when the wallet tells of the send or a sync finds the transfer, when the held status read (`waitOcpStatus`) turns final, and when the payer presses **Check again**. Nothing is asked on a schedule, and the `retryAfter` of an undecided proof starts none. One look runs at a time, and the events during it are followed by one more. The only timer asks nobody: it turns `sent` into `unconfirmed` 15 minutes after the send. A shop that names no `statusUrl` tells of no decision, so its answer shows with the next of the other events.
+- **Race, the app closes after the send:** The payment is in `localStorage` with its transfer ID before the wallet is asked to send. The next start (`resumeOcpPayments`) reports that same ID.
+- **Race, the app closes during the send, or its result is unclear:** The state stays `sending`. The transfer ID is also the wallet's payment ID, so the wallet's synced list says whether the payment left; the shop is asked with the same ID meanwhile. Nothing is sent again and no other method is offered. It counts as `unsent` only when the wallet marks it failed, or when the 15 minutes are over and the SDK says of the synced list that it holds no payment under this ID (its text `Payment with id '…' not found`). Any other error of that read, such as a lost connection, a storage that is not open, or a closed wallet, says nothing about the payment: it stays `sending`, however much time has passed.
+- **Race, a late result:** The wallet may report the send after the app stopped waiting for it (30 s). That report turns `sending`, and also `unsent`, into `sent` and starts the report to the shop.
+- **Race, two tabs or two presses:** A browser lock per payment lets one tab send; the other one shows the stored payment. A tab that gets the lock later finds the payment stored and does not send. One tab at a time looks at a payment, and each tab looks again with its own events. Two browsers or two devices share nothing: there the shop refuses the second transfer, and its payer sees the refusal with the transfer number.
 - **Race, the quote runs out:** Before the send, the confirm step closes at `expiryDate` and nothing is sent; `QUOTE_EXPIRED` from the callback asks the pay link once more for the same payment. After the send, `QUOTE_EXPIRED` on the proof counts as a refused proof.
 - **Race, someone else settles the payment:** The held status read closes the confirm step with the reason before anything is sent. When the transfer already left, the shop refuses the proof.
 - **Race, the proof is refused after the transfer left:** `PROOF_REJECTED` or `QUOTE_EXPIRED`: the same transfer is reported once more under new details while the same payment is open (section 11.4). A second refusal, any other 4xx, or a payment that is no longer open ends as `refused`: the payer sees that the transfer left, that it must not be paid again, and the transfer number for the shop, which refunds it by section 15.
 - **Race, the wallet changes:** The payment names the identity key that paid. Another wallet in the same browser neither looks it up nor shows it; its report to the shop goes on, because that needs no wallet.
-- **Repeats:** The draft names no event for a proof the shop cannot decide yet, so section 11.4 has the wallet repeat it after `retryAfter` (5 s without one, at least 1 s, at most 60 s). The wait ends early on the events there are: the held status read (`waitOcpStatus`) and the wallet's next sync.
-- **Used by:** `sendOcpPayment`, `resumeOcpPayments`.
+- **Used by:** `sendOcpPayment`, `resumeOcpPayments`, `OcpPaymentStatus`.
 
 ## Function: resumeOcpPayments
 
 - **Purpose:** Go on with every shop payment of this browser that has not ended.
 - **Inputs:** None.
 - **Returns / side effects:** Calls `settleOcpPayment` for each stored payment.
-- **Used by:** `WalletSync` (at the start, and each time the wallet opens).
+- **Used by:** `WalletSync` (at the start, each time the wallet opens, when the app comes to the front, and when it is back online).
 
 ## Function: payInvoiceSparkFirst
 
@@ -6095,16 +6095,16 @@ The api names the other side only from the transfer its own read of the wallet o
 
 ## Function: OcpPaymentStatus
 
-- **Purpose:** One line with an icon for the state of a shop payment: still looking whether it left, sent and being checked by the shop, paid, refused, not confirmed, or not sent. A refused or unconfirmed payment also names its transfer number, which can be selected.
+- **Purpose:** One line with an icon for the state of a shop payment: still looking whether it left, sent and being checked by the shop, paid, refused, not confirmed, or not sent. A payment that is still open has **Check again**. A refused or unconfirmed payment also names its transfer number, which can be selected.
 - **Inputs:** `payment` from `useOcpPaymentStore`.
-- **Returns / side effects:** The state; a refusal has `role="alert"`, the others `role="status"`.
+- **Returns / side effects:** The state; a refusal has `role="alert"`, the others `role="status"`. **Check again** calls `settleOcpPayment`, which looks at once and never sends again.
 - **Used by:** `WalletSend`, `OcpPaymentNotices`.
 
 ## Function: OcpPaymentNotices
 
 - **Purpose:** On the `/wallet` home, show every shop payment of the open wallet that is still being settled or ended without the shop's yes, also after the app was closed in between.
 - **Inputs:** None. Reads `useOcpPaymentStore` and the wallet's identity key.
-- **Returns / side effects:** A region **Payments at shops** with the shop, the amount, and `OcpPaymentStatus` per payment, or `null` without one. **Done** closes a payment that has ended; one still being settled has no button.
+- **Returns / side effects:** A region **Payments at shops** with the shop, the amount, and `OcpPaymentStatus` per payment, or `null` without one. **Done** closes a payment that has ended; one still being settled has only **Check again**.
 - **Used by:** `WalletScreenView`.
 
 ## Function: WalletReceive
@@ -6197,7 +6197,7 @@ The api names the other side only from the transfer its own read of the wallet o
 
 - **Purpose:** Root-mounted effect that keeps the wallet connection synchronized with the tab-memory phrase, runs due wallet setup in the background, labels the member's held-share boxes that have no owner on the api yet, and sends the wallet data report while signed in. It registers the phrase listener first so setup can reuse that connection.
 - **Inputs:** None. Reads `useWalletStore`.
-- **Returns / side effects:** `null`. Subscribes through `listenForWalletPhrase`, `listenForWalletSetup`, and `listenForHeldShareLabels` while mounted, then unsubscribes them on cleanup. It also keeps the stored shop payments in step with the other tabs (`listenForOcpPayments`) and brings those that have not ended to their end at the start and each time the wallet opens (`resumeOcpPayments`). After every successful wallet read (`syncCount` changes while `ready`: the login, each SDK sync, and the read after a payment) it calls `reportWallet`. Every `WALLET_REPORT_INTERVAL_MS` (five minutes) while the wallet is `ready` it reads the synchronized balance with `refreshWallet({ ensureSynced: true, ignoreFailure: true })`, which reports again. Unmounting stops the timer and the subscription.
+- **Returns / side effects:** `null`. Subscribes through `listenForWalletPhrase`, `listenForWalletSetup`, and `listenForHeldShareLabels` while mounted, then unsubscribes them on cleanup. It also keeps the stored shop payments in step with the other tabs (`listenForOcpPayments`) and looks again at those that have not ended at the start, each time the wallet opens, when the app comes to the front (`visibilitychange`), and when it is back online (`online`) (`resumeOcpPayments`). After every successful wallet read (`syncCount` changes while `ready`: the login, each SDK sync, and the read after a payment) it calls `reportWallet`. Every `WALLET_REPORT_INTERVAL_MS` (five minutes) while the wallet is `ready` it reads the synchronized balance with `refreshWallet({ ensureSynced: true, ignoreFailure: true })`, which reports again. Unmounting stops the timer and the subscription.
 - **Used by:** `RootLayout`.
 - **Defect:** The five-minute read is only a safety net behind the wallet's `synced` and payment events. That it does not log a payment those events missed breaks the [hard rule on events](../../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
 

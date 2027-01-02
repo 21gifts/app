@@ -503,12 +503,11 @@ export async function fetchOcpDetails(
 /**
  * What the provider said about a reported transfer: `accepted`; `refused` for
  * good with its code; or `pending`, when it cannot decide yet, could not
- * answer, or its answer was lost, so the same proof is sent again.
+ * answer, or its answer was lost, so the same proof is sent again with the next
+ * event.
  */
 export type OcpProofAnswer =
-  | { kind: 'accepted' }
-  | { kind: 'refused'; code: string | null }
-  | { kind: 'pending'; retryAfterMs: number | null };
+  { kind: 'accepted' } | { kind: 'refused'; code: string | null } | { kind: 'pending' };
 
 /**
  * Report a Spark transfer to the provider (sections 11.2 and 11.4).
@@ -528,15 +527,14 @@ export async function sendOcpProof(proof: {
   url.searchParams.set('tx', proof.transferId);
   const answer = await getJson(url, OCP_PROOF_WAIT_MS);
   if (answer === 'timeout' || answer === 'failed') {
-    return { kind: 'pending', retryAfterMs: null };
+    return { kind: 'pending' };
   }
   if (answer.ok && answer.body?.['version'] === 2) {
     return { kind: 'accepted' };
   }
-  const error = readError(answer.body);
   return answer.status >= 400 && answer.status < 500
-    ? { kind: 'refused', code: error.code }
-    : { kind: 'pending', retryAfterMs: error.retryAfterMs };
+    ? { kind: 'refused', code: readError(answer.body).code }
+    : { kind: 'pending' };
 }
 
 /** A final status of a pending payment (section 12). */

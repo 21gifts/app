@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OcpPaymentNotices, OcpPaymentStatus } from '@/components/OcpPaymentStatus';
+import { settleOcpPayment } from '@/lib/wallet/ocp-payment';
 import { renderWithLocale } from '@/__tests__/render-with-locale';
 import {
   OCP_PAYMENTS_KEY,
@@ -9,6 +10,10 @@ import {
   type OcpPayment,
 } from '@/stores/ocp-payment-store';
 import { useWalletStore } from '@/stores/wallet-store';
+
+vi.mock('@/lib/wallet/ocp-payment', () => ({
+  settleOcpPayment: vi.fn(() => Promise.resolve()),
+}));
 
 const ID = '0190a8c2-3f4b-7d1e-8a6c-5b2f9e0d4c71';
 
@@ -42,6 +47,7 @@ beforeEach(() => {
   window.localStorage.clear();
   useOcpPaymentStore.setState({ payments: [] });
   useWalletStore.setState({ identityPubkey: 'id' });
+  vi.mocked(settleOcpPayment).mockClear();
 });
 
 afterEach(() => {
@@ -64,6 +70,15 @@ describe('OcpPaymentStatus', () => {
     renderWithLocale(<OcpPaymentStatus payment={payment(state)} />);
     expect(screen.getByRole('status').textContent).toBe(text);
     expect(screen.queryByText(`Transfer number: ${ID}`) !== null).toBe(numbered);
+    const again = screen.queryByRole('button', { name: 'Check again' });
+    expect(again !== null).toBe(state === 'sending' || state === 'sent');
+  });
+
+  it('looks at an open payment again when the payer asks', () => {
+    renderWithLocale(<OcpPaymentStatus payment={payment('sent')} />);
+    expect(settleOcpPayment).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(vi.mocked(settleOcpPayment).mock.calls).toEqual([[ID]]);
   });
 
   it('tells a payer whose transfer was refused, with its number', () => {
@@ -85,7 +100,7 @@ describe('OcpPaymentNotices', () => {
     expect(container.textContent).toBe('');
   });
 
-  it('shows an open payment without a button and a refused one until it is closed', () => {
+  it('shows an open payment without Done and a refused one until it is closed', () => {
     store(payment('refused'), payment('sent', { transferId: crypto.randomUUID() }));
     renderWithLocale(<OcpPaymentNotices />);
     expect(screen.getByRole('region', { name: 'Payments at shops' })).toBeTruthy();

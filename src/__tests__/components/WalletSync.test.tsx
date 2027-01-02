@@ -78,6 +78,23 @@ describe('WalletSync', () => {
     expect(resumeOcpPayments).toHaveBeenCalledTimes(2);
   });
 
+  it('looks at shop payments again when the app comes to the front and is back online', () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const { unmount } = render(<WalletSync />);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(resumeOcpPayments).toHaveBeenCalledTimes(1);
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(resumeOcpPayments).toHaveBeenCalledTimes(2);
+    window.dispatchEvent(new Event('online'));
+    expect(resumeOcpPayments).toHaveBeenCalledTimes(3);
+    unmount();
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('online'));
+    expect(resumeOcpPayments).toHaveBeenCalledTimes(3);
+    visibility.mockRestore();
+  });
+
   it('reports after every successful wallet read', () => {
     render(<WalletSync />);
     act(() => {

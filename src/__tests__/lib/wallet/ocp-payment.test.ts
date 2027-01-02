@@ -150,12 +150,35 @@ function unclear(sentLate?: Promise<boolean>): WalletSendResult {
 
 /** What the wallet lists under the transfer ID. */
 function listed(status: WalletPayment['status'] | null): void {
-  vi.mocked(getWalletPayment).mockImplementation(async () => {
+  vi.mocked(getWalletPayment).mockImplementation(async (id) => {
     if (status === null) {
-      throw new Error('not found');
+      throw new Error(notFoundText(id));
     }
     return { status } as WalletPayment;
   });
+}
+
+/** What the SDK says when its list holds no payment under `id`. */
+function notFoundText(id: string): string {
+  return `Storage error: Implementation error: StorageError - Payment with id '${id}' not found`;
+}
+
+/** Lets every answer that is already there arrive. */
+async function flush(): Promise<void> {
+  await vi.advanceTimersByTimeAsync(0);
+}
+
+/** A promise with its resolver. */
+function held<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function syncWallet(): void {
+  useWalletStore.setState((state) => ({ syncCount: state.syncCount + 1 }));
 }
 
 /** Web Locks of one browser, shared by every tab of a test. */
@@ -210,7 +233,11 @@ beforeEach(() => {
   listed(null);
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // A payment that is no longer stored is no longer followed either.
+  const open = readOcpPayments();
+  window.localStorage.clear();
+  await Promise.all(open.map((payment) => settleOcpPayment(payment.transferId)));
   vi.useRealTimers();
   Reflect.deleteProperty(navigator, 'locks');
 });
@@ -440,7 +467,7 @@ describe('sendOcpPayment', () => {
   });
 
   it('goes on when the wallet tells later that an unclear send went out', async () => {
-    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending', retryAfterMs: 60_000 });
+    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending' });
     for (const [method, state] of [
       ['Spark', 'sent'],
       ['Lightning', 'accepted'],
@@ -457,6 +484,21 @@ describe('sendOcpPayment', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(stateOf(payment.transferId)).toBe(state);
     }
+    // Spark was reported twice: after the send, and with the wallet's late word.
+    expect(sendOcpProof).toHaveBeenCalledTimes(2);
+  });
+
+  it('corrects a payment that counted as not sent when the wallet tells later that it left', async () => {
+    const late = held<boolean>();
+    const payment = newPayment();
+    listed('failed');
+    await sendOcpPayment(payment, async () => unclear(late.promise));
+    await flush();
+    expect(stateOf(payment.transferId)).toBe('unsent');
+    late.resolve(true);
+    await flush();
+    expect(stateOf(payment.transferId)).toBe('accepted');
+    expect(startedOcpPayment(payment.payment)).not.toBeNull();
   });
 
   it('changes nothing when a late result says that nothing was sent, or comes after the end', async () => {
@@ -481,66 +523,77 @@ describe('sendOcpPayment', () => {
 });
 
 describe('settleOcpPayment with a transfer that left', () => {
-  it('repeats the identical proof after the wait the shop asked for', async () => {
+  it('repeats the identical proof with each event and never on a schedule', async () => {
     vi.mocked(sendOcpProof)
-      .mockResolvedValueOnce({ kind: 'pending', retryAfterMs: 8_000 })
-      .mockResolvedValueOnce({ kind: 'pending', retryAfterMs: null })
-      .mockResolvedValueOnce({ kind: 'pending', retryAfterMs: 0 });
+      .mockResolvedValueOnce({ kind: 'pending' })
+      .mockResolvedValueOnce({ kind: 'pending' });
     const payment = keep();
-    const settled = settleOcpPayment(payment.transferId);
-    await vi.advanceTimersByTimeAsync(7_999);
+    await settleOcpPayment(payment.transferId);
+    await vi.advanceTimersByTimeAsync(OCP_PROOF_WINDOW_MS - 1_000);
     expect(sendOcpProof).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1);
+    resumeOcpPayments();
+    await flush();
     expect(sendOcpProof).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(sendOcpProof).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(1_000);
-    await settled;
+    expect(stateOf(payment.transferId)).toBe('sent');
+    await settleOcpPayment(payment.transferId);
     const calls = vi.mocked(sendOcpProof).mock.calls;
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(3);
     expect(new Set(calls.map((call) => JSON.stringify(call[0]))).size).toBe(1);
     expect(stateOf(payment.transferId)).toBe('accepted');
   });
 
-  it('asks at once when the shop tells of a final status, which cuts one wait short', async () => {
-    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending', retryAfterMs: 60_000 });
-    let tell: (status: OcpFinalStatus) => void = () => undefined;
-    vi.mocked(waitOcpStatus).mockReturnValue(
-      new Promise((resolve) => {
-        tell = resolve;
-      }),
-    );
-    const payment = keep({ statusUrl: 'https://pay.example/status' });
-    void settleOcpPayment(payment.transferId);
-    await vi.advanceTimersByTimeAsync(1_000);
+  it('asks at once when the shop tells of a final status, and only once for it', async () => {
+    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending' });
+    const status = held<OcpFinalStatus>();
+    vi.mocked(waitOcpStatus).mockReturnValue(status.promise);
+    const payment = keep({ statusUrl: 'https://pay.example/status/final' });
+    await settleOcpPayment(payment.transferId);
     expect(sendOcpProof).toHaveBeenCalledTimes(1);
-    tell('Completed');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(sendOcpProof).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(59_999);
+    status.resolve('Completed');
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(sendOcpProof).toHaveBeenCalledTimes(2);
     expect(waitOcpStatus).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the shop's wait when the status cannot be followed", async () => {
-    vi.mocked(sendOcpProof).mockResolvedValueOnce({ kind: 'pending', retryAfterMs: 8_000 });
-    vi.mocked(waitOcpStatus).mockResolvedValue(null);
-    const payment = keep({ statusUrl: 'https://pay.example/status' });
-    void settleOcpPayment(payment.transferId);
-    await vi.advanceTimersByTimeAsync(7_999);
-    expect(sendOcpProof).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(stateOf(payment.transferId)).toBe('accepted');
+  it('follows the status again with the next event, and drops the read before it', async () => {
+    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending' });
+    const first = held<OcpFinalStatus | null>();
+    vi.mocked(waitOcpStatus).mockReturnValueOnce(first.promise).mockResolvedValue(null);
+    const payment = keep({ statusUrl: 'https://pay.example/status/again' });
+    await settleOcpPayment(payment.transferId);
+    await settleOcpPayment(payment.transferId);
+    expect(vi.mocked(waitOcpStatus).mock.calls[0]?.[1].aborted).toBe(true);
+    first.resolve('Completed');
+    await flush();
+    expect(waitOcpStatus).toHaveBeenCalledTimes(2);
+    expect(sendOcpProof).toHaveBeenCalledTimes(2);
   });
 
   it('stops fifteen minutes after the send and says that the shop did not confirm', async () => {
-    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending', retryAfterMs: 60_000 });
+    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending' });
     const payment = keep();
-    const settled = settleOcpPayment(payment.transferId);
-    await vi.advanceTimersByTimeAsync(OCP_PROOF_WINDOW_MS);
-    await settled;
+    await settleOcpPayment(payment.transferId);
+    await vi.advanceTimersByTimeAsync(OCP_PROOF_WINDOW_MS - 1);
+    expect(stateOf(payment.transferId)).toBe('sent');
+    await vi.advanceTimersByTimeAsync(1);
     expect(stateOf(payment.transferId)).toBe('unconfirmed');
-    expect(sendOcpProof).toHaveBeenCalledTimes(15);
+    expect(sendOcpProof).toHaveBeenCalledTimes(1);
+    const late = keep({ startedAt: Date.now() - OCP_PROOF_WINDOW_MS });
+    await settleOcpPayment(late.transferId);
+    expect(stateOf(late.transferId)).toBe('unconfirmed');
+    expect(sendOcpProof).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the end another tab stored as it is when the fifteen minutes are over', async () => {
+    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending' });
+    const payment = keep();
+    await settleOcpPayment(payment.transferId);
+    window.localStorage.setItem(
+      OCP_PAYMENTS_KEY,
+      JSON.stringify([{ ...payment, state: 'accepted' }]),
+    );
+    await vi.advanceTimersByTimeAsync(OCP_PROOF_WINDOW_MS);
+    expect(stateOf(payment.transferId)).toBe('accepted');
   });
 
   it('reports a refused transfer once more under new details, never with a second transfer', async () => {
@@ -595,7 +648,7 @@ describe('settleOcpPayment with a transfer that left', () => {
     }
   });
 
-  it('asks for the new details later when the shop cannot answer now', async () => {
+  it('asks for the new details with the next event when the shop cannot answer now', async () => {
     vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'refused', code: 'PROOF_REJECTED' });
     const payment = keep();
     const same = {
@@ -608,35 +661,49 @@ describe('settleOcpPayment with a transfer that left', () => {
       .mockResolvedValueOnce(same)
       .mockResolvedValueOnce(error('NO_PENDING_PAYMENT'));
     vi.mocked(fetchOcpDetails).mockResolvedValue({ kind: 'timeout' });
-    const settled = settleOcpPayment(payment.transferId);
-    await vi.advanceTimersByTimeAsync(12_000);
-    await settled;
+    for (const asked of [1, 2, 3]) {
+      await settleOcpPayment(payment.transferId);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetchOcpPayRequest).toHaveBeenCalledTimes(asked);
+      expect(stateOf(payment.transferId)).toBe('sent');
+    }
+    await settleOcpPayment(payment.transferId);
     expect(fetchOcpPayRequest).toHaveBeenCalledTimes(4);
     expect(stateOf(payment.transferId)).toBe('refused');
   });
 
-  it('works on a payment once per tab, and only for one that is open', async () => {
-    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending', retryAfterMs: 60_000 });
+  it('looks once more for the events during a look, never at the same time', async () => {
+    const answer = held<{ kind: 'pending' }>();
+    vi.mocked(sendOcpProof)
+      .mockReturnValueOnce(answer.promise)
+      .mockResolvedValue({ kind: 'pending' });
     const payment = keep();
     void settleOcpPayment(payment.transferId);
+    await flush();
     void settleOcpPayment(payment.transferId);
-    await vi.advanceTimersByTimeAsync(0);
+    void settleOcpPayment(payment.transferId);
+    await flush();
     expect(sendOcpProof).toHaveBeenCalledTimes(1);
+    answer.resolve({ kind: 'pending' });
+    await flush();
+    expect(sendOcpProof).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks nothing for a payment that is not stored or has ended', async () => {
     await settleOcpPayment('unknown');
     const done = keep({ state: 'accepted' });
     await settleOcpPayment(done.transferId);
-    expect(sendOcpProof).toHaveBeenCalledTimes(1);
+    expect(sendOcpProof).not.toHaveBeenCalled();
   });
 
   it('stops when the payment is no longer stored', async () => {
     const payment = keep();
     vi.mocked(sendOcpProof).mockImplementation(async () => {
       window.localStorage.clear();
-      return { kind: 'pending', retryAfterMs: 1_000 };
+      return { kind: 'pending' };
     });
-    const settled = settleOcpPayment(payment.transferId);
-    await vi.advanceTimersByTimeAsync(1_000);
-    await settled;
+    await settleOcpPayment(payment.transferId);
+    await vi.advanceTimersByTimeAsync(OCP_PROOF_WINDOW_MS);
     expect(sendOcpProof).toHaveBeenCalledTimes(1);
   });
 });
@@ -673,15 +740,108 @@ describe('settleOcpPayment with an unclear send', () => {
   });
 
   it('asks the shop while the wallet does not list the transfer, and keeps an unclear payment closed', async () => {
-    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending', retryAfterMs: 60_000 });
+    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending' });
     const payment = keep({ state: 'sending' });
-    const settled = settleOcpPayment(payment.transferId);
-    await vi.advanceTimersByTimeAsync(1_000);
+    await settleOcpPayment(payment.transferId);
+    expect(sendOcpProof).toHaveBeenCalledTimes(1);
+    expect(stateOf(payment.transferId)).toBe('sending');
+    await vi.advanceTimersByTimeAsync(OCP_PROOF_WINDOW_MS);
     expect(stateOf(payment.transferId)).toBe('sending');
     expect(startedOcpPayment(payment.payment)).not.toBeNull();
-    await vi.advanceTimersByTimeAsync(OCP_PROOF_WINDOW_MS);
-    await settled;
+    await settleOcpPayment(payment.transferId);
     expect(stateOf(payment.transferId)).toBe('unsent');
+    expect(sendOcpProof).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the not-found of the SDK also when it is thrown as text', async () => {
+    const payment = keep({ state: 'sending', startedAt: Date.now() - OCP_PROOF_WINDOW_MS });
+    vi.mocked(getWalletPayment).mockRejectedValue(notFoundText(payment.transferId));
+    await settleOcpPayment(payment.transferId);
+    expect(stateOf(payment.transferId)).toBe('unsent');
+  });
+
+  it.each([
+    ['a network error', new Error('Network error: connection closed')],
+    ['a storage that is not open', new Error('Storage error: Database not initialized')],
+    ['a wallet that is not connected', new Error('wallet-connect')],
+    ['a payment that is not in bitcoin', new Error('wallet-payment-not-bitcoin')],
+    ['another thing that is not found', new Error('Transfer not found')],
+    ['the not-found of another payment', new Error(notFoundText(crypto.randomUUID()))],
+    ['an error without a text', undefined],
+    ['an error that is no Error', { code: 404 }],
+  ])('keeps an unclear send unclear after %s, however late', async (_label, error) => {
+    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending' });
+    vi.mocked(getWalletPayment).mockRejectedValue(error);
+    const payment = keep({ state: 'sending' });
+    await settleOcpPayment(payment.transferId);
+    expect(stateOf(payment.transferId)).toBe('sending');
+    await vi.advanceTimersByTimeAsync(OCP_PROOF_WINDOW_MS);
+    await settleOcpPayment(payment.transferId);
+    expect(stateOf(payment.transferId)).toBe('sending');
+    expect(startedOcpPayment(payment.payment)).not.toBeNull();
+    // The list can be read again and holds the payment.
+    listed('completed');
+    await settleOcpPayment(payment.transferId);
+    expect(stateOf(payment.transferId)).toBe('unconfirmed');
+  });
+
+  it('looks into the wallet with each sync and reports only what it finds', async () => {
+    vi.mocked(sendOcpProof).mockResolvedValueOnce({ kind: 'pending' });
+    const payment = keep({ state: 'sending' });
+    await settleOcpPayment(payment.transferId);
+    syncWallet();
+    await flush();
+    expect(getWalletPayment).toHaveBeenCalledTimes(2);
+    expect(sendOcpProof).toHaveBeenCalledTimes(1);
+    listed('completed');
+    syncWallet();
+    await flush();
+    expect(sendOcpProof).toHaveBeenCalledTimes(2);
+    expect(stateOf(payment.transferId)).toBe('accepted');
+  });
+
+  it('says that nothing was sent when a later sync lists the payment as failed', async () => {
+    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending' });
+    const payment = keep({ state: 'sending' });
+    await settleOcpPayment(payment.transferId);
+    listed('failed');
+    syncWallet();
+    await flush();
+    expect(stateOf(payment.transferId)).toBe('unsent');
+    expect(sendOcpProof).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a look of a sync when another event was faster', async () => {
+    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending' });
+    const payment = keep({ state: 'sending' });
+    await settleOcpPayment(payment.transferId);
+    const look = held<WalletPayment>();
+    vi.mocked(getWalletPayment).mockReturnValueOnce(look.promise);
+    syncWallet();
+    await settleOcpPayment(payment.transferId);
+    look.resolve({ status: 'completed' } as WalletPayment);
+    await flush();
+    expect(sendOcpProof).toHaveBeenCalledTimes(2);
+    expect(stateOf(payment.transferId)).toBe('sending');
+  });
+
+  it("keeps the wallet's own word when it comes during a look that finds nothing", async () => {
+    const late = held<boolean>();
+    const look = held<void>();
+    const payment = newPayment();
+    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending' });
+    vi.mocked(getWalletPayment).mockImplementationOnce(async (id) => {
+      await look.promise;
+      throw new Error(notFoundText(id));
+    });
+    await sendOcpPayment(payment, async () => unclear(late.promise));
+    await flush();
+    late.resolve(true);
+    await flush();
+    vi.setSystemTime(Date.now() + OCP_PROOF_WINDOW_MS);
+    look.resolve();
+    await flush();
+    expect(stateOf(payment.transferId)).toBe('unconfirmed');
   });
 
   it('does not take a final proof answer about an unseen transfer as a refusal', async () => {
@@ -694,6 +854,7 @@ describe('settleOcpPayment with an unclear send', () => {
   });
 
   it('leaves a payment only the open wallet can tell about for the next opening', async () => {
+    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending' });
     for (const closed of [
       (): void => {
         useWalletStore.setState({ status: 'locked' });

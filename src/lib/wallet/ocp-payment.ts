@@ -312,7 +312,9 @@ export async function sendOcpPayment(
     updateOcpPayment(transferId, { state: stateAfter(result, method) });
     if (result.kind === 'failed' && result.sentLate !== undefined) {
       void result.sentLate.then((sent) => {
-        if (sent && storedPayment(transferId)?.state === 'sending') {
+        const state = storedPayment(transferId)?.state;
+        // The wallet's own word also corrects a payment that counted as not sent.
+        if (sent && (state === 'sending' || state === 'unsent')) {
           updateOcpPayment(transferId, { state: method === 'Spark' ? 'sent' : 'accepted' });
           void settleOcpPayment(transferId);
         }
@@ -330,60 +332,55 @@ function storedPayment(transferId: string): OcpPayment | null {
   return readOcpPayments().find((entry) => entry.transferId === transferId) ?? null;
 }
 
+function isOpen(payment: OcpPayment): boolean {
+  return payment.state === 'sending' || payment.state === 'sent';
+}
+
+/** How long the transfer may still be reported (ms); 0 or less when that time is over. */
+function remainingMs(payment: OcpPayment): number {
+  return payment.startedAt + OCP_PROOF_WINDOW_MS - Date.now();
+}
+
 /**
- * Look for a payment in the wallet's own list, after a sync.
+ * Whether the SDK says that its list holds no payment under this ID. Its error
+ * has no code of its own for that, only this text; every other error says
+ * nothing about the payment.
+ */
+function saysNotFound(error: unknown, transferId: string): boolean {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.includes(`Payment with id '${transferId}' not found`);
+}
+
+/**
+ * Look for a payment in the wallet's list as it stands.
  *
  * @param payment - The payment.
- * @returns `left` when it left the wallet, `pending` for a Lightning payment
- *   under way, `failed` when it came back, `missing` when the synced list does
- *   not hold it, or `closed` when this wallet is not open or did not sync.
+ * @returns `left` when it left the wallet, `failed` when it came back,
+ *   `missing` when the SDK says that the list does not hold it, or `unknown`:
+ *   this wallet is not open, the list could not be read, or a Lightning payment
+ *   is under way.
  */
-async function findTransfer(
-  payment: OcpPayment,
-): Promise<'left' | 'pending' | 'failed' | 'missing' | 'closed'> {
-  const syncs = useWalletStore.getState().syncCount;
-  await refreshWallet({ ensureSynced: true, ignoreFailure: true });
-  const { status, identityPubkey, syncCount } = useWalletStore.getState();
-  if (status !== 'ready' || identityPubkey !== payment.wallet || syncCount === syncs) {
-    return 'closed';
+async function lookUp(payment: OcpPayment): Promise<'left' | 'failed' | 'missing' | 'unknown'> {
+  const { status, identityPubkey } = useWalletStore.getState();
+  if (status !== 'ready' || identityPubkey !== payment.wallet) {
+    return 'unknown';
   }
   try {
     const found = await getWalletPayment(payment.transferId);
     if (found.status === 'failed') {
       return 'failed';
     }
-    return payment.method === 'Lightning' && found.status === 'pending' ? 'pending' : 'left';
-  } catch {
-    return 'missing';
+    return payment.method === 'Lightning' && found.status === 'pending' ? 'unknown' : 'left';
+  } catch (error) {
+    return saysNotFound(error, payment.transferId) ? 'missing' : 'unknown';
   }
 }
 
-/** Resolves with the wallet's next sync, or when `signal` aborts. */
-function nextSync(signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const done = (): void => {
-      unsubscribe();
-      signal.removeEventListener('abort', done);
-      resolve();
-    };
-    const unsubscribe = useWalletStore.subscribe((state, before) => {
-      if (state.syncCount !== before.syncCount) {
-        done();
-      }
-    });
-    signal.addEventListener('abort', done);
-  });
-}
-
-/** Resolves once the shop's payment has a final status; stays open when that is never told. */
-function statusChange(statusUrl: string, signal: AbortSignal): Promise<'final'> {
-  return new Promise((resolve) => {
-    void waitOcpStatus(statusUrl, signal).then((status) => {
-      if (status !== null) {
-        resolve('final');
-      }
-    });
-  });
+/** {@link lookUp} after a sync; `unknown` also when the wallet did not sync. */
+async function findTransfer(payment: OcpPayment): ReturnType<typeof lookUp> {
+  const syncs = useWalletStore.getState().syncCount;
+  await refreshWallet({ ensureSynced: true, ignoreFailure: true });
+  return useWalletStore.getState().syncCount === syncs ? 'unknown' : lookUp(payment);
 }
 
 /**
@@ -391,15 +388,15 @@ function statusChange(statusUrl: string, signal: AbortSignal): Promise<'final'> 
  * allows once.
  *
  * @param payment - The payment whose proof was refused.
- * @returns The new quote and URLs, the wait the shop asked for, or `null` when
- *   the shop gives no new details for this payment.
+ * @returns The new quote and URLs, `later` when the shop cannot answer now, or
+ *   `null` when it gives no new details for this payment.
  */
 async function newQuote(
   payment: OcpPayment,
-): Promise<Pick<OcpPayment, 'quoteId' | 'proofUrl' | 'statusUrl'> | { retryMs: number } | null> {
+): Promise<Pick<OcpPayment, 'quoteId' | 'proofUrl' | 'statusUrl'> | 'later' | null> {
   const scan = await fetchOcpPayRequest(payment.payUrl);
   if (scan.kind === 'timeout' || scan.kind === 'none') {
-    return { retryMs: DEFAULT_RETRY_MS };
+    return 'later';
   }
   const answer =
     scan.kind === 'request' && scan.request.payment === payment.payment
@@ -409,123 +406,173 @@ async function newQuote(
     const { quoteId, proofUrl, statusUrl } = answer.details;
     return { quoteId, proofUrl, statusUrl };
   }
-  if (answer.kind === 'timeout') {
-    return { retryMs: DEFAULT_RETRY_MS };
-  }
-  return answer.kind === 'error' && alertOf(answer.code) === 'ocpBusy'
-    ? { retryMs: retryMs(answer.retryAfterMs) }
-    : null;
+  const busy = answer.kind === 'error' && alertOf(answer.code) === 'ocpBusy';
+  return busy || answer.kind === 'timeout' ? 'later' : null;
 }
 
 /** Codes of a refused proof after which the transfer may be reported once more. */
 const REPORT_AGAIN_CODES: readonly (string | null)[] = ['PROOF_REJECTED', 'QUOTE_EXPIRED'];
 
-/** One payment until it has ended or this tab cannot do more for it. */
-async function settle(transferId: string): Promise<void> {
-  let statusOpen = true;
-  for (;;) {
-    let payment = storedPayment(transferId);
-    if (payment === null || (payment.state !== 'sending' && payment.state !== 'sent')) {
-      return;
-    }
-    const remainingMs = payment.startedAt + OCP_PROOF_WINDOW_MS - Date.now();
-    if (payment.state === 'sending') {
-      const found = await findTransfer(payment);
-      if (found === 'left') {
-        updateOcpPayment(transferId, { state: payment.method === 'Spark' ? 'sent' : 'accepted' });
-        continue;
-      }
-      if (found === 'failed' || (found === 'missing' && remainingMs <= 0)) {
-        updateOcpPayment(transferId, { state: 'unsent' });
-        return;
-      }
-      if (found === 'closed' && (remainingMs <= 0 || payment.method === 'Lightning')) {
-        // Only the open wallet can tell; its next opening starts this again.
-        return;
-      }
-    }
-    if (remainingMs <= 0) {
-      updateOcpPayment(transferId, { state: 'unconfirmed' });
-      return;
-    }
-    let waitMs = remainingMs;
-    let shopUndecided = false;
-    if (payment.proofUrl !== null) {
-      const { proofUrl, quoteId } = payment;
-      const answer = await sendOcpProof({ proofUrl, quoteId, transferId });
-      // The send may have been told late while the shop answered.
-      payment = storedPayment(transferId) ?? payment;
-      if (answer.kind === 'accepted') {
-        updateOcpPayment(transferId, { state: 'accepted' });
-        return;
-      }
-      if (answer.kind === 'pending') {
-        waitMs = retryMs(answer.retryAfterMs);
-        shopUndecided = true;
-      } else if (payment.state === 'sent' || answer.code === 'PROOF_REJECTED') {
-        // `PROOF_REJECTED` is only said about a transfer the shop has seen.
-        const quote =
-          !payment.reportedAgain && REPORT_AGAIN_CODES.includes(answer.code)
-            ? await newQuote(payment)
-            : null;
-        if (quote === null) {
-          updateOcpPayment(transferId, { state: 'refused' });
-          return;
-        }
-        if (!('retryMs' in quote)) {
-          updateOcpPayment(transferId, { ...quote, state: 'sent', reportedAgain: true });
-          continue;
-        }
-        waitMs = quote.retryMs;
-      }
-    }
-    // The wait the shop asked for, cut short by the events that can change the answer.
-    const ended = new AbortController();
-    const waits: Promise<unknown>[] = [pause(Math.min(waitMs, remainingMs), ended.signal)];
-    if (payment.state === 'sending') {
-      waits.push(nextSync(ended.signal));
-    }
-    if (shopUndecided && statusOpen && payment.statusUrl !== null) {
-      waits.push(
-        statusChange(payment.statusUrl, ended.signal).then(() => {
-          // A final status stays final: it cuts only one wait short.
-          statusOpen = false;
-        }),
-      );
-    }
-    await Promise.race(waits);
-    ended.abort();
+/** The state of an unclear send after a look into the synced wallet. */
+async function settleSend(payment: OcpPayment): Promise<void> {
+  const { transferId } = payment;
+  const found = await findTransfer(payment);
+  if (storedPayment(transferId)?.state !== 'sending') {
+    // The send itself was told while the wallet was looked through.
+    return;
+  }
+  if (found === 'left') {
+    updateOcpPayment(transferId, { state: payment.method === 'Spark' ? 'sent' : 'accepted' });
+  } else if (found === 'failed' || (found === 'missing' && remainingMs(payment) <= 0)) {
+    updateOcpPayment(transferId, { state: 'unsent' });
   }
 }
 
-/** The payments this tab is bringing to an end. */
-const settling = new Set<string>();
+/** One look at an open payment: what the wallet knows, then what the shop says. */
+async function settle(transferId: string): Promise<void> {
+  const before = storedPayment(transferId);
+  if (before?.state === 'sending') {
+    await settleSend(before);
+  }
+  for (;;) {
+    let payment = storedPayment(transferId);
+    if (payment === null || !isOpen(payment)) {
+      return;
+    }
+    if (remainingMs(payment) <= 0) {
+      // An unclear send stays unclear until the wallet can tell.
+      if (payment.state === 'sent') {
+        updateOcpPayment(transferId, { state: 'unconfirmed' });
+      }
+      return;
+    }
+    const { proofUrl, quoteId } = payment;
+    if (proofUrl === null) {
+      return;
+    }
+    const answer = await sendOcpProof({ proofUrl, quoteId, transferId });
+    if (answer.kind === 'accepted') {
+      updateOcpPayment(transferId, { state: 'accepted' });
+      return;
+    }
+    // The send may have been told late while the shop answered.
+    payment = storedPayment(transferId) ?? payment;
+    // `PROOF_REJECTED` is only said about a transfer the shop has seen.
+    if (
+      answer.kind === 'pending' ||
+      (payment.state !== 'sent' && answer.code !== 'PROOF_REJECTED')
+    ) {
+      return;
+    }
+    const quote =
+      !payment.reportedAgain && REPORT_AGAIN_CODES.includes(answer.code)
+        ? await newQuote(payment)
+        : null;
+    if (quote === 'later') {
+      return;
+    }
+    if (quote === null) {
+      updateOcpPayment(transferId, { state: 'refused' });
+      return;
+    }
+    updateOcpPayment(transferId, { ...quote, state: 'sent', reportedAgain: true });
+  }
+}
+
+/** Ends what this tab follows for an open payment, by transfer ID. */
+const watches = new Map<string, AbortController>();
+/** Status URLs that told a final status: each is followed by one look only. */
+const finalStatuses = new Set<string>();
 
 /**
- * Bring a sent payment to an end without ever sending again: an unclear send is
- * looked up in the wallet, and a Spark transfer is reported to the shop until
- * it decides or 15 minutes have passed since the send. Only one tab does this
- * at a time; the next one takes over when that tab closes.
- *
- * @param transferId - The payment's transfer ID.
- * @returns Resolves when the payment has ended or only an open wallet can tell. Never rejects.
+ * Follow the events that can change how an open payment stands, until the next
+ * look at it: the status read the shop holds, and a wallet sync that settles an
+ * unclear send. Nothing is asked on a schedule. The one timer asks nobody: it
+ * ends the report 15 minutes after the send.
  */
-export async function settleOcpPayment(transferId: string): Promise<void> {
-  const payment = storedPayment(transferId);
-  if (payment === null || settling.has(transferId)) {
+function watch(payment: OcpPayment): void {
+  const { transferId, statusUrl } = payment;
+  const ended = new AbortController();
+  watches.set(transferId, ended);
+  const leftMs = remainingMs(payment);
+  if (statusUrl !== null && leftMs > 0 && !finalStatuses.has(statusUrl)) {
+    void waitOcpStatus(statusUrl, ended.signal).then((status) => {
+      if (status !== null && !ended.signal.aborted) {
+        finalStatuses.add(statusUrl);
+        void settleOcpPayment(transferId);
+      }
+    });
+  }
+  if (payment.state === 'sent') {
+    void pause(leftMs, ended.signal).then(() => {
+      if (!ended.signal.aborted) {
+        ended.abort();
+        if (storedPayment(transferId)?.state === 'sent') {
+          updateOcpPayment(transferId, { state: 'unconfirmed' });
+        }
+      }
+    });
     return;
   }
-  settling.add(transferId);
+  const unsubscribe = useWalletStore.subscribe((state, before) => {
+    if (state.syncCount === before.syncCount) {
+      return;
+    }
+    void lookUp(payment).then((found) => {
+      if ((found === 'left' || found === 'failed') && !ended.signal.aborted) {
+        void settleOcpPayment(transferId);
+      }
+    });
+  });
+  ended.signal.addEventListener('abort', unsubscribe);
+}
+
+/** The payments this tab looks at, each with whether an event came in meanwhile. */
+const settling = new Map<string, boolean>();
+
+/**
+ * Look at a sent payment once, without ever sending again: an unclear send is
+ * looked up in the wallet, and a Spark transfer is reported to the shop while
+ * 15 minutes have not passed since the send. While the payment stays open, this
+ * tab then follows its events. Each event calls this again: the app comes to
+ * the front or back online, the wallet opens or tells of the send, the shop's
+ * status turns final, or the payer asks. Only one tab looks at a time, and an
+ * event during a look is followed by one more.
+ *
+ * @param transferId - The payment's transfer ID.
+ * @returns Resolves after the look. Never rejects.
+ */
+export async function settleOcpPayment(transferId: string): Promise<void> {
+  if (settling.has(transferId)) {
+    settling.set(transferId, true);
+    return;
+  }
+  let payment = storedPayment(transferId);
+  watches.get(transferId)?.abort();
+  watches.delete(transferId);
   try {
-    await withPaymentLock(payment.payment, true, () => settle(transferId));
+    do {
+      if (payment === null || !isOpen(payment)) {
+        return;
+      }
+      settling.set(transferId, true);
+      await withPaymentLock(payment.payment, true, () => {
+        settling.set(transferId, false);
+        return settle(transferId);
+      });
+      payment = storedPayment(transferId);
+    } while (settling.get(transferId) === true);
   } finally {
     settling.delete(transferId);
   }
+  if (payment !== null && isOpen(payment)) {
+    watch(payment);
+  }
 }
 
 /**
- * Go on with every payment of this browser that has not ended: after the app
- * was closed, and when the wallet opens.
+ * Look again at every payment of this browser that has not ended: when the app
+ * starts, comes to the front, or is back online, and when the wallet opens.
  */
 export function resumeOcpPayments(): void {
   for (const payment of readOcpPayments()) {

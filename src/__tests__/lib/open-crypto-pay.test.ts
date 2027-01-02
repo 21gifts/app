@@ -470,21 +470,21 @@ describe('sendOcpProof', () => {
     answer(404, {});
     expect(await sendOcpProof(PROOF)).toEqual({ kind: 'refused', code: null });
     answer(503, { version: 2, code: 'PROOF_PENDING', retryAfter: 3 });
-    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'pending', retryAfterMs: 3_000 });
+    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'pending' });
     answer(200, { status: 'OK' });
-    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'pending', retryAfterMs: null });
+    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'pending' });
   });
 
   it('counts a lost or missing answer as not decided yet', async () => {
     stubFetch(async () => {
       throw new Error('offline');
     });
-    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'pending', retryAfterMs: null });
+    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'pending' });
     vi.useFakeTimers();
     stubFetch(noAnswer);
     const proof = sendOcpProof(PROOF);
     await vi.advanceTimersByTimeAsync(OCP_PROOF_WAIT_MS);
-    expect(await proof).toEqual({ kind: 'pending', retryAfterMs: null });
+    expect(await proof).toEqual({ kind: 'pending' });
   });
 });
 

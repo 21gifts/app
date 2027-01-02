@@ -46,6 +46,14 @@ async function pressSend(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 }
 
+/** Presses "Check again" under the payment the Send view shows. */
+async function checkAgain(page: Page): Promise<void> {
+  await page
+    .getByRole('region', { name: 'Send Bitcoin' })
+    .getByRole('button', { name: 'Check again' })
+    .click();
+}
+
 /** The shop's details with some fields replaced. */
 function changeDetails(shop: ShopStub, patch: Record<string, unknown>): void {
   const before = shop.details;
@@ -383,6 +391,7 @@ test('Function: settleOcpPayment — an unclear send is reported under its store
   await toShopConfirm(page, shop);
   await pressSend(page);
   await expect(page.getByText(SENDING)).toBeVisible();
+  await checkAgain(page);
   await expect(page.getByText(PAID)).toBeVisible();
   expect(shop.sends).toHaveLength(1);
   expect(shop.proofs.map((url) => url.searchParams.get('tx'))).toEqual([
@@ -450,6 +459,28 @@ test('Function: resumeOcpPayments — an app closed during the send still report
   shop.releaseSends();
 });
 
+test('Function: resumeOcpPayments — the same transfer is reported again when the app is back online', async ({
+  page,
+  context,
+}) => {
+  const shop = await stubShop(context);
+  shop.proof = () => shopError(503, 'PROOF_PENDING', 1);
+  await openPayerWallet(page);
+  await toShopConfirm(page, shop);
+  await pressSend(page);
+  await expect.poll(() => shop.proofs.length).toBe(1);
+  await expect(page.getByText(REPORTING)).toBeVisible();
+  await context.setOffline(true);
+  shop.proof = () => ({ body: { version: 2, status: 'OK' } });
+  await context.setOffline(false);
+  await expect(page.getByText(PAID)).toBeVisible();
+  expect(shop.proofs.map((url) => url.searchParams.get('tx'))).toEqual([
+    shop.sends[0]?.transferId,
+    shop.sends[0]?.transferId,
+  ]);
+  expect(shop.sends).toHaveLength(1);
+});
+
 test('Function: startedOcpPayment — a second tab shows the payment the first one is sending', async ({
   page,
   context,
@@ -484,6 +515,7 @@ test('Function: listenForOcpPayments — the end of a payment shows in the other
   const notice = second.getByRole('region', { name: 'Payments at shops' });
   await expect(notice.getByText(REPORTING)).toBeVisible();
   shop.proof = () => shopError(400, 'PROOF_REJECTED');
+  await checkAgain(page);
   await expect(notice.getByText(REFUSED)).toBeVisible();
   expect(shop.sends).toHaveLength(1);
 });
@@ -573,6 +605,10 @@ test('Function: OcpPaymentNotices — a payment still being checked shows on the
   const notice = page.getByRole('region', { name: 'Payments at shops' });
   await expect(notice.getByText(REPORTING)).toBeVisible();
   await expect(notice.getByRole('button', { name: 'Done' })).toHaveCount(0);
+  shop.proof = () => ({ body: { version: 2, status: 'OK' } });
+  await notice.getByRole('button', { name: 'Check again' }).click();
+  await expect(notice).toHaveCount(0);
+  expect(shop.sends).toHaveLength(1);
 });
 
 /** Opens the wallet with a payment in the store that ended without the shop's yes. */

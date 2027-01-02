@@ -7,6 +7,7 @@ import { useNumberFormat } from '@/components/NumberFormatProvider';
 import { Button } from '@/components/ui';
 import type { MessageKey } from '@/lib/messages';
 import { formatBitcoin } from '@/lib/stats-money';
+import { settleOcpPayment } from '@/lib/wallet/ocp-payment';
 import { updateOcpPayment, useOcpPaymentStore, type OcpPayment } from '@/stores/ocp-payment-store';
 import { useWalletStore } from '@/stores/wallet-store';
 
@@ -32,9 +33,9 @@ export interface OcpPaymentStatusProps {
 }
 
 /**
- * How a shop payment stands: one line for its state with an icon, and the
- * transfer number once the shop refused the payment or did not confirm it, so
- * the payer can show it there.
+ * How a shop payment stands: one line for its state with an icon, a button that
+ * looks again while the payment is open, and the transfer number once the shop
+ * refused the payment or did not confirm it, so the payer can show it there.
  *
  * @param props - The payment.
  * @returns The state.
@@ -61,6 +62,16 @@ export function OcpPaymentStatus({ payment }: OcpPaymentStatusProps): ReactEleme
         <p className="max-w-full text-center text-xs break-all text-app-muted select-all">
           {t('wallet.ocpTransfer', { id: payment.transferId })}
         </p>
+      ) : null}
+      {isOpen(payment) ? (
+        <Button
+          variant="secondary"
+          onClick={() => {
+            void settleOcpPayment(payment.transferId);
+          }}
+        >
+          {t('wallet.ocpCheckAgain')}
+        </Button>
       ) : null}
     </div>
   );

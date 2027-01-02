@@ -970,13 +970,13 @@ Pinned fixture (`?visual=send-ocp-confirm`, Playwright builds only). The confirm
 
 ### Variant: send-ocp-sending
 
-Pinned fixture (`?visual=send-ocp-sending`, Playwright builds only). While it is not known whether the payment left the wallet: the large **₿7'000** with **$7.00** under it, **Example Store**, a spinner, **Checking whether your payment went out. Do not pay again.**; **Done** at the bottom.
+Pinned fixture (`?visual=send-ocp-sending`, Playwright builds only). While it is not known whether the payment left the wallet: the large **₿7'000** with **$7.00** under it, **Example Store**, a spinner, **Checking whether your payment went out. Do not pay again.**, and **Check again**, which looks at once; **Done** at the bottom.
 
 ![21.gifts wallet send ocp sending](images/wallet-send-ocp-sending.png)
 
 ### Variant: send-ocp-reporting
 
-Pinned fixture (`?visual=send-ocp-reporting`, Playwright builds only). While the shop checks the transfer: the large **₿7'000** with **$7.00** under it, **Example Store**, a spinner, **Your payment was sent. The shop is checking it. You can close this.**; **Done** at the bottom.
+Pinned fixture (`?visual=send-ocp-reporting`, Playwright builds only). While the shop checks the transfer: the large **₿7'000** with **$7.00** under it, **Example Store**, a spinner, **Your payment was sent. The shop is checking it. You can close this.**, and **Check again**, which asks the shop at once; **Done** at the bottom.
 
 ![21.gifts wallet send ocp reporting](images/wallet-send-ocp-reporting.png)
 
@@ -1042,7 +1042,7 @@ Pinned fixture (`?visual=send-ocp-invalid`, Playwright builds only). After payme
 
 ### Variant: ocp-notice
 
-The ready wallet with a shop payment of an earlier visit that the shop refused: between the balance and the loans the card **Payments at shops** with **Example Store · ₿7'000**, a warning icon, **Your payment was sent, but the shop did not accept it. Do not pay again. Show the shop this transfer number.**, **Transfer number** with the transfer ID, and **Done**, which closes it for good. A payment the shop still checks shows there too, without **Done**.
+The ready wallet with a shop payment of an earlier visit that the shop refused: between the balance and the loans the card **Payments at shops** with **Example Store · ₿7'000**, a warning icon, **Your payment was sent, but the shop did not accept it. Do not pay again. Show the shop this transfer number.**, **Transfer number** with the transfer ID, and **Done**, which closes it for good. A payment the shop still checks shows there too, with **Check again** instead of **Done**.
 
 ![21.gifts wallet ocp notice](images/wallet-ocp-notice.png)
 
