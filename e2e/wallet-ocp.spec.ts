@@ -436,6 +436,8 @@ test('Function: settleOcpPayment — after a break the same transfer is reported
   await toShopConfirm(page, shop);
   await pressSend(page);
   await expect(page.getByText(REPORTING)).toBeVisible();
+  // The wallet opens this read only after the answer to its proof; before, nothing could break.
+  await expect.poll(() => shop.statusReads.some((proofs) => proofs > 0)).toBe(true);
   shop.proof = () => ({ body: { version: 2, status: 'OK' } });
   shop.breakStatus();
   await expect(page.getByText(PAID)).toBeVisible();

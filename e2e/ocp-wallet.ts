@@ -44,6 +44,8 @@ export interface ShopStub {
   scans: URL[];
   callbacks: URL[];
   proofs: URL[];
+  /** Per read of the status, in order: how many proofs had come when it was opened. */
+  statusReads: number[];
   /** Bodies of the sends, in order. */
   sends: { input: string; amountSats?: number; transferId: string }[];
 }
@@ -168,6 +170,7 @@ export async function stubShop(context: BrowserContext, own = false): Promise<Sh
     scans: [],
     callbacks: [],
     proofs: [],
+    statusReads: [],
     sends: [],
   };
 
@@ -177,6 +180,7 @@ export async function stubShop(context: BrowserContext, own = false): Promise<Sh
       const url = new URL(route.request().url());
       let answer: ShopAnswer;
       if (url.pathname.includes('/status/')) {
+        shop.statusReads.push(shop.proofs.length);
         // Held until the payment has a final status, as the draft allows.
         answer =
           shop.statusNow ??
