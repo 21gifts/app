@@ -190,8 +190,9 @@ test(
   async ({ page }) => {
     await page.goto('/fonds/tondo-fond');
     await expect(page.getByRole('heading', { name: 'Top up this Fond' })).toBeVisible();
+    // the totals come before the payments, whose rows say Received as well
     for (const total of ['Received', 'Paid out', 'Balance'])
-      await expect(page.getByText(total, { exact: true })).toBeVisible();
+      await expect(page.getByText(total, { exact: true }).first()).toBeVisible();
     await page.waitForLoadState('networkidle');
   },
 );

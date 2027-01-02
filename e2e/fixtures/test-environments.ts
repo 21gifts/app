@@ -196,8 +196,9 @@ const LEFT_OUT_HOSTS = new Map([
 ]);
 
 /**
- * Why a request of a page is left out on purpose, or null: a map library of another host, and the reports of errors and
- * traces, which would write. It is aborted before it leaves and has its line in the log, and it fails no test.
+ * Why a request of a page is left out on purpose, or null: a map library of another host, the reports of errors and
+ * traces, which would write, and the event stream of the Fond's payments: the guard hands on whole answers, and a stream
+ * has none. It is aborted before it leaves and has its line in the log, and it fails no test.
  * `POST /diagnostics` is not among them: a page sends it only after an uncaught error, which must fail the test.
  */
 export function leftOut(origin: string, method: string, url: string): string | null {
@@ -208,6 +209,8 @@ export function leftOut(origin: string, method: string, url: string): string | n
   if (library !== undefined) return `left out: ${library}, from another host`;
   if (target.origin === origin && method === 'POST' && target.pathname === '/monitoring')
     return 'left out: a report of an error or a trace';
+  if (target.origin === origin && /^\/fonds\/[^/]+\/payments\/events$/.test(target.pathname))
+    return 'left out: an event stream, which stays open';
   return null;
 }
 

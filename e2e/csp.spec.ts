@@ -175,7 +175,13 @@ for (const path of PUBLIC_PAGES) {
     expect(response?.headers()[ENFORCED]).toContain("'strict-dynamic'");
     await expect(page).toHaveURL(path);
     await expect(page.locator('main').first()).toBeVisible();
-    await page.waitForLoadState('networkidle');
+    if (path === '/fonds/tondo-fond') {
+      // Its event stream stays open, so the network never rests: the page is loaded once the stream has answered.
+      const payments = page.getByRole('region', { name: 'Payments' });
+      await expect(payments.getByRole('listitem').first()).toBeVisible();
+      await expect(payments.getByText('Checking for new payments…')).toHaveCount(0);
+      await expect(payments.getByRole('alert')).toHaveCount(0);
+    } else await page.waitForLoadState('networkidle');
     expect(await violations()).toEqual([]);
   });
 }
