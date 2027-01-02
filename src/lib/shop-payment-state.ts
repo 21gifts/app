@@ -18,7 +18,10 @@
  * | closed                | `Expired` with `ended`                      | leaves the page          |
  * | sats or payment other | an event for other sats or another payment  | leaves the page          |
  *
- * Any other pair of statuses is no event: it counts as `broken`.
+ * Any other pair of statuses is no event: it counts as `broken`. A payment on
+ * its way or ended shows that status at once, and beside it that the page checks
+ * the payment until the api compared it (`current`) and while the connection is
+ * broken.
  *
  * `—` leaves the state as it is. "Ours" is an event of the api that names the
  * charge (till) or the payment (payer) the page shows; for a charge, another
@@ -34,7 +37,7 @@
  * | told: paid                                | paid                               | paid                                  | paid                              | —    |
  * | told: closed unpaid                       | contradicted                       | contradicted (payer: replaced or closed) | as before it                   | —    |
  * | gone                                      | contradicted                       | contradicted                          | contradicted                      | —    |
- * | broken                                    | error, until the api tells         | nothing offered until the api tells   | —                                 | —    |
+ * | broken                                    | error, until the api tells         | nothing offered until the api tells   | checked until the api tells       | —    |
  * | link: this payment, these sats            | waits for the api to tell          | detail                                | dropped                           | —    |
  * | link: another payment, or other sats      | waits for the api to tell          | expired, followed on                  | dropped                           | —    |
  * | link: no payment                          | error                              | expired, followed on                  | dropped                           | —    |
@@ -96,9 +99,10 @@ export interface ShopPaymentState {
   /** Paid: nothing changes any more. */
   final: boolean;
   /**
-   * Whether the payment is known to be open now: the newest event said so after
-   * the api compared it with its sources, and the connection stands since. Only
-   * then may the page offer a way to pay.
+   * Whether `status` is known to hold now: the newest event said so after the
+   * api compared it with its sources, and the connection stands since. Until
+   * then the page says that it checks the payment, and only an open payment that
+   * is current may offer a way to pay.
    */
   current: boolean;
   /** The pay request whose methods can be used, or `null`. */
@@ -196,7 +200,7 @@ function onTold(state: ShopPaymentState, event: ShopPaymentTold): ShopPaymentSta
     payment: event.payment,
     status: event.status,
     final: event.final,
-    current: event.status === 'open' && !event.comparing,
+    current: !event.comparing,
   };
   if (event.status !== 'open') {
     return { ...told, request: null, invoice: null, error: null, read: null };

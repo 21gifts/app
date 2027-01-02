@@ -367,7 +367,7 @@ function ShopStickerIcon(): ReactElement {
  * Public LNURL payment page for one shop or member.
  *
  * @param props - Encoded LNURL from the `lightning` query parameter.
- * @returns Public payment chrome. A valid link shows the shop sticker, then the amount form or the active payment (locked sats, default fiat, and Pay). `nextShopPayment` decides what the page shows for a shop payment (an open till, or an entered amount through `POST /pay/:username/payment`) and what it reads next; its table names every case. The page shows that payment's bitcoin amount (a till charge shows the stored figure from `committedFiatFigure`, typed pair over the visitor snapshot, and the current spot when none was stored, not written back; an amount typed in fiat shows that typed figure; an amount typed in bitcoin shows bitcoin only), its invoice until that invoice's deadline, its status, and one line per available payment method with its assets and no amount; when the invoice cannot be read, or Lightning cannot pay right now, it says so with Try again in place of Pay and QR. The status comes over one open connection to the api, which names the charge or the payment, its sats and its state in one message: a status shows only for the charge and the sats on the page, also after a reload while a payment is accepted. The invoice, Pay, and the methods show only while the newest event says that the payment is open, after the api compared it with its sources, and while that connection stands; until then the page says that it checks the payment. An invoice goes before the page reads the pay link or the invoice again. An open till never mints. Only an entered amount for which the api opened no shop payment is minted with `POST /pay/:username/invoice`, and that invoice shows only when no till charge was pending right after the mint. Pay hands the invoice to the device's Bitcoin wallet app through a generic `lightning:` link. The invoice QR mounts only when one exists and the visitor is not a smartphone. An invalid link shows the gift glyph.
+ * @returns Public payment chrome. A valid link shows the shop sticker, then the amount form or the active payment (locked sats, default fiat, and Pay). `nextShopPayment` decides what the page shows for a shop payment (an open till, or an entered amount through `POST /pay/:username/payment`) and what it reads next; its table names every case. The page shows that payment's bitcoin amount (a till charge shows the stored figure from `committedFiatFigure`, typed pair over the visitor snapshot, and the current spot when none was stored, not written back; an amount typed in fiat shows that typed figure; an amount typed in bitcoin shows bitcoin only), its invoice until that invoice's deadline, its status, and one line per available payment method with its assets and no amount; when the invoice cannot be read, or Lightning cannot pay right now, it says so with Try again in place of Pay and QR. The status comes over one open connection to the api, which names the charge or the payment, its sats and its state in one message: a status shows only for the charge and the sats on the page, also after a reload while a payment is accepted. The invoice, Pay, and the methods show only while the newest event says that the payment is open, after the api compared it with its sources, and while that connection stands; until then the page says that it checks the payment, also beside a payment on its way or ended. A charge that runs out before the api told anything of its payment stays on the page as being checked until the api names the payment or says that there is none. An invoice goes before the page reads the pay link or the invoice again. An open till never mints. Only an entered amount for which the api opened no shop payment is minted with `POST /pay/:username/invoice`, and that invoice shows only when the mint's answer says that no till charge was involved (`charge: null`) and none is pending right after it. Pay hands the invoice to the device's Bitcoin wallet app through a generic `lightning:` link. The invoice QR mounts only when one exists and the visitor is not a smartphone. An invalid link shows the gift glyph.
  */
 export function PayLinkScreen({ lightning }: { lightning: string }): ReactElement {
   const { locale, t } = useTranslations();
@@ -490,8 +490,12 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
       setFormError(null);
       postingRef.current = false;
       setPosting(false);
-      // A payment the api named stays and is followed: a transfer made in time can still move it.
-      setShop((current) => (current?.payment === null ? null : current));
+      // The payment stays and is followed, also one the api has not named yet: it can have been
+      // accepted or paid while the connection was broken. Only the api says that there is none. A
+      // charge without an id has no events to wait for.
+      setShop((current) =>
+        current?.payment === null && (charge.id ?? '') === '' ? null : current,
+      );
     }
   }, [charge, chargeLive]);
 
@@ -681,9 +685,13 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
         setFormError('failed');
         return;
       }
-      const result = (await response.json()) as { pr: string; amountSats: number };
-      // A till that opened a charge for the same sats before the mint owns this BOLT11 beside the
-      // charge's own: show it only when no charge is pending now. A later charge cannot own it.
+      const result = (await response.json()) as {
+        pr: string;
+        amountSats: number;
+        charge?: string | null;
+      };
+      // A till's charge for the same sats can own this BOLT11, also one that was paid or cancelled
+      // since. Only the mint's own answer proves that none did; a charge pending now is shown.
       const after = await loadPayProfile(username, profile.origin);
       if (generationRef.current !== generation) {
         return;
@@ -694,6 +702,10 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
       }
       if (after.charge !== null) {
         setReloadNonce((nonce) => nonce + 1);
+        return;
+      }
+      if (result.charge !== null) {
+        setFormError('start');
         return;
       }
       setInvoice(result.pr);
@@ -752,7 +764,11 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
   const shopStatus = shown?.status ?? 'open';
   const shopOpen = shopStatus === 'open';
   // Something to pay is offered only while the api's newest word is that the payment is open.
-  const shopChecking = shown !== null && shopOpen && !shown.current;
+  // Every other state shows too while the api still compares it, with that it is being checked.
+  const shopChecking = shown !== null && !shown.final && !shown.current;
+  // The till's charge ran out before the api told anything of its payment.
+  const passed =
+    shop !== null && shop.payment === null && shop.leave === null && !chargeLive ? shop : null;
   const tillFailed =
     formError === 'failed' || (shop !== null && shop.payment === null && shop.error !== null);
   // Past its deadline the invoice is gone, also while a status read hangs; the payment stays and
@@ -817,9 +833,10 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
                 ) : isTill ? (
                   <ChargeFiat amountSats={shown.subject.sats} rateDay={rateDay} stored={null} />
                 ) : null}
-                <p role="status" className="text-center text-xs text-app-subtle">
-                  {t(shopChecking ? 'pay.checking' : shopStatusKey(shopStatus))}
-                </p>
+                <div role="status" className="text-center text-xs text-app-subtle">
+                  {shopChecking && shopOpen ? null : <p>{t(shopStatusKey(shopStatus))}</p>}
+                  {shopChecking ? <p>{t('pay.checking')}</p> : null}
+                </div>
                 {shopOpen ? (
                   <>
                     {shopError !== null ? (
@@ -891,6 +908,16 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
                     </div>
                   </>
                 ) : null}
+              </div>
+            ) : passed !== null ? (
+              <div className="flex w-full flex-col items-center gap-3">
+                <p className="text-center text-2xl font-semibold tabular-nums lining-nums text-app-fg">
+                  {formatBitcoin(passed.subject.sats, numberFormat)}
+                </p>
+                <ChargeFiat amountSats={passed.subject.sats} rateDay={rateDay} stored={charge} />
+                <p role="status" className="text-center text-xs text-app-subtle">
+                  {t('pay.checking')}
+                </p>
               </div>
             ) : paymentActive && activeSats !== null ? (
               <div className="flex w-full flex-col items-center gap-3">

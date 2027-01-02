@@ -278,7 +278,7 @@ describe('PayLinkScreen', () => {
       if (String(input).endsWith('/invoice')) {
         expect(init?.method).toBe('POST');
         expect(init?.body).toBe(JSON.stringify({ amountSats: 21 }));
-        return Response.json({ pr: 'lnbc210n1paylink', amountSats: 21 });
+        return Response.json({ pr: 'lnbc210n1paylink', amountSats: 21, charge: null });
       }
       return Response.json(profile);
     });
@@ -325,7 +325,7 @@ describe('PayLinkScreen', () => {
       }
       if (url.endsWith('/invoice')) {
         expect(init?.body).toBe(JSON.stringify({ amountSats: 1 }));
-        return Response.json({ pr: 'lnbc10n1paylink', amountSats: 1 });
+        return Response.json({ pr: 'lnbc10n1paylink', amountSats: 1, charge: null });
       }
       return Response.json(profile);
     });
@@ -432,7 +432,7 @@ describe('PayLinkScreen', () => {
     );
     mockFetch(async (input) => {
       if (String(input).endsWith('/invoice')) {
-        return Response.json({ pr: 'lnbc210n1paylink', amountSats: 21 });
+        return Response.json({ pr: 'lnbc210n1paylink', amountSats: 21, charge: null });
       }
       return Response.json(profile);
     });
@@ -484,7 +484,7 @@ describe('PayLinkScreen', () => {
     });
     view.rerender(<PayLinkScreen lightning={bob} />);
     expect(await screen.findByRole('heading', { name: 'Bob' })).toBeTruthy();
-    releaseInvoice(Response.json({ pr: 'lnbc210n1paylink', amountSats: 21 }));
+    releaseInvoice(Response.json({ pr: 'lnbc210n1paylink', amountSats: 21, charge: null }));
     await waitFor(() => {
       expect(screen.queryByRole('heading', { name: 'Ada Lovelace' })).toBeNull();
     });
@@ -503,7 +503,7 @@ describe('PayLinkScreen', () => {
           ok: true,
           json: () =>
             new Promise((resolve) => {
-              releaseJson = () => resolve({ pr: 'lnbc210n1paylink', amountSats: 21 });
+              releaseJson = () => resolve({ pr: 'lnbc210n1paylink', amountSats: 21, charge: null });
             }),
         } as Response;
       }
@@ -596,7 +596,7 @@ describe('PayLinkScreen', () => {
     expect(
       vi.mocked(fetch).mock.calls.filter((call) => String(call[0]).endsWith('/payment')).length,
     ).toBe(1);
-    release(Response.json({ pr: 'lnbc210n1paylink', amountSats: 21 }));
+    release(Response.json({ pr: 'lnbc210n1paylink', amountSats: 21, charge: null }));
     expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
     expect(document.querySelector('form')).toBeNull();
     expect(
@@ -874,7 +874,7 @@ describe('PayLinkScreen', () => {
     vi.spyOn(Date, 'now').mockReturnValue(start);
     mockFetch(async (input) => {
       if (String(input).endsWith('/invoice')) {
-        return Response.json({ pr: 'lnbc210n1paylink', amountSats: 21 });
+        return Response.json({ pr: 'lnbc210n1paylink', amountSats: 21, charge: null });
       }
       return Response.json(profile);
     });
@@ -2326,7 +2326,7 @@ describe('PayLinkScreen shop payment', () => {
         return Response.json({ error: 'Enter a whole number of sats' }, { status: 400 });
       }
       if (url.endsWith('/invoice')) {
-        return Response.json({ pr: 'lnbc210n1paylink', amountSats: 21 });
+        return Response.json({ pr: 'lnbc210n1paylink', amountSats: 21, charge: null });
       }
       return Response.json(profile);
     });
@@ -3071,7 +3071,7 @@ describe('PayLinkScreen ambiguous start', () => {
         return detailsAnswer();
       }
       if (url === '/pay/ada/invoice') {
-        return Response.json({ pr: 'lnbc210n1mint', amountSats: 21 });
+        return Response.json({ pr: 'lnbc210n1mint', amountSats: 21, charge: null });
       }
       return Response.json(profile);
     });
@@ -3113,7 +3113,7 @@ describe('PayLinkScreen ambiguous start', () => {
         return stablecoinUnavailable();
       }
       if (url === '/pay/bob/invoice') {
-        return Response.json({ pr: 'lnbc210n1bob', amountSats: 21 });
+        return Response.json({ pr: 'lnbc210n1bob', amountSats: 21, charge: null });
       }
       if (url.endsWith('/pay/bob')) {
         return Response.json({ name: 'Bob', username: 'bob', minSats: 1, maxSats: 100 });
@@ -3265,6 +3265,76 @@ describe('PayLinkScreen till payment', () => {
     expect(postedInvoice()).toBe(false);
   });
 
+  it.each([
+    ['accepted', 'On its way'],
+    ['ended', 'Ended'],
+  ])(
+    'says after a reload that it checks a payment that is %s, until the api compared it',
+    async (status, line) => {
+      vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+      tell = () => told(status, { comparing: true });
+      mockTill([nothingPending]);
+      renderWithLocale(<PayLinkScreen lightning={ADA} />);
+      expect(await screen.findByText(line)).toBeTruthy();
+      expect(screen.getByRole('status').textContent).toBe(`${line}Checking the payment…`);
+      expect(screen.queryByRole('button', PAY)).toBeNull();
+      await FakeEventSource.latest.emit(...told(status));
+      expect(screen.getByRole('status').textContent).toBe(line);
+      // A break leaves the state open to change again, until the next connection tells it.
+      await FakeEventSource.latest.emit('error');
+      expect(screen.getByRole('status').textContent).toBe(`${line}Checking the payment…`);
+      await FakeEventSource.latest.emit(...told('paid'));
+      expect(screen.getByRole('status').textContent).toBe('Paid ✓');
+    },
+  );
+
+  /** A till whose connection broke before the api told anything, and whose time then ran out. */
+  async function runOutUntold(profiles: object[]): Promise<void> {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    tell = () => null;
+    mockOpenShop(() => profiles.shift());
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    await waitFor(() => {
+      expect(connections()).toHaveLength(1);
+    });
+    await FakeEventSource.latest.emit('error');
+    expect(screen.getByRole('alert').textContent).toBe(FAILED);
+    now.mockReturnValue(FIXED + 300_001);
+    expect(await screen.findByText('Checking the payment…', {}, { timeout: 4_000 })).toBeTruthy();
+    expect(screen.getByText('₿21')).toBeTruthy();
+    expect(screen.queryByText(/left/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', TRY_AGAIN)).toBeNull();
+    expect(screen.queryByRole('button', PAY)).toBeNull();
+    expect(screen.queryByLabelText('Amount')).toBeNull();
+    // The same connection: the browser opens it again by itself.
+    expect(connections()).toHaveLength(1);
+    expect(FakeEventSource.latest.readyState).not.toBe(FakeEventSource.CLOSED);
+  }
+
+  it.each([
+    ['accepted', 'On its way'],
+    ['paid', 'Paid ✓'],
+  ])(
+    'shows a payment that was %s while the connection was broken and the till ran out',
+    async (status, line) => {
+      await runOutUntold([chargeProfile]);
+      await FakeEventSource.latest.emit(...told(status));
+      expect(screen.getByRole('status').textContent).toBe(line);
+      expect(screen.getByText('₿21')).toBeTruthy();
+      expect(screen.queryByLabelText('Amount')).toBeNull();
+      expect(postedInvoice()).toBe(false);
+    },
+  );
+
+  it('shows the amount form for a till that ran out once the api says that nobody paid it', async () => {
+    await runOutUntold([chargeProfile, profile]);
+    await FakeEventSource.latest.emit(...GONE);
+    expect(await screen.findByRole('button', { name: 'Continue' })).toBeTruthy();
+    expect(screen.queryByText('Checking the payment…')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('shows the same payment and its one invoice again after a reload while it is open', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(FIXED);
     mockTill([() => Response.json(shopPayLink())]);
@@ -3299,8 +3369,14 @@ describe('PayLinkScreen till payment', () => {
 describe('PayLinkScreen minted amount', () => {
   const QR = { name: 'Bitcoin invoice' };
 
-  /** An amount without a shop payment; `after` answers the profile read right after the mint. */
-  function mockMint(after: () => Response | Promise<Response>): () => number {
+  /**
+   * An amount without a shop payment; `after` answers the profile read right after the mint, and
+   * `involved` is what the mint says of a till charge.
+   */
+  function mockMint(
+    after: () => Response | Promise<Response>,
+    involved: { charge?: string | null } = { charge: null },
+  ): () => number {
     let profiles = 0;
     mockShopFetch(async (input) => {
       const url = String(input);
@@ -3308,7 +3384,7 @@ describe('PayLinkScreen minted amount', () => {
         return stablecoinUnavailable();
       }
       if (url === '/pay/ada/invoice') {
-        return Response.json({ pr: 'lnbc210n1mint', amountSats: 21 });
+        return Response.json({ pr: 'lnbc210n1mint', amountSats: 21, ...involved });
       }
       if (isAdaLink(url)) {
         return Response.json(shopPayLink());
@@ -3356,6 +3432,27 @@ describe('PayLinkScreen minted amount', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Could not create the invoice.');
     expect(screen.queryByRole('img', QR)).toBeNull();
     expect(screen.getByRole('button', { name: 'Continue' })).toBeTruthy();
+  });
+
+  it.each([
+    ['names a charge that was paid or cancelled during the mint', { charge: 'chg_1' }],
+    ['does not say whether a charge was involved', {}],
+  ])('shows no minted invoice when the mint %s', async (_name, involved) => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    const seen = watchTexts();
+    // The charge is closed again, so the profile names none.
+    const profiles = mockMint(() => Response.json(profile), involved);
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    await enterAmount();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'This payment could not be started. Try again.',
+    );
+    expect(profiles()).toBe(2);
+    expect(screen.queryByRole('img', QR)).toBeNull();
+    expect(seen().filter((text) => text.includes('left'))).toEqual([]);
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
   });
 
   it('drops the profile read after the mint once the page left the pay link', async () => {

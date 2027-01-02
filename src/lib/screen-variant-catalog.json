@@ -366,6 +366,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/pl:charge-passed",
+    "label": "/pl charge-passed",
+    "visual": "state-pl-charge-passed",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/pl:shop",
     "label": "/pl shop",
     "visual": "state-pl-shop",
@@ -441,6 +447,12 @@
     "id": "/pl:on-its-way",
     "label": "/pl on-its-way",
     "visual": "state-pl-on-its-way",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/pl:on-its-way-checking",
+    "label": "/pl on-its-way-checking",
+    "visual": "state-pl-on-its-way-checking",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {

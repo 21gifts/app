@@ -37,7 +37,7 @@
 
 ## Endpoint: POST /pay/[username]/invoice
 
-- **Purpose:** Proxies one exact-amount BOLT11 mint. Body `{ amountSats, comment? }`. Response `{ pr, amountSats, sparkInvoice }`. With a pending charge, `sparkInvoice` is a Spark invoice for that charge when `amountSats` is its amount. Without one, it is a Spark invoice for exactly `amountSats` to the member's verified wallet, carrying the message when one is sent. It is `null` when the api issues no Spark invoice.
+- **Purpose:** Proxies one exact-amount BOLT11 mint. Body `{ amountSats, comment? }`. Response `{ pr, amountSats, sparkInvoice, charge }`. `charge` is the id of the till charge that was involved in the mint, also when it was paid or cancelled meanwhile, and `null` when none was; the payment page shows the invoice only with `null`. With a pending charge, `sparkInvoice` is a Spark invoice for that charge when `amountSats` is its amount. Without one, it is a Spark invoice for exactly `amountSats` to the member's verified wallet, carrying the message when one is sent. It is `null` when the api issues no Spark invoice.
 - **Errors:** Upstream 400 for a bad amount, 404 when the person cannot be paid, 502 when the invoice cannot be created.
 - **Used by:** `PayLinkScreen` after **Continue** when the first answer of `POST /pay/[username]/payment` is 503 `stablecoin_unavailable` or a readable 4xx other than 409 `payment_open`, never for a till's charge and never after a call whose outcome stayed unknown; `fetchShopChargeInvoice` and `fetchMemberSparkInvoice` for the in-app wallet.
 - **Auth:** none.

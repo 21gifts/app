@@ -1803,6 +1803,7 @@ const server = http.createServer(async (req, res) => {
       pr: 'lnbc70u1shopcharge',
       amountSats,
       sparkInvoice: amountSats === 7_000 ? 'sparkrt1shopcharge' : null,
+      charge: 'pos-shop',
     });
     return;
   }
@@ -1826,6 +1827,7 @@ const server = http.createServer(async (req, res) => {
       pr: `lnbc${amountSats}n1alice`,
       amountSats,
       sparkInvoice: `sparkrt1alice${amountSats}${comment === '' ? '' : `-${encodeURIComponent(comment)}`}`,
+      charge: null,
     });
     return;
   }

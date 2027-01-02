@@ -352,7 +352,7 @@ describe('nextShopPayment: gone and broken', () => {
 });
 
 describe('nextShopPayment: what may be offered', () => {
-  const NOTHING_OFFERED = { current: false, methods: false, invoice: false };
+  const NOTHING_OFFERED = { current: true, methods: false, invoice: false };
   const HELD_BACK = { current: false, methods: true, invoice: true };
   const OFFERED = { current: true, methods: true, invoice: true };
 
@@ -373,6 +373,19 @@ describe('nextShopPayment: what may be offered', () => {
     expect(offer(nextShopPayment(comparing, told('open')))).toEqual(OFFERED);
     expect(offer(nextShopPayment(comparing, told('accepted')))).toEqual(NOTHING_OFFERED);
   });
+
+  it.each(['accepted', 'ended'] as const)(
+    'knows %s as being checked until the api compared it, and again after a break',
+    (status) => {
+      for (const state of [till(), payer(), ...[...OPEN, ...MOVED].map(([, one]) => one())]) {
+        const comparing = nextShopPayment(state, told(status, { comparing: true }));
+        expect(comparing).toMatchObject({ status, current: false, request: null, invoice: null });
+        const compared = nextShopPayment(comparing, told(status));
+        expect(compared).toEqual({ ...comparing, current: true });
+        expect(nextShopPayment(compared, BROKEN)).toEqual(comparing);
+      }
+    },
+  );
 
   it.each(OPEN)(
     'holds the invoice of %s back after a break until a current event',
