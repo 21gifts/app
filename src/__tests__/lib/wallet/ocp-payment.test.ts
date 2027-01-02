@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  checkOcpStatusHold,
   fetchOcpDetails,
   fetchOcpPayRequest,
   sendOcpProof,
@@ -37,6 +38,7 @@ import {
 import { useWalletStore } from '@/stores/wallet-store';
 
 vi.mock('@/lib/open-crypto-pay', () => ({
+  checkOcpStatusHold: vi.fn(),
   fetchOcpPayRequest: vi.fn(),
   fetchOcpDetails: vi.fn(),
   sendOcpProof: vi.fn(),
@@ -78,7 +80,7 @@ function details(patch: Partial<OcpDetails> = {}): OcpDetails {
     expiresAtMs: Date.parse('2999-01-01T00:00:00.000Z'),
     input: 'spark1shop',
     proofUrl: 'https://pay.example/tx',
-    statusUrl: null,
+    statusUrl: 'https://pay.example/status/p1',
     ...patch,
   };
 }
@@ -177,8 +179,14 @@ function held<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   return { promise, resolve };
 }
 
+/** A successful read of the wallet, as after a sync, and also after one that failed. */
 function syncWallet(): void {
   useWalletStore.setState((state) => ({ syncCount: state.syncCount + 1 }));
+}
+
+/** The SDK reports a finished sync that began after `throughMs`. */
+function reportSynced(throughMs = Date.now()): void {
+  useWalletStore.getState().setSynced(throughMs);
 }
 
 /** Web Locks of one browser, shared by every tab of a test. */
@@ -216,8 +224,14 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-09-24T12:00:00.000Z'));
   window.localStorage.clear();
   useOcpPaymentStore.setState({ payments: [] });
-  useWalletStore.setState({ status: 'ready', identityPubkey: WALLET, syncCount: 0 });
+  useWalletStore.setState({
+    status: 'ready',
+    identityPubkey: WALLET,
+    syncCount: 0,
+    syncedThroughMs: null,
+  });
   stubLocks();
+  vi.mocked(checkOcpStatusHold).mockReset().mockResolvedValue('held');
   vi.mocked(fetchOcpPayRequest).mockReset().mockResolvedValue({ kind: 'none' });
   vi.mocked(fetchOcpDetails).mockReset().mockResolvedValue({ kind: 'timeout' });
   vi.mocked(sendOcpProof).mockReset().mockResolvedValue({ kind: 'accepted' });
@@ -315,6 +329,41 @@ describe('getOcpDetails', () => {
     expect(await ask()).toEqual({ kind: 'details', details: details() });
     expect(fetchOcpDetails).toHaveBeenCalledWith(request(), 'Spark');
     expect(fetchOcpPayRequest).not.toHaveBeenCalled();
+  });
+
+  it('takes Spark off when the shop names no status URL or does not hold the read', async () => {
+    vi.mocked(fetchOcpDetails).mockResolvedValue({
+      kind: 'details',
+      details: details({ statusUrl: null }),
+    });
+    expect(await ask()).toEqual({ kind: 'method' });
+    expect(checkOcpStatusHold).not.toHaveBeenCalled();
+    vi.mocked(fetchOcpDetails).mockResolvedValue({ kind: 'details', details: details() });
+    vi.mocked(checkOcpStatusHold).mockResolvedValue('notHeld');
+    expect(await ask()).toEqual({ kind: 'method' });
+    expect(checkOcpStatusHold).toHaveBeenCalledWith(
+      'https://pay.example/status/p1',
+      expect.any(AbortSignal),
+    );
+  });
+
+  it.each([
+    ['Completed', 'ocpEnded'],
+    ['Cancelled', 'ocpEnded'],
+    ['Expired', 'ocpExpired'],
+  ] as const)('ends when the status is already %s', async (status, alert) => {
+    vi.mocked(fetchOcpDetails).mockResolvedValue({ kind: 'details', details: details() });
+    vi.mocked(checkOcpStatusHold).mockResolvedValue(status);
+    expect(await ask()).toEqual({ kind: 'alert', error: alert });
+  });
+
+  it('gives Lightning without a status read, because the wallet itself knows its end', async () => {
+    const lightning = details({ method: 'Lightning', proofUrl: null, statusUrl: null });
+    vi.mocked(fetchOcpDetails).mockResolvedValue({ kind: 'details', details: lightning });
+    expect(
+      await getOcpDetails(PAY_URL, request(), 'Lightning', new AbortController().signal),
+    ).toEqual({ kind: 'details', details: lightning });
+    expect(checkOcpStatusHold).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -569,6 +618,68 @@ describe('settleOcpPayment with a transfer that left', () => {
     expect(sendOcpProof).toHaveBeenCalledTimes(2);
   });
 
+  it('sends the same proof again when the broken status read stands again', async () => {
+    vi.mocked(sendOcpProof).mockResolvedValueOnce({ kind: 'pending' });
+    const payment = keep({ statusUrl: 'https://pay.example/status/broken' });
+    await settleOcpPayment(payment.transferId);
+    const provider = vi.mocked(waitOcpStatus).mock.calls[0]?.[2];
+    expect(provider).toMatchObject({ holds: true, failures: 0 });
+    provider?.onReconnect?.();
+    await flush();
+    expect(sendOcpProof).toHaveBeenCalledTimes(2);
+    expect(stateOf(payment.transferId)).toBe('accepted');
+  });
+
+  it('sends a proof without an answer again by itself, each time after a longer pause', async () => {
+    vi.mocked(sendOcpProof)
+      .mockResolvedValueOnce({ kind: 'lost' })
+      .mockResolvedValueOnce({ kind: 'lost' })
+      .mockResolvedValueOnce({ kind: 'pending' });
+    const payment = keep({ statusUrl: 'https://pay.example/status/lost' });
+    await settleOcpPayment(payment.transferId);
+    for (const failures of [1, 2, 0]) {
+      expect(vi.mocked(waitOcpStatus).mock.lastCall?.[2]).toMatchObject({ failures });
+      expect(stateOf(payment.transferId)).toBe('sent');
+      vi.mocked(waitOcpStatus).mock.lastCall?.[2].onReconnect?.();
+      await flush();
+    }
+    const calls = vi.mocked(sendOcpProof).mock.calls;
+    expect(calls).toHaveLength(4);
+    expect(new Set(calls.map((call) => JSON.stringify(call[0]))).size).toBe(1);
+    expect(stateOf(payment.transferId)).toBe('accepted');
+  });
+
+  it('goes on after a final status when the proof that followed it got no answer', async () => {
+    vi.mocked(sendOcpProof)
+      .mockResolvedValueOnce({ kind: 'pending' })
+      .mockResolvedValueOnce({ kind: 'lost' });
+    vi.mocked(waitOcpStatus).mockResolvedValue('Completed');
+    const payment = keep({ statusUrl: 'https://pay.example/status/final-lost' });
+    await settleOcpPayment(payment.transferId);
+    await flush();
+    expect(waitOcpStatus).toHaveBeenCalledTimes(2);
+    expect(sendOcpProof).toHaveBeenCalledTimes(3);
+    expect(stateOf(payment.transferId)).toBe('accepted');
+  });
+
+  it('keeps the held status URL when new details name none', async () => {
+    const statusUrl = 'https://pay.example/status/kept';
+    const payment = keep({ statusUrl });
+    vi.mocked(fetchOcpPayRequest).mockResolvedValue({
+      kind: 'request',
+      request: request({ payment: payment.payment }),
+    });
+    vi.mocked(fetchOcpDetails).mockResolvedValue({
+      kind: 'details',
+      details: details({ statusUrl: null }),
+    });
+    vi.mocked(sendOcpProof)
+      .mockResolvedValueOnce({ kind: 'refused', code: 'PROOF_REJECTED' })
+      .mockResolvedValueOnce({ kind: 'pending' });
+    await settleOcpPayment(payment.transferId);
+    expect(vi.mocked(waitOcpStatus).mock.lastCall?.[0]).toBe(statusUrl);
+  });
+
   it('stops fifteen minutes after the send and says that the shop did not confirm', async () => {
     vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending' });
     const payment = keep();
@@ -748,15 +859,67 @@ describe('settleOcpPayment with an unclear send', () => {
     await vi.advanceTimersByTimeAsync(OCP_PROOF_WINDOW_MS);
     expect(stateOf(payment.transferId)).toBe('sending');
     expect(startedOcpPayment(payment.payment)).not.toBeNull();
-    await settleOcpPayment(payment.transferId);
+    reportSynced();
+    await flush();
     expect(stateOf(payment.transferId)).toBe('unsent');
     expect(sendOcpProof).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an unclear send unclear after failed syncs, although the wallet answers every read', async () => {
+    const payment = keep({ state: 'sending', startedAt: Date.now() - OCP_PROOF_WINDOW_MS });
+    // Each look reads the wallet, and the SDK answers although its sync failed.
+    await settleOcpPayment(payment.transferId);
+    await settleOcpPayment(payment.transferId);
+    syncWallet();
+    await flush();
+    expect(useWalletStore.getState().syncCount).toBe(3);
+    expect(getWalletPayment).toHaveBeenCalledTimes(3);
+    expect(stateOf(payment.transferId)).toBe('sending');
+    expect(startedOcpPayment(payment.payment)).not.toBeNull();
+    reportSynced();
+    await flush();
+    expect(stateOf(payment.transferId)).toBe('unsent');
+  });
+
+  it('counts only a sync since the look that began fifteen minutes after the send', async () => {
+    const payment = keep({ state: 'sending', startedAt: Date.now() - OCP_PROOF_WINDOW_MS });
+    // Reported before the look.
+    reportSynced();
+    await settleOcpPayment(payment.transferId);
+    syncWallet();
+    await flush();
+    expect(stateOf(payment.transferId)).toBe('sending');
+    // Ended since the look, but may have begun before the transfer left.
+    reportSynced(payment.startedAt + OCP_PROOF_WINDOW_MS - 1);
+    await flush();
+    expect(stateOf(payment.transferId)).toBe('sending');
+    // A dropped connection takes its report along.
+    useWalletStore.setState({ syncedThroughMs: null });
+    await flush();
+    expect(stateOf(payment.transferId)).toBe('sending');
+    reportSynced(payment.startedAt + OCP_PROOF_WINDOW_MS);
+    await flush();
+    expect(stateOf(payment.transferId)).toBe('unsent');
+  });
+
+  it('leaves the end another tab stored as it is when a finished sync finds nothing', async () => {
+    const payment = keep({ state: 'sending', startedAt: Date.now() - OCP_PROOF_WINDOW_MS });
+    await settleOcpPayment(payment.transferId);
+    window.localStorage.setItem(
+      OCP_PAYMENTS_KEY,
+      JSON.stringify([{ ...payment, state: 'accepted' }]),
+    );
+    reportSynced();
+    await flush();
+    expect(stateOf(payment.transferId)).toBe('accepted');
   });
 
   it('reads the not-found of the SDK also when it is thrown as text', async () => {
     const payment = keep({ state: 'sending', startedAt: Date.now() - OCP_PROOF_WINDOW_MS });
     vi.mocked(getWalletPayment).mockRejectedValue(notFoundText(payment.transferId));
     await settleOcpPayment(payment.transferId);
+    reportSynced();
+    await flush();
     expect(stateOf(payment.transferId)).toBe('unsent');
   });
 
@@ -777,6 +940,8 @@ describe('settleOcpPayment with an unclear send', () => {
     expect(stateOf(payment.transferId)).toBe('sending');
     await vi.advanceTimersByTimeAsync(OCP_PROOF_WINDOW_MS);
     await settleOcpPayment(payment.transferId);
+    reportSynced();
+    await flush();
     expect(stateOf(payment.transferId)).toBe('sending');
     expect(startedOcpPayment(payment.payment)).not.toBeNull();
     // The list can be read again and holds the payment.
@@ -862,19 +1027,17 @@ describe('settleOcpPayment with an unclear send', () => {
       (): void => {
         useWalletStore.setState({ status: 'ready', identityPubkey: 'another wallet' });
       },
-      (): void => {
-        useWalletStore.setState({ identityPubkey: WALLET });
-        vi.mocked(refreshWallet).mockResolvedValue(undefined);
-      },
     ]) {
       closed();
       const payment = keep({ state: 'sending', method: 'Lightning', proofUrl: null });
+      const late = keep({ state: 'sending', startedAt: Date.now() - OCP_PROOF_WINDOW_MS });
       await settleOcpPayment(payment.transferId);
+      await settleOcpPayment(late.transferId);
+      reportSynced();
+      await flush();
       expect(stateOf(payment.transferId)).toBe('sending');
+      expect(stateOf(late.transferId)).toBe('sending');
     }
-    const late = keep({ state: 'sending', startedAt: Date.now() - OCP_PROOF_WINDOW_MS });
-    await settleOcpPayment(late.transferId);
-    expect(stateOf(late.transferId)).toBe('sending');
     expect(getWalletPayment).not.toHaveBeenCalled();
   });
 });

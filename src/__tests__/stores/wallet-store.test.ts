@@ -88,6 +88,19 @@ describe('useWalletStore', () => {
     expect(useWalletStore.getState().syncCount).toBe(before + 2);
   });
 
+  it('setSynced records a finished sync; a read keeps it and the end of the connection clears it', () => {
+    const { setSynced, setReady, setKept, setConnecting, setError, reset } =
+      useWalletStore.getState();
+    for (const clear of [setConnecting, setError, reset]) {
+      setSynced(1_700_000_000_000);
+      setKept(21_000);
+      setReady(21_000, IDENTITY);
+      expect(useWalletStore.getState().syncedThroughMs).toBe(1_700_000_000_000);
+      clear();
+      expect(useWalletStore.getState().syncedThroughMs).toBeNull();
+    }
+  });
+
   it('setError clears balance fields', () => {
     process.env.NEXT_PUBLIC_BREEZ_API_KEY = 'test-breez-api-key';
     useWalletStore.getState().reset();

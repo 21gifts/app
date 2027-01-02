@@ -1686,7 +1686,9 @@ export function useWalletSend(): UseWalletSendResult {
     );
     const controller = new AbortController();
     if (watched.statusUrl !== null) {
-      void waitOcpStatus(watched.statusUrl, controller.signal).then((final) => {
+      // Spark is only offered with a held status read (`getOcpDetails`).
+      const provider = { holds: watched.method === 'Spark' };
+      void waitOcpStatus(watched.statusUrl, controller.signal, provider).then((final) => {
         if (final !== null && !controller.signal.aborted) {
           end(final === 'Expired' ? 'ocpExpired' : 'ocpEnded');
         }

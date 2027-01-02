@@ -2147,6 +2147,35 @@ describe('kept balance while the wallet still syncs', () => {
     off();
   });
 
+  it('tells how far the list is complete only when the SDK reports a finished sync', async () => {
+    const through = (): number | null => useWalletStore.getState().syncedThroughMs;
+    const openedAtMs = Date.now();
+    const { loadSdk, listeners } = createFakeSdk();
+    await connectWallet(loadSdk);
+    await vi.advanceTimersByTimeAsync(5_000);
+    // The SDK answers a synced read also after a sync that failed: no report, nothing is complete.
+    const reads = useWalletStore.getState().syncCount;
+    await refreshWallet({ ensureSynced: true, ignoreFailure: true });
+    expect(useWalletStore.getState().syncCount).toBe(reads + 1);
+    expect(through()).toBeNull();
+    // The first sync began after the open, each later one after the report before it.
+    listeners[0]?.({ type: 'synced' });
+    expect(through()).toBe(openedAtMs);
+    const firstAtMs = Date.now();
+    await vi.advanceTimersByTimeAsync(60_000);
+    listeners[0]?.({ type: 'synced' });
+    expect(through()).toBe(firstAtMs);
+    await disconnectWallet();
+    expect(through()).toBeNull();
+    const reopenedAtMs = Date.now();
+    const next = createFakeSdk();
+    // The kept wallet waits for its first sync, so the open itself is not awaited.
+    void connectWallet(next.loadSdk);
+    await vi.advanceTimersByTimeAsync(1_000);
+    next.listeners[0]?.({ type: 'synced' });
+    expect(through()).toBe(reopenedAtMs);
+  });
+
   it('fails and reconnects when no sync succeeds after the read answered without one', async () => {
     keep(IDENTITY);
     const { loadSdk, connect, connection, endSyncUnsynced } = syncingSdk(21_000);

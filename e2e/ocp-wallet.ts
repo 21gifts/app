@@ -31,6 +31,10 @@ export interface ShopStub {
   proof: () => ShopAnswer;
   /** Answers every held read of the status, now and from now on. */
   finish: (status: 'Completed' | 'Cancelled' | 'Expired') => void;
+  /** Answers a read of the status at once while set, instead of holding it. */
+  statusNow: ShopAnswer | null;
+  /** Breaks every held read of the status, as a restart of the shop's server does. */
+  breakStatus: () => void;
   /** Whether the wallet reports each send as sent; else its result stays unclear. */
   sendIsClear: boolean;
   /** Holds every send until {@link ShopStub.releaseSends}. */
@@ -95,6 +99,7 @@ export async function stubShop(context: BrowserContext, own = false): Promise<Sh
     ? 'https://21.gifts/.well-known/lnurlp/ada'
     : 'https://shop.example/api/scan/42';
   const status = held<string>();
+  let statusBreak = held<void>();
   let sendGate = Promise.resolve();
   let openGate: () => void = () => undefined;
   const soon = (): string => new Date(Date.now() + 120_000).toISOString();
@@ -144,6 +149,12 @@ export async function stubShop(context: BrowserContext, own = false): Promise<Sh
     }),
     proof: () => ({ body: { version: 2, status: 'OK' } }),
     finish: status.resolve,
+    statusNow: null,
+    breakStatus: () => {
+      const broken = statusBreak;
+      statusBreak = held<void>();
+      broken.resolve();
+    },
     sendIsClear: true,
     holdSends: () => {
       const gate = held<void>();
@@ -166,7 +177,12 @@ export async function stubShop(context: BrowserContext, own = false): Promise<Sh
       let answer: ShopAnswer;
       if (url.pathname.includes('/status/')) {
         // Held until the payment has a final status, as the draft allows.
-        answer = { body: { version: 2, status: await status.promise } };
+        answer =
+          shop.statusNow ??
+          (await Promise.race([
+            status.promise.then((final) => ({ body: { version: 2, status: final } })),
+            statusBreak.promise.then(() => ({ status: 502, body: {} })),
+          ]));
       } else if (url.pathname.includes('/tx/')) {
         shop.proofs.push(url);
         answer = shop.proof();

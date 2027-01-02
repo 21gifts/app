@@ -379,6 +379,72 @@ test('Function: waitOcpStatus — a payment settled by someone else closes the c
   expect(shop.sends).toEqual([]);
 });
 
+test('Function: waitOcpStatus — a broken status read is opened again and still closes the confirm step', async ({
+  page,
+  context,
+}) => {
+  const shop = await stubShop(context);
+  await openPayerWallet(page);
+  await toShopConfirm(page, shop);
+  shop.breakStatus();
+  // The payment ends while no read is open.
+  shop.finish('Cancelled');
+  await expect(alertOf(page, ENDED)).toBeVisible();
+  expect(shop.sends).toEqual([]);
+});
+
+test('Function: checkOcpStatusHold — a shop that does not hold the status read is paid over Lightning only', async ({
+  page,
+  context,
+}) => {
+  const shop = await stubShop(context);
+  shop.statusNow = { body: { version: 2, status: 'Pending' } };
+  await openPayerWallet(page);
+  await enterCode(page, shop.code);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(
+    alertOf(page, 'This way to pay is not available right now. Choose the other one.'),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Spark (BTC)' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('With Lightning (BTC)')).toBeVisible();
+  expect(shop.sends).toEqual([]);
+});
+
+test('Function: getOcpDetails — a shop that names no status URL is paid over Lightning only', async ({
+  page,
+  context,
+}) => {
+  const shop = await stubShop(context);
+  changeDetails(shop, { statusUrl: null });
+  await openPayerWallet(page);
+  await enterCode(page, shop.code);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(
+    alertOf(page, 'This way to pay is not available right now. Choose the other one.'),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Spark (BTC)' })).toHaveCount(0);
+});
+
+test('Function: settleOcpPayment — after a break the same transfer is reported again without the payer', async ({
+  page,
+  context,
+}) => {
+  const shop = await stubShop(context);
+  shop.proof = () => shopError(503, 'PROOF_PENDING', 1);
+  await openPayerWallet(page);
+  await toShopConfirm(page, shop);
+  await pressSend(page);
+  await expect(page.getByText(REPORTING)).toBeVisible();
+  shop.proof = () => ({ body: { version: 2, status: 'OK' } });
+  shop.breakStatus();
+  await expect(page.getByText(PAID)).toBeVisible();
+  expect(new Set(shop.proofs.map((url) => url.searchParams.get('tx')))).toEqual(
+    new Set([shop.sends[0]?.transferId]),
+  );
+  expect(shop.sends).toHaveLength(1);
+});
+
 test('Function: settleOcpPayment — an unclear send is reported under its stored number, never sent again', async ({
   page,
   context,

@@ -3755,7 +3755,9 @@ describe('useWalletSend shop payment', () => {
         }),
       );
       const result = await toConfirm();
-      expect(waitOcpStatus).toHaveBeenCalledWith('https://21.gifts/s', expect.any(AbortSignal));
+      expect(waitOcpStatus).toHaveBeenCalledWith('https://21.gifts/s', expect.any(AbortSignal), {
+        holds: true,
+      });
       await act(async () => {
         tell(final);
       });
@@ -3765,10 +3767,14 @@ describe('useWalletSend shop payment', () => {
     it('stays open when the status cannot be followed, and stops following on Cancel', async () => {
       offer();
       confirmable();
-      vi.mocked(getOcpDetails).mockResolvedValue(details({ statusUrl: 'https://21.gifts/s' }));
+      vi.mocked(getOcpDetails).mockResolvedValue(
+        details({ method: 'Lightning', proofUrl: null, statusUrl: 'https://21.gifts/s' }),
+      );
       vi.mocked(waitOcpStatus).mockResolvedValue(null);
       const result = await toConfirm();
       expect(result.current.state.step).toBe('confirm');
+      // Only Spark was checked for a held status read.
+      expect(vi.mocked(waitOcpStatus).mock.lastCall?.[2]).toEqual({ holds: false });
       act(() => {
         result.current.cancel();
       });

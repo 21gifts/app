@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bolt11, sparkAddress } from '@/__tests__/ocp-fixture';
 import {
+  checkOcpStatusHold,
   fetchOcpDetails,
   fetchOcpInvoice,
   fetchOcpPayRequest,
@@ -461,7 +462,7 @@ describe('sendOcpProof', () => {
     );
   });
 
-  it('reads a 4xx as refused for good and everything else as not decided yet', async () => {
+  it('reads a 4xx as refused for good, and tells an undecided answer from none', async () => {
     const answer = (status: number, body: object): void => {
       stubFetch(async () => Response.json(body, { status }));
     };
@@ -472,29 +473,66 @@ describe('sendOcpProof', () => {
     answer(503, { version: 2, code: 'PROOF_PENDING', retryAfter: 3 });
     expect(await sendOcpProof(PROOF)).toEqual({ kind: 'pending' });
     answer(200, { status: 'OK' });
-    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'pending' });
+    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'lost' });
+    answer(502, {});
+    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'lost' });
   });
 
-  it('counts a lost or missing answer as not decided yet', async () => {
+  it('tells that no answer came', async () => {
     stubFetch(async () => {
       throw new Error('offline');
     });
-    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'pending' });
+    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'lost' });
     vi.useFakeTimers();
     stubFetch(noAnswer);
     const proof = sendOcpProof(PROOF);
     await vi.advanceTimersByTimeAsync(OCP_PROOF_WAIT_MS);
-    expect(await proof).toEqual({ kind: 'pending' });
+    expect(await proof).toEqual({ kind: 'lost' });
+  });
+});
+
+const STATUS_URL = 'https://pay.example/status/p1';
+
+function status(value: string): Response {
+  return Response.json({ version: 2, status: value });
+}
+
+describe('checkOcpStatusHold', () => {
+  it('says held once the read was open for a second, and ends that read', async () => {
+    vi.useFakeTimers();
+    const mock = stubFetch(noAnswer);
+    const check = checkOcpStatusHold(STATUS_URL, new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await check).toBe('held');
+    expect(String(mock.mock.calls[0]?.[0])).toBe(`${STATUS_URL}?wait=25`);
+    expect(mock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  });
+
+  it.each([
+    ['an open status at once', async () => status('Pending'), 'notHeld'],
+    ['an error', async () => new Response('', { status: 502 }), 'notHeld'],
+    ['an unreadable answer', async () => Response.json({ status: 'Pending' }), 'notHeld'],
+    ['a final status', async () => status('Expired'), 'Expired'],
+  ])('reads %s', async (_label, answer, expected) => {
+    stubFetch(answer);
+    expect(await checkOcpStatusHold(STATUS_URL, new AbortController().signal)).toBe(expected);
+  });
+
+  it('ends with its signal', async () => {
+    stubFetch(noAnswer);
+    const controller = new AbortController();
+    const check = checkOcpStatusHold(STATUS_URL, controller.signal);
+    controller.abort();
+    expect(await check).toBe('notHeld');
   });
 });
 
 describe('waitOcpStatus', () => {
-  const STATUS_URL = 'https://pay.example/status/p1';
-  const status = (value: string): Response => Response.json({ version: 2, status: value });
+  const HOLDS = { holds: true };
 
   it.each(['Completed', 'Cancelled', 'Expired'])('gives the final status %s', async (final) => {
     const mock = stubFetch(async () => status(final));
-    expect(await waitOcpStatus(STATUS_URL, new AbortController().signal)).toBe(final);
+    expect(await waitOcpStatus(STATUS_URL, new AbortController().signal, HOLDS)).toBe(final);
     expect(String(mock.mock.calls[0]?.[0])).toBe(`${STATUS_URL}?wait=25`);
   });
 
@@ -512,34 +550,110 @@ describe('waitOcpStatus', () => {
       }
       return asked === 2 ? noAnswer(init) : Promise.resolve(status('Completed'));
     });
-    const wait = waitOcpStatus(STATUS_URL, new AbortController().signal);
-    await vi.advanceTimersByTimeAsync(25_000 + OCP_STATUS_WAIT_MS);
+    // Not known to hold: the first held answer shows that it does.
+    const wait = waitOcpStatus(STATUS_URL, new AbortController().signal, { holds: false });
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(asked).toBe(2);
+    await vi.advanceTimersByTimeAsync(OCP_STATUS_WAIT_MS + 1_000);
     expect(await wait).toBe('Completed');
     expect(asked).toBe(3);
   });
 
-  it('stops at a provider that does not hold, an error, and an answer it cannot read', async () => {
-    for (const answer of [
-      async () => status('Pending'),
-      async () => Response.json({ version: 2, code: 'UNKNOWN_LINK' }, { status: 404 }),
-      async () => Response.json({ status: 'Completed' }),
+  it('stops at a first answer that was not held when the provider is not known to hold', async () => {
+    const mock = stubFetch(async () => status('Pending'));
+    const signal = new AbortController().signal;
+    expect(await waitOcpStatus(STATUS_URL, signal, { holds: false })).toBeNull();
+    expect(mock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a 502', async () => new Response('Bad gateway', { status: 502 })],
+    ['a 503 of the shop', async () => Response.json({ version: 2 }, { status: 503 })],
+    ['a 404 during a restart', async () => new Response('', { status: 404 })],
+    ['an unreadable answer', async () => Response.json({ status: 'Completed' })],
+    ['a held read let go at once', async () => status('Pending')],
+    [
+      'no connection',
       async () => {
         throw new Error('offline');
       },
-    ]) {
-      const mock = stubFetch(answer);
-      expect(await waitOcpStatus(STATUS_URL, new AbortController().signal)).toBeNull();
-      expect(mock).toHaveBeenCalledTimes(1);
-    }
+    ],
+  ])(
+    'opens the read again by itself after %s, and learns what it missed',
+    async (_label, broken) => {
+      vi.useFakeTimers();
+      let answer: () => Promise<Response> = broken;
+      const mock = stubFetch(() => answer());
+      const wait = waitOcpStatus(STATUS_URL, new AbortController().signal, HOLDS);
+      // Tried at once, then after 1, 2, 4, 5, and 5 seconds.
+      for (const [index, pauseMs] of [0, 1_000, 2_000, 4_000, 5_000, 5_000].entries()) {
+        await vi.advanceTimersByTimeAsync(Math.max(pauseMs - 1, 0));
+        expect(mock).toHaveBeenCalledTimes(index === 0 ? 1 : index);
+        await vi.advanceTimersByTimeAsync(Math.min(pauseMs, 1));
+        expect(mock).toHaveBeenCalledTimes(index + 1);
+      }
+      answer = async () => status('Completed');
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await wait).toBe('Completed');
+    },
+  );
+
+  it('tries again at once when the device is back online', async () => {
+    vi.useFakeTimers();
+    const mock = stubFetch(async () => {
+      throw new Error('offline');
+    });
+    const wait = waitOcpStatus(STATUS_URL, new AbortController().signal, HOLDS);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mock).toHaveBeenCalledTimes(1);
+    const online = stubFetch(async () => status('Cancelled'));
+    window.dispatchEvent(new Event('online'));
+    expect(await wait).toBe('Cancelled');
+    expect(online).toHaveBeenCalledTimes(1);
   });
 
-  it('ends with its signal', async () => {
-    const mock = stubFetch(noAnswer);
+  it('tells once per break that the read stands again, and starts after a pause when told so', async () => {
+    vi.useFakeTimers();
+    const onReconnect = vi.fn();
     const controller = new AbortController();
-    const wait = waitOcpStatus(STATUS_URL, controller.signal);
+    const mock = stubFetch(noAnswer);
+    const wait = waitOcpStatus(STATUS_URL, controller.signal, {
+      holds: true,
+      failures: 2,
+      onReconnect,
+    });
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(mock).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1 + 999);
+    expect(onReconnect).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(onReconnect).toHaveBeenCalledTimes(1);
     controller.abort();
     expect(await wait).toBeNull();
-    expect(await waitOcpStatus(STATUS_URL, controller.signal)).toBeNull();
+  });
+
+  it('needs nobody to hear of a reconnect', async () => {
+    vi.useFakeTimers();
+    stubFetch(noAnswer);
+    const controller = new AbortController();
+    const wait = waitOcpStatus(STATUS_URL, controller.signal, { holds: true, failures: 1 });
+    await vi.advanceTimersByTimeAsync(2_000);
+    controller.abort();
+    expect(await wait).toBeNull();
+  });
+
+  it('ends with its signal, also during a pause', async () => {
+    const mock = stubFetch(noAnswer);
+    const controller = new AbortController();
+    const wait = waitOcpStatus(STATUS_URL, controller.signal, HOLDS);
+    controller.abort();
+    expect(await wait).toBeNull();
+    expect(await waitOcpStatus(STATUS_URL, controller.signal, HOLDS)).toBeNull();
+    expect(mock).toHaveBeenCalledTimes(1);
+    const paused = new AbortController();
+    const pause = waitOcpStatus(STATUS_URL, paused.signal, { holds: true, failures: 1 });
+    paused.abort();
+    expect(await pause).toBeNull();
     expect(mock).toHaveBeenCalledTimes(1);
   });
 });

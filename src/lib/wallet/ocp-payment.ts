@@ -10,6 +10,7 @@
  */
 
 import {
+  checkOcpStatusHold,
   fetchOcpDetails,
   fetchOcpPayRequest,
   sendOcpProof,
@@ -155,6 +156,11 @@ export type OcpDetailsResult =
  * pay request is fetched again once (after the wait the shop asked for), and
  * the same choice is asked again while the same payment is open.
  *
+ * Spark needs a status read the shop holds: after the send, the shop's decision
+ * comes only through it. A shop that names no `statusUrl`, or answers that read
+ * at once, loses Spark here, before the payer confirms. The check takes the one
+ * second a held read has to stay open.
+ *
  * @param payUrl - The pay URL from the code.
  * @param request - The pay request the payer chose from.
  * @param method - The chosen method.
@@ -171,7 +177,7 @@ export async function getOcpDetails(
   const rescan = first.kind === 'error' && RESCAN_CODES.includes(first.code);
   const later = first.kind === 'error' && LATER_CODES.includes(first.code);
   if (!rescan && !later) {
-    return detailsResult(first);
+    return detailsResult(first, signal);
   }
   if (later) {
     await pause(retryMs(first.retryAfterMs), signal);
@@ -188,13 +194,27 @@ export async function getOcpDetails(
     return { kind: 'alert', error: 'ocpEnded' };
   }
   return offer.methods.includes(method)
-    ? detailsResult(await fetchOcpDetails(offer.request, method))
+    ? detailsResult(await fetchOcpDetails(offer.request, method), signal)
     : { kind: 'method' };
 }
 
-function detailsResult(answer: Awaited<ReturnType<typeof fetchOcpDetails>>): OcpDetailsResult {
+/** What the callback's answer means for the payer; Spark details also need a held status read. */
+async function detailsResult(
+  answer: Awaited<ReturnType<typeof fetchOcpDetails>>,
+  signal: AbortSignal,
+): Promise<OcpDetailsResult> {
   if (answer.kind === 'details') {
-    return answer;
+    const { method, statusUrl } = answer.details;
+    if (method === 'Lightning') {
+      return answer;
+    }
+    const status = statusUrl === null ? 'notHeld' : await checkOcpStatusHold(statusUrl, signal);
+    if (status === 'held') {
+      return answer;
+    }
+    return status === 'notHeld'
+      ? { kind: 'method' }
+      : { kind: 'alert', error: status === 'Expired' ? 'ocpExpired' : 'ocpEnded' };
   }
   if (answer.kind === 'timeout') {
     return { kind: 'method' };
@@ -356,7 +376,8 @@ function saysNotFound(error: unknown, transferId: string): boolean {
  *
  * @param payment - The payment.
  * @returns `left` when it left the wallet, `failed` when it came back,
- *   `missing` when the SDK says that the list does not hold it, or `unknown`:
+ *   `missing` when the SDK says that the list does not hold it, which proves
+ *   nothing unless a finished sync completed the list, or `unknown`:
  *   this wallet is not open, the list could not be read, or a Lightning payment
  *   is under way.
  */
@@ -374,13 +395,6 @@ async function lookUp(payment: OcpPayment): Promise<'left' | 'failed' | 'missing
   } catch (error) {
     return saysNotFound(error, payment.transferId) ? 'missing' : 'unknown';
   }
-}
-
-/** {@link lookUp} after a sync; `unknown` also when the wallet did not sync. */
-async function findTransfer(payment: OcpPayment): ReturnType<typeof lookUp> {
-  const syncs = useWalletStore.getState().syncCount;
-  await refreshWallet({ ensureSynced: true, ignoreFailure: true });
-  return useWalletStore.getState().syncCount === syncs ? 'unknown' : lookUp(payment);
 }
 
 /**
@@ -404,7 +418,8 @@ async function newQuote(
       : scan;
   if (answer.kind === 'details') {
     const { quoteId, proofUrl, statusUrl } = answer.details;
-    return { quoteId, proofUrl, statusUrl };
+    // The money has left: without a new URL the status is still read where it was held before.
+    return { quoteId, proofUrl, statusUrl: statusUrl ?? payment.statusUrl };
   }
   const busy = answer.kind === 'error' && alertOf(answer.code) === 'ocpBusy';
   return busy || answer.kind === 'timeout' ? 'later' : null;
@@ -413,17 +428,29 @@ async function newQuote(
 /** Codes of a refused proof after which the transfer may be reported once more. */
 const REPORT_AGAIN_CODES: readonly (string | null)[] = ['PROOF_REJECTED', 'QUOTE_EXPIRED'];
 
-/** The state of an unclear send after a look into the synced wallet. */
+/**
+ * Proofs in a row that got no answer, by transfer ID: each makes the pause
+ * before the next one longer.
+ */
+const lostProofs = new Map<string, number>();
+
+/**
+ * The state of an unclear send after a look into the wallet. The SDK answers
+ * this read also after a sync that failed, so a transfer its list does not hold
+ * changes nothing here; only {@link watch}, which sees the SDK report a finished
+ * sync, may conclude from that.
+ */
 async function settleSend(payment: OcpPayment): Promise<void> {
   const { transferId } = payment;
-  const found = await findTransfer(payment);
+  await refreshWallet({ ensureSynced: true, ignoreFailure: true });
+  const found = await lookUp(payment);
   if (storedPayment(transferId)?.state !== 'sending') {
     // The send itself was told while the wallet was looked through.
     return;
   }
   if (found === 'left') {
     updateOcpPayment(transferId, { state: payment.method === 'Spark' ? 'sent' : 'accepted' });
-  } else if (found === 'failed' || (found === 'missing' && remainingMs(payment) <= 0)) {
+  } else if (found === 'failed') {
     updateOcpPayment(transferId, { state: 'unsent' });
   }
 }
@@ -451,6 +478,11 @@ async function settle(transferId: string): Promise<void> {
       return;
     }
     const answer = await sendOcpProof({ proofUrl, quoteId, transferId });
+    if (answer.kind === 'lost') {
+      lostProofs.set(transferId, (lostProofs.get(transferId) ?? 0) + 1);
+      return;
+    }
+    lostProofs.delete(transferId);
     if (answer.kind === 'accepted') {
       updateOcpPayment(transferId, { state: 'accepted' });
       return;
@@ -487,16 +519,29 @@ const finalStatuses = new Set<string>();
 /**
  * Follow the events that can change how an open payment stands, until the next
  * look at it: the status read the shop holds, and a wallet sync that settles an
- * unclear send. Nothing is asked on a schedule. The one timer asks nobody: it
- * ends the report 15 minutes after the send.
+ * unclear send. Nothing is asked on a schedule. When the status read breaks, or
+ * the last proof got no answer, the read is opened again by itself, and then the
+ * same proof is sent once more, because what happened meanwhile is not known.
+ * The one timer asks nobody: it ends the report 15 minutes after the send.
+ *
+ * An unclear send counts as not sent only here: 15 minutes after it, when the
+ * SDK reports a finished sync since this look that began after those 15 minutes,
+ * and its list still does not hold the transfer.
  */
 function watch(payment: OcpPayment): void {
   const { transferId, statusUrl } = payment;
   const ended = new AbortController();
   watches.set(transferId, ended);
   const leftMs = remainingMs(payment);
-  if (statusUrl !== null && leftMs > 0 && !finalStatuses.has(statusUrl)) {
-    void waitOcpStatus(statusUrl, ended.signal).then((status) => {
+  const failures = lostProofs.get(transferId) ?? 0;
+  if (statusUrl !== null && leftMs > 0 && (failures > 0 || !finalStatuses.has(statusUrl))) {
+    void waitOcpStatus(statusUrl, ended.signal, {
+      holds: payment.method === 'Spark',
+      failures,
+      onReconnect: () => {
+        void settleOcpPayment(transferId);
+      },
+    }).then((status) => {
       if (status !== null && !ended.signal.aborted) {
         finalStatuses.add(statusUrl);
         void settleOcpPayment(transferId);
@@ -514,13 +559,30 @@ function watch(payment: OcpPayment): void {
     });
     return;
   }
+  let synced = false;
   const unsubscribe = useWalletStore.subscribe((state, before) => {
-    if (state.syncCount === before.syncCount) {
+    const { syncedThroughMs } = state;
+    const reported = syncedThroughMs !== before.syncedThroughMs;
+    if (!reported && state.syncCount === before.syncCount) {
       return;
     }
+    synced ||= reported;
+    // The list is complete up to a time at which the transfer had been under way for 15 minutes.
+    const complete =
+      synced &&
+      syncedThroughMs !== null &&
+      syncedThroughMs >= payment.startedAt + OCP_PROOF_WINDOW_MS;
     void lookUp(payment).then((found) => {
-      if ((found === 'left' || found === 'failed') && !ended.signal.aborted) {
+      if (ended.signal.aborted) {
+        return;
+      }
+      if (found === 'left' || found === 'failed') {
         void settleOcpPayment(transferId);
+      } else if (found === 'missing' && complete) {
+        ended.abort();
+        if (storedPayment(transferId)?.state === 'sending') {
+          updateOcpPayment(transferId, { state: 'unsent' });
+        }
       }
     });
   });
@@ -536,7 +598,8 @@ const settling = new Map<string, boolean>();
  * 15 minutes have not passed since the send. While the payment stays open, this
  * tab then follows its events. Each event calls this again: the app comes to
  * the front or back online, the wallet opens or tells of the send, the shop's
- * status turns final, or the payer asks. Only one tab looks at a time, and an
+ * status turns final, the broken connection to the shop stands again, or the
+ * payer asks. Only one tab looks at a time, and an
  * event during a look is followed by one more.
  *
  * @param transferId - The payment's transfer ID.

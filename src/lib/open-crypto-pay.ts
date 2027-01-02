@@ -502,12 +502,16 @@ export async function fetchOcpDetails(
 
 /**
  * What the provider said about a reported transfer: `accepted`; `refused` for
- * good with its code; or `pending`, when it cannot decide yet, could not
- * answer, or its answer was lost, so the same proof is sent again with the next
- * event.
+ * good with its code; `pending`, when it answered that it cannot decide yet, so
+ * the same proof is sent again with the next event; or `lost`, when no answer
+ * of version 2 came, so nobody knows whether the proof arrived and it is sent
+ * again as soon as the provider can be reached.
  */
 export type OcpProofAnswer =
-  { kind: 'accepted' } | { kind: 'refused'; code: string | null } | { kind: 'pending' };
+  | { kind: 'accepted' }
+  | { kind: 'refused'; code: string | null }
+  | { kind: 'pending' }
+  | { kind: 'lost' };
 
 /**
  * Report a Spark transfer to the provider (sections 11.2 and 11.4).
@@ -527,14 +531,16 @@ export async function sendOcpProof(proof: {
   url.searchParams.set('tx', proof.transferId);
   const answer = await getJson(url, OCP_PROOF_WAIT_MS);
   if (answer === 'timeout' || answer === 'failed') {
-    return { kind: 'pending' };
+    return { kind: 'lost' };
   }
-  if (answer.ok && answer.body?.['version'] === 2) {
+  const readable = answer.body?.['version'] === 2;
+  if (answer.ok && readable) {
     return { kind: 'accepted' };
   }
-  return answer.status >= 400 && answer.status < 500
-    ? { kind: 'refused', code: readError(answer.body).code }
-    : { kind: 'pending' };
+  if (answer.status >= 400 && answer.status < 500) {
+    return { kind: 'refused', code: readError(answer.body).code };
+  }
+  return { kind: readable ? 'pending' : 'lost' };
 }
 
 /** A final status of a pending payment (section 12). */
@@ -542,37 +548,143 @@ export type OcpFinalStatus = 'Completed' | 'Cancelled' | 'Expired';
 
 const FINAL_STATUSES: readonly unknown[] = ['Completed', 'Cancelled', 'Expired'];
 
+/** Longest pause before a broken status read is opened again (ms). */
+const MAX_RECONNECT_MS = 5_000;
+
+/** The status request the provider holds until the status changes. */
+function heldStatusUrl(statusUrl: string): URL {
+  const url = new URL(statusUrl);
+  url.searchParams.set('wait', String(STATUS_HOLD_S));
+  return url;
+}
+
+/** The final status an answer names; `open` for any other status, `null` when none can be read. */
+function statusOf(answer: Awaited<ReturnType<typeof getJson>>): OcpFinalStatus | 'open' | null {
+  if (typeof answer === 'string' || !answer.ok || answer.body?.['version'] !== 2) {
+    return null;
+  }
+  const status = answer.body['status'];
+  return FINAL_STATUSES.includes(status) ? (status as OcpFinalStatus) : 'open';
+}
+
+/**
+ * Waits before the next try after `failures` broken ones: 1 s, doubled each
+ * time up to {@link MAX_RECONNECT_MS}. Ends at once when the device is back
+ * online or `signal` aborts.
+ */
+function reconnectPause(failures: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      window.removeEventListener('online', done);
+      resolve();
+    };
+    const timer = setTimeout(done, Math.min(1000 * 2 ** (failures - 1), MAX_RECONNECT_MS));
+    signal.addEventListener('abort', done);
+    window.addEventListener('online', done);
+  });
+}
+
+/**
+ * Find out whether the provider holds a status read. Only then does its
+ * decision reach the wallet as an event, so Spark is offered only then.
+ *
+ * @param statusUrl - `statusUrl` of the details.
+ * @param signal - Ends the check.
+ * @returns `held` once the read was open for a second, `notHeld` when it was
+ *   answered sooner or failed, or the final status it was answered with.
+ */
+export async function checkOcpStatusHold(
+  statusUrl: string,
+  signal: AbortSignal,
+): Promise<'held' | 'notHeld' | OcpFinalStatus> {
+  const read = new AbortController();
+  const stop = (): void => {
+    read.abort();
+  };
+  signal.addEventListener('abort', stop);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const held = new Promise<'held'>((resolve) => {
+    timer = setTimeout(() => {
+      resolve('held');
+    }, STATUS_HELD_MS);
+  });
+  const answer = await Promise.race([
+    held,
+    getJson(heldStatusUrl(statusUrl), OCP_STATUS_WAIT_MS, read.signal),
+  ]);
+  clearTimeout(timer);
+  signal.removeEventListener('abort', stop);
+  read.abort();
+  if (answer === 'held') {
+    return 'held';
+  }
+  const status = statusOf(answer);
+  return status === null || status === 'open' ? 'notHeld' : status;
+}
+
+/** How {@link waitOcpStatus} treats the provider. */
+export interface OcpStatusWait {
+  /**
+   * Whether the provider is known to hold its answers
+   * ({@link checkOcpStatusHold}). When it is not, a first answer that was not
+   * held ends the wait, because asking on would be polling.
+   */
+  holds: boolean;
+  /** Broken tries so far: with one or more, the wait starts with a pause. Default 0. */
+  failures?: number;
+  /** Called once per break, when the read is open again: what was missed can be caught up. */
+  onReconnect?: () => void;
+}
+
 /**
  * Wait until a payment has a final status. The provider holds each request
  * until the status changes, so the change arrives as it happens; the next
  * request follows a held one at once, and nothing is asked on a schedule.
  *
+ * A read that breaks (no connection, an error, an unreadable or missing answer,
+ * or one a holding provider let go at once) is opened again without the payer,
+ * after a short pause or as soon as the device is back online. Its first answer
+ * names the status as it is by then.
+ *
  * @param statusUrl - `statusUrl` of the details.
  * @param signal - Ends the wait.
- * @returns The final status, or `null` when the wait was ended, a request
- *   failed, or the provider does not hold its answers.
+ * @param provider - What is known about the provider, and who hears of a reconnect.
+ * @returns The final status, or `null` when the wait was ended, or a provider
+ *   not known to hold its answers did not hold the first one.
  */
 export async function waitOcpStatus(
   statusUrl: string,
   signal: AbortSignal,
+  provider: OcpStatusWait,
 ): Promise<OcpFinalStatus | null> {
-  const url = new URL(statusUrl);
-  url.searchParams.set('wait', String(STATUS_HOLD_S));
+  const url = heldStatusUrl(statusUrl);
+  let { holds } = provider;
+  let failures = provider.failures ?? 0;
   while (!signal.aborted) {
+    let reconnected: ReturnType<typeof setTimeout> | undefined;
+    if (failures > 0) {
+      await reconnectPause(failures, signal);
+      if (signal.aborted) {
+        break;
+      }
+      reconnected = setTimeout(() => provider.onReconnect?.(), STATUS_HELD_MS);
+    }
     const askedAt = Date.now();
     const answer = await getJson(url, OCP_STATUS_WAIT_MS, signal);
-    if (answer === 'timeout') {
-      continue;
+    clearTimeout(reconnected);
+    const status = statusOf(answer);
+    if (status !== null && status !== 'open') {
+      return status;
     }
-    if (answer === 'failed' || !answer.ok || answer.body?.['version'] !== 2) {
+    if (status === 'open' && Date.now() - askedAt >= STATUS_HELD_MS) {
+      holds = true;
+      failures = 0;
+    } else if (status === 'open' && !holds) {
       return null;
-    }
-    const status = answer.body['status'];
-    if (FINAL_STATUSES.includes(status)) {
-      return status as OcpFinalStatus;
-    }
-    if (Date.now() - askedAt < STATUS_HELD_MS) {
-      return null;
+    } else {
+      failures += 1;
     }
   }
   return null;
