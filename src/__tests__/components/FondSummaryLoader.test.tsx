@@ -8,16 +8,14 @@ import { renderWithLocale } from '@/__tests__/render-with-locale';
 const spot = vi.hoisted(() => ({
   value: null as FiatRateDay | null,
   show: vi.fn(),
-  refresh: vi.fn(),
 }));
 
 vi.mock('@/hooks/useFondSpotRate', () => ({
-  useFondSpotRate: () => ({ rateDay: spot.value, show: spot.show, refresh: spot.refresh }),
+  useFondSpotRate: () => ({ rateDay: spot.value, show: spot.show }),
 }));
 
 const list = vi.hoisted(() => ({
   refresh: (): Promise<void> => Promise.resolve(),
-  ask: (): void => undefined,
   price: undefined as unknown,
 }));
 
@@ -26,17 +24,14 @@ vi.mock('@/components/FondPaymentList', () => ({
     username,
     rateDay,
     onRefresh,
-    onAsk,
     onPrice,
   }: {
     username: string;
     rateDay: FiatRateDay | null;
     onRefresh: () => Promise<void>;
-    onAsk: () => void;
     onPrice: unknown;
   }) => {
     list.refresh = onRefresh;
-    list.ask = onAsk;
     list.price = onPrice;
     return (
       <div data-testid="fond-payment-list" data-usd={rateDay?.usd}>
@@ -69,7 +64,6 @@ afterEach(() => {
   cleanup();
   vi.mocked(fetchFondSummary).mockReset();
   spot.value = null;
-  spot.refresh.mockReset();
 });
 
 describe('FondSummaryLoader', () => {
@@ -127,16 +121,11 @@ describe('FondSummaryLoader', () => {
     expect(screen.getByText('$189.00')).toBeTruthy();
   });
 
-  it('gives the payment list the same spot and reads it again with each event and each asked page', async () => {
+  it('gives the payment list the same spot and takes each price its connection brings', async () => {
     spot.value = { sats: 100_000_000, usd: '100000', chf: null, eur: null, php: null };
     vi.mocked(fetchFondSummary).mockResolvedValue(SUMMARY);
     renderWithLocale(<FondSummaryLoader username="tondo-fond" />);
     expect((await screen.findByTestId('fond-payment-list')).dataset['usd']).toBe('100000');
-    expect(spot.refresh).not.toHaveBeenCalled();
-    await act(() => list.refresh());
-    expect(spot.refresh).toHaveBeenCalledTimes(1);
-    list.ask();
-    expect(spot.refresh).toHaveBeenCalledTimes(2);
     expect(list.price).toBe(spot.show);
   });
 
@@ -191,7 +180,6 @@ describe('FondSummaryLoader', () => {
       expect(screen.getByRole('heading', { name: 'tondo-fond' })).toBeTruthy();
     });
     expect(fetchFondSummary).toHaveBeenCalledTimes(2);
-    expect(spot.refresh).toHaveBeenCalledTimes(1);
   });
 
   it('renders German copy for the tiles', async () => {

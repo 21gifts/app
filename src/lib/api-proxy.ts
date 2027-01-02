@@ -33,6 +33,8 @@ const RESPONSE_HEADERS = [
   'accept-ranges',
   'cache-control',
   'content-disposition',
+  // `no` on an event stream: a proxy in front of the app holds no event back.
+  'x-accel-buffering',
 ] as const;
 
 /** HTTP methods that carry a body to the api. */

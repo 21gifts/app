@@ -487,6 +487,11 @@ describe('api proxy wrappers', () => {
 
   it('proxyFondPaymentEventsGet opens GET /fond/payments/events for as long as the visitor stays', async () => {
     const fetchMock = stubApi();
+    fetchMock.mockResolvedValue(
+      new Response('', {
+        headers: { 'content-type': 'text/event-stream', 'x-accel-buffering': 'no' },
+      }),
+    );
     const visitor = new AbortController();
     const response = await proxyFondPaymentEventsGet(
       new Request('http://localhost/fonds/tondo-fond/payments/events', { signal: visitor.signal }),
@@ -494,6 +499,7 @@ describe('api proxy wrappers', () => {
     const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
     expect(url.pathname).toBe('/fond/payments/events');
     expect(response.headers.get('cache-control')).toBe('no-store, no-transform');
+    expect(response.headers.get('x-accel-buffering')).toBe('no');
     visitor.abort();
     expect(init.signal?.aborted).toBe(true);
   });

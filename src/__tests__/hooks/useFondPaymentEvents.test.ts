@@ -10,6 +10,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -77,6 +78,7 @@ describe('useFondPaymentEvents', () => {
   const withOpenReads = (): {
     end: (read: number, how: 'succeed' | 'fail') => Promise<void>;
     freshness: () => string;
+    started: () => number;
   } => {
     const reads: { succeed: () => void; fail: () => void }[] = [];
     const refresh = (): Promise<void> =>
@@ -87,6 +89,7 @@ describe('useFondPaymentEvents', () => {
     return {
       end: (read, how) => act(async () => reads[read]?.[how]()),
       freshness: () => result.current.freshness,
+      started: () => reads.length,
     };
   };
 
@@ -152,21 +155,92 @@ describe('useFondPaymentEvents', () => {
     await FakeEventSource.latest.emit('error');
   };
 
-  it('comes back by itself after an outage of any length', async () => {
+  it('connects again by itself however long the connection was refused', async () => {
     vi.useFakeTimers();
-    const refresh = vi.fn(async () => undefined);
-    const { result } = renderHook(() => useFondPaymentEvents('tondo-fond', refresh));
+    const { result } = renderHook(() => useFondPaymentEvents('tondo-fond', async () => undefined));
     for (let refusal = 1; refusal <= 60; refusal += 1) {
       await giveUp();
       expect(result.current.freshness).toBe('failed');
       await act(async () => vi.advanceTimersByTimeAsync(60_000));
-      expect(FakeEventSource.opened).toHaveLength(1 + refusal);
+      expect(FakeEventSource.opened).toHaveLength(refusal + 1);
     }
     await FakeEventSource.latest.emit('open');
-    expect(result.current.freshness).toBe('checking');
     await FakeEventSource.latest.emit('compared', { ok: true });
-    expect(refresh).toHaveBeenCalledTimes(1);
     expect(result.current.freshness).toBe('current');
+  });
+
+  /** Starts the hook with reads that fail until the test says otherwise. */
+  const withFailingReads = (): {
+    read: ReturnType<typeof vi.fn>;
+    freshness: () => string;
+    unmount: () => void;
+  } => {
+    vi.useFakeTimers();
+    const read = vi.fn(() => Promise.reject(new Error('503')));
+    const { result, unmount } = renderHook(() => useFondPaymentEvents('tondo-fond', read));
+    return { read, freshness: () => result.current.freshness, unmount };
+  };
+
+  it('repeats a failed read, each time later, up to a minute, until one works', async () => {
+    const { read, freshness } = withFailingReads();
+    await FakeEventSource.latest.emit('compared', { ok: true });
+    let count = 1;
+    for (const pause of [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]) {
+      expect(freshness()).toBe('failed');
+      await act(async () => vi.advanceTimersByTimeAsync(pause - 1));
+      expect(read).toHaveBeenCalledTimes(count);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      count += 1;
+      expect(read).toHaveBeenCalledTimes(count);
+    }
+    read.mockResolvedValue(undefined);
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(freshness()).toBe('current');
+    await act(async () => vi.advanceTimersByTimeAsync(60 * 60_000));
+    expect(read).toHaveBeenCalledTimes(count + 1);
+    expect(FakeEventSource.opened).toHaveLength(1);
+  });
+
+  it('repeats no failed read after a newer event, on a broken connection, or when closed', async () => {
+    const { read, unmount } = withFailingReads();
+    await FakeEventSource.latest.emit('payments');
+    read.mockResolvedValue(undefined);
+    await FakeEventSource.latest.emit('payments');
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(read).toHaveBeenCalledTimes(2);
+    read.mockRejectedValue(new Error('503'));
+    await FakeEventSource.latest.emit('payments');
+    await FakeEventSource.latest.emit('error');
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(read).toHaveBeenCalledTimes(3);
+    await FakeEventSource.latest.emit('open');
+    await FakeEventSource.latest.emit('payments');
+    unmount();
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(read).toHaveBeenCalledTimes(4);
+  });
+
+  it('starts with the short pause again only after a read newer than the failed one', async () => {
+    vi.useFakeTimers();
+    const { end, started } = withOpenReads();
+    const repeatedAfter = async (pause: number): Promise<void> => {
+      const count = started();
+      await act(async () => vi.advanceTimersByTimeAsync(pause - 1));
+      expect(started()).toBe(count);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(started()).toBe(count + 1);
+    };
+    await FakeEventSource.latest.emit('payments');
+    await FakeEventSource.latest.emit('payments');
+    await end(1, 'fail');
+    await end(0, 'succeed');
+    await repeatedAfter(1_000);
+    await end(2, 'fail');
+    await repeatedAfter(2_000);
+    await end(3, 'succeed');
+    await FakeEventSource.latest.emit('payments');
+    await end(4, 'fail');
+    await repeatedAfter(1_000);
   });
 
   it('starts with the short pause again after a request', async () => {
