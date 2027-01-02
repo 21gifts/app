@@ -643,6 +643,38 @@ describe('settleOcpPayment with a transfer that left', () => {
     expect(stateOf(payment.transferId)).toBe('accepted');
   });
 
+  it('goes on reporting a sent transfer after a 4xx without an answer of version 2', async () => {
+    const real =
+      await vi.importActual<typeof import('@/lib/open-crypto-pay')>('@/lib/open-crypto-pay');
+    vi.mocked(sendOcpProof).mockImplementation(real.sendOcpProof);
+    const answers = [
+      new Response('<html></html>', { status: 404 }),
+      Response.json({ code: 'PROOF_REJECTED' }, { status: 400 }),
+      Response.json({ version: 2, status: 'OK' }),
+    ];
+    const fetchMock = vi.fn(async (_url: URL) => answers.shift() ?? Response.error());
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const payment = keep({ statusUrl: 'https://pay.example/status/gateway' });
+      await settleOcpPayment(payment.transferId);
+      for (const failures of [1, 2]) {
+        expect(stateOf(payment.transferId)).toBe('sent');
+        const provider = vi.mocked(waitOcpStatus).mock.lastCall?.[2];
+        expect(provider).toMatchObject({ failures });
+        provider?.onReconnect?.();
+        await vi.waitFor(() => {
+          expect(fetchMock).toHaveBeenCalledTimes(failures + 1);
+        });
+        await flush();
+      }
+      expect(stateOf(payment.transferId)).toBe('accepted');
+      expect(new Set(fetchMock.mock.calls.map(([url]) => String(url))).size).toBe(1);
+      expect(fetchOcpPayRequest).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('goes on after a final status when the proof that followed it got no answer', async () => {
     vi.mocked(sendOcpProof)
       .mockResolvedValueOnce({ kind: 'pending' })

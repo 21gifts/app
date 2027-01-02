@@ -469,6 +469,7 @@ describe('fetchOcpDetails', () => {
     expect(await fetchOcpDetails(WALLET_REQUEST, 'Spark')).toMatchObject({ code: 'QUOTE_EXPIRED' });
     for (const answer of [
       async () => Response.json({ pr: 'lnbc1' }),
+      async () => Response.json({ code: 'PAYMENT_NOT_PENDING' }, { status: 404 }),
       async () => {
         throw new Error('offline');
       },
@@ -512,19 +513,29 @@ describe('sendOcpProof', () => {
     );
   });
 
-  it('reads a 4xx as refused for good, and tells an undecided answer from none', async () => {
+  it('reads a 4xx of version 2 as refused for good, and a 5xx of it as undecided', async () => {
     const answer = (status: number, body: object): void => {
       stubFetch(async () => Response.json(body, { status }));
     };
     answer(400, { version: 2, code: 'PROOF_REJECTED' });
     expect(await sendOcpProof(PROOF)).toEqual({ kind: 'refused', code: 'PROOF_REJECTED' });
-    answer(404, {});
+    answer(404, { version: 2 });
     expect(await sendOcpProof(PROOF)).toEqual({ kind: 'refused', code: null });
     answer(503, { version: 2, code: 'PROOF_PENDING', retryAfter: 3 });
     expect(await sendOcpProof(PROOF)).toEqual({ kind: 'pending' });
-    answer(200, { status: 'OK' });
-    expect(await sendOcpProof(PROOF)).toEqual({ kind: 'lost' });
-    answer(502, {});
+  });
+
+  it.each([
+    ['an empty 404', 404, ''],
+    ['the page of a gateway', 403, '<html></html>'],
+    ['a 429 with JSON of its own', 429, '{"error":"Too many requests"}'],
+    ['a 400 with a code but no version', 400, '{"code":"PROOF_REJECTED"}'],
+    ['a 400 of version 1', 400, '{"version":1,"code":"PROOF_REJECTED"}'],
+    ['a 408', 408, '{}'],
+    ['a 502', 502, '{}'],
+    ['a 200 without a version', 200, '{"status":"OK"}'],
+  ])('takes %s for no answer, never for a refusal', async (_label, status, body) => {
+    stubFetch(async () => new Response(body, { status }));
     expect(await sendOcpProof(PROOF)).toEqual({ kind: 'lost' });
   });
 

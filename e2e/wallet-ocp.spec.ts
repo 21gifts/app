@@ -445,6 +445,27 @@ test('Function: settleOcpPayment — after a break the same transfer is reported
   expect(shop.sends).toHaveLength(1);
 });
 
+test('Function: settleOcpPayment — a 404 that is no answer of the shop does not end the report', async ({
+  page,
+  context,
+}) => {
+  const shop = await stubShop(context);
+  shop.proof = () =>
+    shop.proofs.length === 1
+      ? { status: 404, body: { error: 'Not found' } }
+      : { body: { version: 2, status: 'OK' } };
+  await openPayerWallet(page);
+  await toShopConfirm(page, shop);
+  await pressSend(page);
+  await expect(page.getByText(PAID)).toBeVisible();
+  expect(shop.proofs.map((url) => url.searchParams.get('tx'))).toEqual([
+    shop.sends[0]?.transferId,
+    shop.sends[0]?.transferId,
+  ]);
+  expect(shop.scans).toHaveLength(1);
+  expect(shop.sends).toHaveLength(1);
+});
+
 test('Function: settleOcpPayment — an unclear send is reported under its stored number, never sent again', async ({
   page,
   context,

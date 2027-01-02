@@ -4040,7 +4040,7 @@ The No gifts yet mode keeps only loaded messages with exactly zero sats, includi
 
 - **Purpose:** Ask the callback for the transaction details of the way the payer chose, and make every check of section 17.4 that needs no wallet.
 - **Inputs:** `request` and `method` (`Spark` or `Lightning`, always with the asset BTC).
-- **Returns / side effects:** `details` with the method, the quote, the whole sats, the expiry, what the wallet pays (`input`: the Spark address of `uri` or the BOLT11 of `pr`), and the proof and status URLs; `invalid` when a check fails; `timeout` after 12 s and one repeat; `error` with the shop's code. Never throws.
+- **Returns / side effects:** `details` with the method, the quote, the whole sats, the expiry, what the wallet pays (`input`: the Spark address of `uri` or the BOLT11 of `pr`), and the proof and status URLs; `invalid` when a check fails; `timeout` after 12 s and one repeat; `error` with the shop's code, or without one when the answer has no body of version 2. Never throws.
 - **Checks:** Method and asset are the ones asked for; `amount` is a whole number of sats; `expiryDate` is ahead; the proof and status URLs are https on the callback's origin. Spark: `uri` names exactly `amount` once, its address is a plain mainnet address (`isPlainSparkAddress`), and the shop takes a transfer ID (`tx`). Lightning: `pr` is a mainnet invoice for exactly `amount`, has not expired, and carries the hash of the pay request's `metadata`.
 - **Used by:** `getOcpDetails`, `settleOcpPayment`.
 
@@ -4055,7 +4055,7 @@ The No gifts yet mode keeps only loaded messages with exactly zero sats, includi
 
 - **Purpose:** Report a Spark transfer to the shop (sections 11.2 and 11.4): one GET of the proof URL with `quote`, `method`, `asset`, and `tx`.
 - **Inputs:** `{ proofUrl, quoteId, transferId }`.
-- **Returns / side effects:** `accepted` for a success of version 2; `refused` with its code for any 4xx, which is final; `pending` for an error of version 2 with a 5xx, so the same proof is sent again with the next event; `lost` when no answer of version 2 came (no connection, a timeout after 20 s, a gateway's error), so it is sent again once the shop can be reached. Never throws.
+- **Returns / side effects:** `accepted` for a success of version 2; `refused` with its code for a 4xx of version 2, which is final; `pending` for an error of version 2 with a 5xx, so the same proof is sent again with the next event; `lost` when no answer of version 2 came (no connection, a timeout after 20 s, or any HTTP status, also a 4xx, without a body of version 2, such as a gateway's error), so it is sent again once the shop can be reached. Never throws.
 - **Used by:** `settleOcpPayment`.
 
 ## Function: checkOcpStatusHold
@@ -5979,7 +5979,7 @@ The api names the other side only from the transfer its own read of the wallet o
 - **Race, two tabs or two presses:** A browser lock per payment lets one tab send; the other one shows the stored payment. A tab that gets the lock later finds the payment stored and does not send. One tab at a time looks at a payment, and each tab looks again with its own events. Two browsers or two devices share nothing: there the shop refuses the second transfer, and its payer sees the refusal with the transfer number.
 - **Race, the quote runs out:** Before the send, the confirm step closes at `expiryDate` and nothing is sent; `QUOTE_EXPIRED` from the callback asks the pay link once more for the same payment. After the send, `QUOTE_EXPIRED` on the proof counts as a refused proof.
 - **Race, someone else settles the payment:** The held status read closes the confirm step with the reason before anything is sent. When the transfer already left, the shop refuses the proof.
-- **Race, the proof is refused after the transfer left:** `PROOF_REJECTED` or `QUOTE_EXPIRED`: the same transfer is reported once more under new details while the same payment is open (section 11.4). A second refusal, any other 4xx, or a payment that is no longer open ends as `refused`: the payer sees that the transfer left, that it must not be paid again, and the transfer number for the shop, which refunds it by section 15.
+- **Race, the proof is refused after the transfer left:** `PROOF_REJECTED` or `QUOTE_EXPIRED`: the same transfer is reported once more under new details while the same payment is open (section 11.4). A second refusal, any other 4xx of version 2, or a payment that is no longer open ends as `refused`: the payer sees that the transfer left, that it must not be paid again, and the transfer number for the shop, which refunds it by section 15. A 4xx without a body of version 2 refuses nothing: it counts as no answer, and the report goes on.
 - **Race, the wallet changes:** The payment names the identity key that paid. Another wallet in the same browser neither looks it up nor shows it; its report to the shop goes on, because that needs no wallet.
 - **Used by:** `sendOcpPayment`, `resumeOcpPayments`, `OcpPaymentStatus`.
 

@@ -546,7 +546,11 @@ export async function fetchOcpDetails(
   if (answer === 'failed') {
     return readError(null);
   }
-  if (!answer.ok || answer.body?.['version'] !== 2) {
+  if (answer.body?.['version'] !== 2) {
+    // A `code` in it is none of version 2.
+    return readError(null);
+  }
+  if (!answer.ok) {
     return readError(answer.body);
   }
   const details = await checkedDetails(answer.body, request, method);
@@ -555,10 +559,11 @@ export async function fetchOcpDetails(
 
 /**
  * What the provider said about a reported transfer: `accepted`; `refused` for
- * good with its code; `pending`, when it answered that it cannot decide yet, so
- * the same proof is sent again with the next event; or `lost`, when no answer
- * of version 2 came, so nobody knows whether the proof arrived and it is sent
- * again as soon as the provider can be reached.
+ * good with its code, by a 4xx of version 2; `pending`, when it answered that it
+ * cannot decide yet, so the same proof is sent again with the next event; or
+ * `lost`, when no answer of version 2 came, whatever its HTTP status, so nobody
+ * knows whether the proof arrived and it is sent again as soon as the provider
+ * can be reached.
  */
 export type OcpProofAnswer =
   | { kind: 'accepted' }
@@ -586,14 +591,17 @@ export async function sendOcpProof(proof: {
   if (answer === 'timeout' || answer === 'failed') {
     return { kind: 'lost' };
   }
-  const readable = answer.body?.['version'] === 2;
-  if (answer.ok && readable) {
+  // Whatever its HTTP status, an answer without a version 2 body may come from a
+  // gateway or a restarting server, so it decides nothing about the transfer.
+  if (answer.body?.['version'] !== 2) {
+    return { kind: 'lost' };
+  }
+  if (answer.ok) {
     return { kind: 'accepted' };
   }
-  if (answer.status >= 400 && answer.status < 500) {
-    return { kind: 'refused', code: readError(answer.body).code };
-  }
-  return { kind: readable ? 'pending' : 'lost' };
+  return answer.status >= 400 && answer.status < 500
+    ? { kind: 'refused', code: readError(answer.body).code }
+    : { kind: 'pending' };
 }
 
 /** A final status of a pending payment (section 12). */
