@@ -446,6 +446,7 @@
       "src/components/DailyPayoutStoppedNotice.tsx",
       "src/components/FondDeposit.tsx",
       "src/components/FondDepositSync.tsx",
+      "src/components/FondPaymentList.tsx",
       "src/components/FondPayoutSync.tsx",
       "src/components/FondSummaryLoader.tsx",
       "src/components/FundingApplicationDetailScreen.tsx",
@@ -457,6 +458,9 @@
       "src/components/GrantGoalsScreen.tsx",
       "src/components/GrantPlacesPanel.tsx",
       "src/components/GrantsScreen.tsx",
+      "src/hooks/useFondPaymentEvents.ts",
+      "src/hooks/useFondSpotRate.ts",
+      "src/lib/fond-proxy.ts",
       "src/lib/payout-goal.ts",
       "src/lib/wallet/fond-deposits.ts",
       "src/lib/wallet/fond-payouts.ts"

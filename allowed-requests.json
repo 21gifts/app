@@ -65,6 +65,11 @@
   { "method": "GET", "path": "/gifts", "why": "the donations of one day" },
   { "method": "GET", "path": "/fonds/tondo-fond", "why": "the public page of the fund" },
   { "method": "GET", "path": "/fonds/tondo-fond/summary", "why": "the public totals of the fund" },
+  {
+    "method": "GET",
+    "path": "/fonds/tondo-fond/payments",
+    "why": "the public payments of the fund"
+  },
   { "method": "GET", "path": "/pl", "why": "a payment link" },
   { "method": "GET", "path": "/pay/tondo-fond", "why": "the limits of a payment to the fund" },
   {
