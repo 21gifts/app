@@ -18,7 +18,10 @@
  * | closed                | `Expired` with `ended`                      | leaves the page          |
  * | sats or payment other | an event for other sats or another payment  | leaves the page          |
  *
- * Any other pair of statuses is no event: it counts as `broken`.
+ * Any other pair of statuses is no event: it counts as `broken`. A payment on
+ * its way or ended shows that status at once, and beside it that the page checks
+ * the payment until the api compared it (`current`) and while the connection is
+ * broken.
  *
  * `—` leaves the state as it is. "Ours" is an event of the api that names the
  * charge (till) or the payment (payer) the page shows; for a charge, another
@@ -34,7 +37,7 @@
  * | told: paid                                | paid                               | paid                                  | paid                              | —    |
  * | told: closed unpaid                       | contradicted                       | contradicted (payer: replaced or closed) | as before it                   | —    |
  * | gone                                      | contradicted                       | contradicted                          | contradicted                      | —    |
- * | broken                                    | error, until the api tells         | nothing offered until the api tells   | —                                 | —    |
+ * | broken                                    | error, until the api tells         | nothing kept to pay with; once the api tells open, link | checked until the api tells | — |
  * | link: this payment, these sats            | waits for the api to tell          | detail                                | dropped                           | —    |
  * | link: another payment, or other sats      | waits for the api to tell          | expired, followed on                  | dropped                           | —    |
  * | link: no payment                          | error                              | expired, followed on                  | dropped                           | —    |
@@ -42,8 +45,13 @@
  * | detail: invoice for these sats            | cannot happen                      | invoice                               | dropped                           | —    |
  * | detail: invoice for other sats            | cannot happen                      | contradicted, and refused from then on (payer: error, followed on) | dropped | —   |
  * | detail: no longer pending                 | cannot happen                      | link, then detail once more, then expired | dropped                       | —    |
+ * | detail: may already be paid (`busy`)      | cannot happen                      | its error, withheld                   | dropped                           | —    |
  * | detail: any other refusal                 | cannot happen                      | its error                             | dropped                           | —    |
  * | retry                                     | the page starts again              | link                                  | not offered                       | —    |
+ *
+ * "Withheld" takes the methods away, and no later pay link brings them back:
+ * only a detail read after it, which the api answers once no payment is on its
+ * way any more, does.
  *
  * "Expired" takes the methods and the invoice away. "Followed on" keeps the
  * connection: a wallet can have paid from the sticker before the read, and only
@@ -96,11 +104,14 @@ export interface ShopPaymentState {
   /** Paid: nothing changes any more. */
   final: boolean;
   /**
-   * Whether the payment is known to be open now: the newest event said so after
-   * the api compared it with its sources, and the connection stands since. Only
-   * then may the page offer a way to pay.
+   * Whether `status` is known to hold now: the newest event said so after the
+   * api compared it with its sources, and the connection stands since. Until
+   * then the page says that it checks the payment, and only an open payment that
+   * is current may offer a way to pay.
    */
   current: boolean;
+  /** Whether the api said that a payment may be on its way, and no detail has answered since. */
+  withheld: boolean;
   /** The pay request whose methods can be used, or `null`. */
   request: ShopPayRequest | null;
   /** The BOLT11 and its deadline (ISO 8601), or `null`. */
@@ -174,6 +185,26 @@ function expired(state: ShopPaymentState): ShopPaymentState {
   return { ...state, request: null, read: null, error: 'expired' };
 }
 
+/**
+ * The connection broke. What was read before says nothing about the payment any more: another
+ * wallet can have started to pay it meanwhile. So all of it goes, the read that runs too, and the
+ * pay link is read again once the api tells that the payment is open.
+ */
+function onBroken(state: ShopPaymentState): ShopPaymentState {
+  if (state.payment === null) {
+    return { ...state, request: null, read: null, error: 'failed' };
+  }
+  return {
+    ...state,
+    status: state.status === 'open' ? null : state.status,
+    current: false,
+    request: null,
+    invoice: null,
+    error: null,
+    read: null,
+  };
+}
+
 /** The api told the state of a payment. */
 function onTold(state: ShopPaymentState, event: ShopPaymentTold): ShopPaymentState {
   const { subject } = state;
@@ -196,7 +227,7 @@ function onTold(state: ShopPaymentState, event: ShopPaymentTold): ShopPaymentSta
     payment: event.payment,
     status: event.status,
     final: event.final,
-    current: event.status === 'open' && !event.comparing,
+    current: !event.comparing,
   };
   if (event.status !== 'open') {
     return { ...told, request: null, invoice: null, error: null, read: null };
@@ -235,7 +266,11 @@ function onLink(
     return { ...state, request: link.request, read: null };
   }
   return namesPayment(link.request, payment, subject.sats)
-    ? startRead({ ...state, request: link.request }, link.request, read.again)
+    ? startRead(
+        { ...state, request: state.withheld ? null : link.request },
+        link.request,
+        read.again,
+      )
     : expired(state);
 }
 
@@ -249,7 +284,14 @@ function onDetail(
   const done = { ...state, read: null };
   switch (detail.kind) {
     case 'invoice':
-      return { ...done, invoice: { pr: detail.pr, expiresAt: detail.expiresAt } };
+      return {
+        ...done,
+        withheld: false,
+        request,
+        invoice: { pr: detail.pr, expiresAt: detail.expiresAt },
+      };
+    case 'busy':
+      return { ...done, withheld: true, request: null, error: 'busy' };
     case 'other-sats':
       // A payer's payment is followed on: asking for the amount again could pay it twice.
       return state.subject.kind === 'payer'
@@ -258,6 +300,10 @@ function onDetail(
     case 'expired':
       return again ? expired(done) : startRead({ ...done, request: null }, null, true);
     case 'unavailable':
+      if (state.withheld) {
+        // It can come from the pay link alone, which does not say whether a payment is on its way.
+        return { ...done, error: 'unavailable' };
+      }
       return {
         ...done,
         request: {
@@ -293,6 +339,7 @@ export function startShopPayment(
       status: null,
       final: false,
       current: false,
+      withheld: false,
       request: null,
       invoice: null,
       error: null,
@@ -324,9 +371,7 @@ export function nextShopPayment(
     case 'gone':
       return contradicted(state);
     case 'broken':
-      return state.payment === null
-        ? { ...state, request: null, read: null, error: 'failed' }
-        : { ...state, current: false };
+      return onBroken(state);
     case 'retry':
       return startRead(state, null);
     case 'link':

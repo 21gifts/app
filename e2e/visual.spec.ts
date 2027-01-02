@@ -3207,7 +3207,7 @@ test.describe('screen baselines', () => {
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
-            body: JSON.stringify({ pr: 'lnbc210n1paylink', amountSats: 21 }),
+            body: JSON.stringify({ pr: 'lnbc210n1paylink', amountSats: 21, charge: null }),
           });
           return;
         }
@@ -3315,6 +3315,7 @@ test.describe('screen baselines', () => {
     await expect(
       page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' }),
     ).toBeDisabled();
+    await expect(page.getByText('Checking the payment…')).toBeVisible();
     await shotScreen(page, 'state-pl-charge');
   });
 
@@ -3337,6 +3338,7 @@ test.describe('screen baselines', () => {
       0,
     );
     await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    await expect(page.getByText('Checking the payment…')).toBeVisible();
     await shotScreen(page, 'state-pl-charge-failed');
   });
 
@@ -3465,7 +3467,8 @@ test.describe('screen baselines', () => {
     await expect(page.getByText("₿238'093")).toBeVisible();
     // The till stored no figure, so the amount shows the current spot.
     await expect(page.getByText('$238.09', { exact: true })).toBeVisible();
-    await expect(page.getByText('USDT, USDC', { exact: true })).toHaveCount(6);
+    await expect(page.getByRole('listitem')).toHaveCount(0);
+    await expect(page.getByText(/scan the sticker/)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toHaveCount(
       0,
     );
@@ -3672,6 +3675,56 @@ test.describe('screen baselines', () => {
     await expect(page.getByRole('img', { name: 'Bitcoin invoice' })).toHaveCount(0);
     await expect(page.getByText(/\d+:\d\d left/)).toHaveCount(0);
     await shotScreen(page, 'state-pl-on-its-way');
+  });
+
+  test('screen /pl on-its-way-checking', async ({ page }) => {
+    await fulfillRateDay(page);
+    await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
+    await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
+    await stubShopPayment(page, {
+      charge: true,
+      paymentStatus: 'accepted',
+      status: 'Pending',
+      comparing: true,
+    });
+    await page.goto(
+      `/pl?lightning=${'LNURL1DP68GURN8GHJ7V339ENKJEN5WVHJUAM9D3KZ66MWDAMKUTMVDE6HYMRS9ASKGCGMXDMGQ'}`,
+    );
+    await expect(page.getByText('On its way')).toBeVisible();
+    await expect(page.getByText('Checking the payment…')).toBeVisible();
+    await expect(page.getByText("₿238'093")).toBeVisible();
+    // The till stored no figure, so the amount shows the current spot.
+    await expect(page.getByText('$238.09', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toHaveCount(
+      0,
+    );
+    await expect(page.getByRole('img', { name: 'Bitcoin invoice' })).toHaveCount(0);
+    await expect(page.getByText(/\d+:\d\d left/)).toHaveCount(0);
+    await shotScreen(page, 'state-pl-on-its-way-checking');
+  });
+
+  test('screen /pl charge-passed', async ({ page }) => {
+    await fulfillRateDay(page);
+    await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
+    await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
+    // The api tells nothing of this till's payment.
+    await stubShopPayment(page, { charge: true, payLinks: ['hang'] });
+    await page.goto(
+      `/pl?lightning=${'LNURL1DP68GURN8GHJ7V339ENKJEN5WVHJUAM9D3KZ66MWDAMKUTMVDE6HYMRS9ASKGCGMXDMGQ'}`,
+    );
+    await expect(page.getByText('5:00 left')).toBeVisible();
+    await page.clock.pauseAt(new Date('2026-09-24T12:05:01.000Z'));
+    await expect(page.getByText('Checking the payment…')).toBeVisible();
+    await expect(page.getByText("₿238'093")).toBeVisible();
+    // The till stored no figure, so the amount shows the current spot.
+    await expect(page.getByText('$238.09', { exact: true })).toBeVisible();
+    await expect(page.getByText(/\d+:\d\d left/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toHaveCount(
+      0,
+    );
+    await expect(page.getByLabel('Amount')).toHaveCount(0);
+    await expect(page.getByText('Could not create the invoice.')).toHaveCount(0);
+    await shotScreen(page, 'state-pl-charge-passed');
   });
 
   test('screen /pl paid', async ({ page }) => {

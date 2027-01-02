@@ -344,15 +344,30 @@ describe('nextShopPayment: gone and broken', () => {
     });
   });
 
-  it('keeps a known payment on a break and offers nothing until the next connection tells it', () => {
+  it('keeps a known payment on a break, and nothing that was read for it', () => {
     for (const state of [payer(), ...[...OPEN, ...MOVED].map(([, one]) => one())]) {
-      expect(nextShopPayment(state, BROKEN)).toEqual({ ...state, current: false });
+      expect(nextShopPayment(state, BROKEN)).toEqual({
+        ...state,
+        status: state.status === 'open' ? null : state.status,
+        current: false,
+        request: null,
+        invoice: null,
+        read: null,
+      });
     }
+  });
+
+  it('drops a read that runs when the connection breaks, and its error', () => {
+    const reading = after(payer(), told('open'), link(1));
+    const broken = nextShopPayment(reading, BROKEN);
+    expect(nextShopPayment(broken, detail(2))).toBe(broken);
+    const failed = nextShopPayment(reading, detail(2, { kind: 'failed' }));
+    expect(nextShopPayment(failed, BROKEN).error).toBeNull();
   });
 });
 
 describe('nextShopPayment: what may be offered', () => {
-  const NOTHING_OFFERED = { current: false, methods: false, invoice: false };
+  const NOTHING_OFFERED = { current: true, methods: false, invoice: false };
   const HELD_BACK = { current: false, methods: true, invoice: true };
   const OFFERED = { current: true, methods: true, invoice: true };
 
@@ -374,16 +389,60 @@ describe('nextShopPayment: what may be offered', () => {
     expect(offer(nextShopPayment(comparing, told('accepted')))).toEqual(NOTHING_OFFERED);
   });
 
+  it.each(['accepted', 'ended'] as const)(
+    'knows %s as being checked until the api compared it, and again after a break',
+    (status) => {
+      for (const state of [till(), payer(), ...[...OPEN, ...MOVED].map(([, one]) => one())]) {
+        const comparing = nextShopPayment(state, told(status, { comparing: true }));
+        expect(comparing).toMatchObject({ status, current: false, request: null, invoice: null });
+        const compared = nextShopPayment(comparing, told(status));
+        expect(compared).toEqual({ ...comparing, current: true });
+        expect(nextShopPayment(compared, BROKEN)).toEqual(comparing);
+      }
+    },
+  );
+
   it.each(OPEN)(
-    'holds the invoice of %s back after a break until a current event',
+    'offers %s after a break only with an invoice read since, and a current event',
     (_name, open) => {
       const broken = nextShopPayment(open(), BROKEN);
-      expect(offer(broken)).toEqual(HELD_BACK);
-      // What the reads answer meanwhile changes nothing of it.
-      expect(after(broken, RETRY, link(3), detail(4)).current).toBe(false);
-      expect(offer(after(broken, told('open', { comparing: true })))).toEqual(HELD_BACK);
-      expect(offer(after(broken, told('open')))).toEqual(OFFERED);
-      expect(offer(after(broken, told('accepted')))).toEqual(NOTHING_OFFERED);
+      expect(offer(broken)).toEqual({ current: false, methods: false, invoice: false });
+      expect(offer(nextShopPayment(broken, told('accepted')))).toEqual(NOTHING_OFFERED);
+      const reopened = nextShopPayment(broken, told('open'));
+      expect(offer(reopened)).toEqual(NOTHING_OFFERED);
+      expect(view(reopened)).toMatchObject({ status: 'open', error: null, reads: 'link' });
+      // The invoice of before is gone for good: a transfer that settles since keeps it away.
+      const held = after(reopened, link(3), detail(4, { kind: 'busy' }));
+      expect(offer(held)).toEqual(NOTHING_OFFERED);
+      expect(offer(after(reopened, link(3), detail(4)))).toEqual(OFFERED);
+      const comparing = after(broken, told('open', { comparing: true }), link(3), detail(4));
+      expect(offer(comparing)).toEqual(HELD_BACK);
+      expect(offer(nextShopPayment(comparing, told('open')))).toEqual(OFFERED);
+    },
+  );
+
+  it.each(OPEN)(
+    'offers %s no method while a payment may be on its way, also while it is read again',
+    (_name, open) => {
+      const busy = after(open(), RETRY, link(3), detail(4, { kind: 'busy' }));
+      expect(view(busy)).toMatchObject({ error: 'busy', reads: null });
+      for (const state of [
+        busy,
+        nextShopPayment(busy, told('open')),
+        after(busy, RETRY),
+        after(busy, RETRY, link(5)),
+        after(busy, RETRY, noLink(5, 'error')),
+        after(busy, RETRY, link(5), detail(6, { kind: 'busy' })),
+        after(busy, RETRY, link(5), detail(6, { kind: 'failed' })),
+        after(busy, RETRY, link(5), detail(6, { kind: 'unavailable' })),
+        after(busy, BROKEN, told('open'), link(5)),
+      ]) {
+        expect(offer(state)).toEqual(NOTHING_OFFERED);
+      }
+      const fresh = after(busy, RETRY, link(5), detail(6));
+      expect(offer(fresh)).toEqual(OFFERED);
+      // From then on a pay link brings the methods at once again.
+      expect(after(fresh, RETRY, link(7)).request).toEqual(request());
     },
   );
 });
@@ -534,7 +593,7 @@ describe('nextShopPayment: detail', () => {
     expect(state.request?.methods).toEqual([{ method: 'Spark', assets: ['BTC'] }]);
   });
 
-  it.each(['busy', 'limited', 'failed'] as const)('shows that the invoice is %s', (kind) => {
+  it.each(['limited', 'failed'] as const)('shows that the invoice is %s', (kind) => {
     const state = nextShopPayment(reading(), detail(2, { kind }));
     expect(view(state)).toMatchObject({ invoice: null, error: kind, reads: null });
     expect(state.request).toEqual(request());

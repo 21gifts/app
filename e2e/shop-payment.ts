@@ -328,7 +328,11 @@ export async function stubShopPayment(
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ pr: 'lnbc210n1minted', amountSats: body.amountSats ?? 0 }),
+          body: JSON.stringify({
+            pr: 'lnbc210n1minted',
+            amountSats: body.amountSats ?? 0,
+            charge: null,
+          }),
         });
         return;
       }

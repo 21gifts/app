@@ -501,6 +501,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/pl',
+    id: 'charge-passed',
+    image: 'pl-charge-passed.png',
+    visual: 'state-pl-charge-passed',
+    needle: 'Checking the payment…',
+  },
+  {
+    route: '/pl',
     id: 'shop',
     image: 'pl-shop.png',
     visual: 'state-pl-shop',
@@ -589,6 +596,13 @@ export const SCREEN_VARIANTS = [
     image: 'pl-on-its-way.png',
     visual: 'state-pl-on-its-way',
     needle: 'On its way',
+  },
+  {
+    route: '/pl',
+    id: 'on-its-way-checking',
+    image: 'pl-on-its-way-checking.png',
+    visual: 'state-pl-on-its-way-checking',
+    needle: 'Checking the payment…',
   },
   {
     route: '/pl',
