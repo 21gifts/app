@@ -189,31 +189,6 @@ function sameCharge(now: PayCharge | null, before: PayCharge): boolean {
   );
 }
 
-/** Tab storage of the last till payment the page showed: its charge and its shop payment. */
-const TILL_PAYMENT_KEY = '21gifts.tillPayment';
-
-/** Remember a till charge's shop payment, so a reload of this tab follows it again. */
-function rememberTillPayment(charge: string, payment: string): void {
-  try {
-    sessionStorage.setItem(TILL_PAYMENT_KEY, JSON.stringify({ charge, payment }));
-  } catch {
-    // Blocked storage: after a reload the page then shows the error and "Try again".
-  }
-}
-
-/** The shop payment this tab showed for a till charge, or `null` when it showed none. */
-function rememberedTillPayment(charge: string): string | null {
-  try {
-    const stored = JSON.parse(String(sessionStorage.getItem(TILL_PAYMENT_KEY))) as {
-      charge?: unknown;
-      payment?: unknown;
-    } | null;
-    return stored?.charge === charge && typeof stored.payment === 'string' ? stored.payment : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Outer width of the invoice QR plate: 232px modules, `p-4`, and a 1px border.
  * Pay uses this width so it lines up with the plate instead of the page column.
@@ -366,9 +341,8 @@ interface ShopPaymentView {
   windowEndsAt: string | null;
   /**
    * The newest pay request read for this payment; `null` while the pay link
-   * does not name it: it could not be read after the payment was opened, a
-   * payment remembered from before a reload is only followed, or the link names
-   * another payment or none by now.
+   * does not name it: it could not be read after the payment was opened, or
+   * the link names another payment or none by now.
    */
   request: ShopPayRequest | null;
   /**
@@ -438,7 +412,7 @@ function ShopStickerIcon(): ReactElement {
  * Public LNURL payment page for one shop or member.
  *
  * @param props - Encoded LNURL from the `lightning` query parameter.
- * @returns Public payment chrome. A valid link shows the shop sticker, then the amount form or the active payment (locked sats, default fiat, and Pay). A shop payment of the pay link (an open till, or an entered amount through `POST /pay/:username/payment`) shows that payment's bitcoin amount (a till charge shows the stored figure from `committedFiatFigure`, typed pair over the visitor snapshot, and the current spot when none was stored, not written back; an amount typed in fiat shows that typed figure; an amount typed in bitcoin shows bitcoin only), its invoice until that invoice's deadline, its status, and one line per available payment method with its assets and no amount; when the invoice cannot be read, or Lightning cannot pay right now, it says so with Try again in place of Pay and QR, and each press reads the pay link once and asks for the invoice only while the link still names this payment for these sats; an open till whose pay link names no payment never mints: the api holds that read until the payment opens, a payment this tab already showed for the charge is followed, and otherwise the invoice error shows with Try again; an open till's pay request with a price in fiat names no sats, so before its payment is shown the profile is read again and must still hold the same charge; an open till's pay request whose price differs from the charge, or whose invoice is for other sats (the till replaced the charge after the profile was read), loads the pay profile again once per payment instead of showing that pair, and shows the invoice error when it still differs; an entered amount whose pay request names another payment or other sats than the payer entered returns to the amount field and asks for the amount again; once that payment closed without being paid, the page returns to the amount form, or reads the pay link of a till that is still open again; when the wait route first answers that the api does not know the payment, the page reads the pay link once: the same payment for the same sats stays shown and its status is followed from the start, while anything else loads the pay profile again for a payment the page showed for the till's charge, or asks the payer for the amount again for a payment the payer opened (also after a till charge ran out on the page); only an entered amount for which the api opened no shop payment is minted with `POST /pay/:username/invoice`, and that invoice shows only when no till charge was pending right after the mint. Pay hands the invoice to the device's Bitcoin wallet app through a generic `lightning:` link. The invoice QR mounts only when one exists and the visitor is not a smartphone. An invalid link shows the gift glyph.
+ * @returns Public payment chrome. A valid link shows the shop sticker, then the amount form or the active payment (locked sats, default fiat, and Pay). A shop payment of the pay link (an open till, or an entered amount through `POST /pay/:username/payment`) shows that payment's bitcoin amount (a till charge shows the stored figure from `committedFiatFigure`, typed pair over the visitor snapshot, and the current spot when none was stored, not written back; an amount typed in fiat shows that typed figure; an amount typed in bitcoin shows bitcoin only), its invoice until that invoice's deadline, its status, and one line per available payment method with its assets and no amount; when the invoice cannot be read, or Lightning cannot pay right now, it says so with Try again in place of Pay and QR, and each press reads the pay link once and asks for the invoice only while the link still names this payment for these sats; an open till whose pay link names no payment never mints: the api holds that read until the payment opens, and otherwise (also after a reload while a payment is accepted) the invoice error shows with Try again and no payment is followed; an open till's pay request with a price in fiat names no sats, so before its payment is shown the profile is read again and must still hold the same charge; an open till's pay request whose price differs from the charge, or whose invoice is for other sats (the till replaced the charge after the profile was read), leaves that pair at once, loads the pay profile again once per payment, and shows the invoice error without that payment or its status when it still differs; an entered amount whose pay request names another payment or other sats than the payer entered returns to the amount field and asks for the amount again; once that payment closed without being paid, the page returns to the amount form, or reads the pay link of a till that is still open again; when the wait route first answers that the api does not know the payment, the page reads the pay link once: the same payment for the same sats stays shown and its status is followed from the start, while anything else loads the pay profile again for a payment the page showed for the till's charge, or asks the payer for the amount again for a payment the payer opened (also after a till charge ran out on the page); only an entered amount for which the api opened no shop payment is minted with `POST /pay/:username/invoice`, and that invoice shows only when no till charge was pending right after the mint. Pay hands the invoice to the device's Bitcoin wallet app through a generic `lightning:` link. The invoice QR mounts only when one exists and the visitor is not a smartphone. An invalid link shows the gift glyph.
  */
 export function PayLinkScreen({ lightning }: { lightning: string }): ReactElement {
   const { locale, t } = useTranslations();
@@ -479,6 +453,10 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
    * for other sats, for which the page already loaded the pay profile again once.
    */
   const amountReloadedRef = useRef(new Set<string>());
+  /** Payment ids whose invoice was for other sats than the charge's, with those sats of the charge. */
+  const contradictedRef = useRef(new Map<string, number>());
+  /** Reads of the pay link for a shown payment: the last one started, and the newest one used. */
+  const linkReadRef = useRef({ started: 0, used: 0 });
   /**
    * Usernames for which the outcome of a `POST /pay/:username/payment` stayed unknown
    * (`openShopPayment`), including a call still running when the page left it. Kept for the
@@ -599,12 +577,29 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
     });
   }, []);
 
+  /** Number a read of the pay link for the shown payment, in the order the reads start. */
+  const startLinkRead = useCallback((): number => {
+    linkReadRef.current.started += 1;
+    return linkReadRef.current.started;
+  }, []);
+
+  /** Whether the answer of that read may be used: not once a read that started later was. */
+  const takeLinkRead = useCallback((read: number): boolean => {
+    if (read < linkReadRef.current.used) {
+      return false;
+    }
+    linkReadRef.current.used = read;
+    return true;
+  }, []);
+
   /**
    * Read the shop payment's BOLT11 from the callback's Lightning detail.
    * Drop a load superseded by a newer one. An expired quote was replaced by
    * then, so the page goes on with the pay request the answer belongs to. An
-   * invoice for other sats than shown is never used; for a till the profile
-   * then loads again once. A payment the pay link no longer names keeps no pay
+   * answer without an invoice also removes the one shown before. An invoice
+   * for other sats than shown is never used; a till then leaves the pair of
+   * charge and payment at once, so no status shows beside those sats, and loads
+   * its profile again once. A payment the pay link no longer names keeps no pay
    * request, so neither its methods nor the scan hint stay: the sticker leads
    * to another payment. A Lightning the callback refused leaves the request's
    * methods until **Try again** reads a new one.
@@ -622,17 +617,23 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
       if (generationRef.current !== generation || invoiceLoadRef.current !== load) {
         return;
       }
-      if (
-        result.kind === 'other-sats' &&
-        shown.till &&
-        !amountReloadedRef.current.has(request.payment)
-      ) {
+      if (result.kind === 'other-sats' && shown.till) {
+        // The payment is not for the sats beside it: its status must not show there any more.
+        contradictedRef.current.set(request.payment, shown.sats);
+        generationRef.current += 1;
+        setShop(null);
+        if (amountReloadedRef.current.has(request.payment)) {
+          setFormError('failed');
+          return;
+        }
         amountReloadedRef.current.add(request.payment);
         setReloadNonce((nonce) => nonce + 1);
         return;
       }
       if (result.kind === 'replaced') {
-        patchShop({ request: null, invoiceError: 'expired' });
+        // Newer than every read of the pay link that still runs.
+        takeLinkRead(startLinkRead());
+        patchShop({ request: null, invoice: null, invoiceError: 'expired' });
         return;
       }
       const { request: used } = result;
@@ -641,41 +642,45 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
           result.kind === 'unavailable'
             ? { ...used, methods: used.methods.filter(({ method }) => method !== 'Lightning') }
             : used,
-        ...(result.kind === 'invoice'
-          ? { invoice: { pr: result.pr, expiresAt: result.expiresAt } }
-          : {}),
+        invoice: result.kind === 'invoice' ? { pr: result.pr, expiresAt: result.expiresAt } : null,
         invoiceError:
           result.kind === 'invoice' ? null : result.kind === 'other-sats' ? 'failed' : result.kind,
       });
     },
-    [patchShop],
+    [patchShop, startLinkRead, takeLinkRead],
   );
 
   /**
    * **Try again** on a shown shop payment: read the pay link once and, while it still names this
    * payment for these sats, ask for its invoice once. Any other answer installs nothing and shows
    * the error again; the payment stays, and its status tells when it was replaced or ended. When
-   * the link names another payment or none, its methods and the scan hint go: scanning the sticker
-   * would pay that other payment.
+   * the link names another payment or none, its invoice, its methods and the scan hint go: scanning
+   * the sticker would pay that other payment. An answer that a later read overtook changes nothing.
    */
   const retryShopInvoice = async (
     target: ShopPayTarget,
     payment: ShopPaymentView,
   ): Promise<void> => {
     const generation = generationRef.current;
+    // Drops an invoice load that still runs: this read decides what is shown.
     invoiceLoadRef.current += 1;
-    const load = invoiceLoadRef.current;
+    const read = startLinkRead();
     patchShop({ invoiceError: null });
     const link = await fetchShopPayLink(target);
-    if (generationRef.current !== generation || invoiceLoadRef.current !== load) {
+    if (generationRef.current !== generation) {
       return;
     }
     if (link.kind === 'error') {
       patchShop({ invoiceError: 'failed' });
       return;
     }
+    if (!takeLinkRead(read)) {
+      return;
+    }
     if (link.kind === 'none' || !namesPayment(link.request, payment.id, payment.sats)) {
-      patchShop({ request: null, invoiceError: 'expired' });
+      // Also drops an invoice load that an earlier read started meanwhile.
+      invoiceLoadRef.current += 1;
+      patchShop({ request: null, invoice: null, invoiceError: 'expired' });
       return;
     }
     await loadShopInvoice(target, link.request, payment, generation);
@@ -734,26 +739,11 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
     postingRef.current = true;
     setPosting(true);
     setFormError(null);
-    const shown = charge.id === null ? null : rememberedTillPayment(charge.id);
-    const known = shown !== null && !closedRef.current.has(shown) ? shown : null;
-    const show = (payment: string, request: ShopPayRequest | null): void => {
-      // The window is the charge's `expiresAt`, as the profile was read with it.
-      showShopPayment(
-        profile,
-        payment,
-        charge.amountSats,
-        true,
-        committedFiatFigure(charge, fiat),
-        charge.expiresAt,
-        request,
-        generation,
-      );
-    };
     void (async () => {
       try {
         // Nothing can be scanned yet while the till's payment is opening: the api holds this read
-        // until it is. A payment this tab already showed needs no such wait.
-        const link = await fetchShopPayLink(profile, known === null);
+        // until it is.
+        const link = await fetchShopPayLink(profile, true);
         if (!active || generationRef.current !== generation) {
           return;
         }
@@ -775,11 +765,16 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
           return;
         }
         if (link.kind === 'payment') {
-          if (link.request.amountSats === null && link.request.payment !== known) {
+          if (contradictedRef.current.get(link.request.payment) === charge.amountSats) {
+            // Its invoice already proved that this payment is for other sats than this charge.
+            setFormError('failed');
+            return;
+          }
+          if (link.request.amountSats === null) {
             // A price in fiat names no sats, and a new charge of the same figure can be for other
             // sats. While the till still has this charge open, the payment read before belongs to
-            // it. This is settled before the payment is shown or remembered, because its status
-            // can turn paid without an invoice ever telling the sats.
+            // it. This is settled before the payment is shown, because its status can turn paid
+            // without an invoice ever telling the sats.
             const current = await loadPayProfile(profile.username, profile.origin).catch(
               () => null,
             );
@@ -795,20 +790,22 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
               return;
             }
           }
-          if (charge.id !== null) {
-            rememberTillPayment(charge.id, link.request.payment);
-          }
-          show(link.request.payment, link.request);
+          // The window is the charge's `expiresAt`, as the profile was read with it.
+          showShopPayment(
+            profile,
+            link.request.payment,
+            charge.amountSats,
+            true,
+            committedFiatFigure(charge, fiat),
+            charge.expiresAt,
+            link.request,
+            generation,
+          );
           return;
         }
-        if (known !== null) {
-          // This tab showed a payment for this charge: it may be accepted and not settled yet, so
-          // follow it, whatever the pay link says.
-          show(known, null);
-          return;
-        }
-        // The payment may still be opening, or be accepted on another device: never offer a
-        // second invoice beside it. Try again reads the pay link once more.
+        // The payment may still be opening, or be accepted and not settled: never offer a second
+        // invoice beside it. Nothing tells the page of its settlement without asking again and
+        // again, so it follows none here. Try again reads the pay link once more.
         setFormError('failed');
       } finally {
         if (active && generationRef.current === generation) {
@@ -849,12 +846,14 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
         if (result === 'missing' && !restartedRef.current.has(shopId)) {
           // The api does not know this payment: start again from the pay link, once, for a till
           // and for a payer's amount alike.
+          const read = startLinkRead();
           const link = await fetchShopPayLink(profile);
           if (stale()) {
             return;
           }
-          // A failed read says nothing: keep the payment, and the next `missing` reads again.
-          if (link.kind !== 'error') {
+          // A failed read says nothing, and neither does one that Try again overtook: keep the
+          // payment as it is, and the next `missing` reads again.
+          if (link.kind !== 'error' && takeLinkRead(read)) {
             restartedRef.current.add(shopId);
             if (link.kind === 'payment' && namesPayment(link.request, shopId, shopSats)) {
               // The pay link still names this payment for these sats: show it from this pay
@@ -910,7 +909,16 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
       clearTimeout(pause);
       wake?.();
     };
-  }, [shopId, shopSats, shopTill, profile, patchShop, loadShopInvoice]);
+  }, [
+    shopId,
+    shopSats,
+    shopTill,
+    profile,
+    patchShop,
+    loadShopInvoice,
+    startLinkRead,
+    takeLinkRead,
+  ]);
 
   useEffect(() => {
     if (shop === null || !shop.final || shop.paymentStatus !== 'ended') {

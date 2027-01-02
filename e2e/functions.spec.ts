@@ -8261,7 +8261,7 @@ test('Function: fetchShopPayLink — an open till shows the shop payment of the 
   expect(opens).toEqual([]);
 });
 
-test("Function: fetchShopPayLink — a reload follows the till's accepted payment and never mints", async ({
+test("Function: fetchShopPayLink — a reload never mints beside the till's accepted payment", async ({
   page,
 }) => {
   await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
@@ -8271,17 +8271,19 @@ test("Function: fetchShopPayLink — a reload follows the till's accepted paymen
   await stubShopPayment(page, { charge: true });
   await page.goto(`/pl?lightning=${ADA_LNURL}`);
   await expect(page.getByText('Waiting for payment…')).toBeVisible();
+  const waits = recordRequests(page, '/lnurlp/wait/');
   // The payer paid: the pay link names no payment any more, and the charge is still pending.
   await page.unrouteAll();
   await stubShopPayment(page, { charge: true, payLinks: ['none'], paymentStatus: 'accepted' });
   await page.reload();
-  await expect(page.getByText('On its way')).toBeVisible();
+  await expect(page.getByText('Could not create the invoice.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   expect(links.map((url) => new URL(url).search)).toEqual([
     '?version=2&timeout=10',
-    '?version=2&timeout=0',
+    '?version=2&timeout=10',
   ]);
+  expect(waits).toEqual([]);
   expect(minted).toEqual([]);
 });
 
