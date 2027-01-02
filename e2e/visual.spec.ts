@@ -49243,18 +49243,21 @@ test.describe('fonds screen', () => {
   test('state /fonds/[username] payments-checking', async ({ page }) => {
     // A fulfilled route ends its stream, so the page gets an open connection that brings the price
     // and never the end of the comparison.
-    await page.addInitScript((price) => {
-      class OpenStream extends EventTarget {
-        static readonly CLOSED = 2;
-        readonly readyState = 1;
-        constructor() {
-          super();
-          setTimeout(() => this.dispatchEvent(new MessageEvent('price', { data: price })), 0);
+    await page.addInitScript(
+      (price) => {
+        class OpenStream extends EventTarget {
+          static readonly CLOSED = 2;
+          readonly readyState = 1;
+          constructor() {
+            super();
+            setTimeout(() => this.dispatchEvent(new MessageEvent('price', { data: price })), 0);
+          }
+          close(): void {}
         }
-        close(): void {}
-      }
-      Object.assign(window, { EventSource: OpenStream });
-    }, JSON.stringify({ asOf: '2026-06-01T00:00:00.000Z', source: 'e2e', rates: SPOT_RATES }));
+        Object.assign(window, { EventSource: OpenStream });
+      },
+      JSON.stringify({ asOf: '2026-06-01T00:00:00.000Z', source: 'e2e', rates: SPOT_RATES }),
+    );
     await page.goto('/fonds/tondo-fond');
     const payments = page.getByRole('region', { name: 'Payments' });
     await expect(payments.getByText('Checking for new payments…')).toBeVisible();

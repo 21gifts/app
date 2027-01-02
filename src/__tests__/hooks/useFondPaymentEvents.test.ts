@@ -191,9 +191,7 @@ describe('useFondPaymentEvents', () => {
   it('connects again when the page comes to the front or the device is online, and only then', async () => {
     vi.useFakeTimers();
     const visibility = vi.spyOn(document, 'visibilityState', 'get');
-    const { unmount } = renderHook(() =>
-      useFondPaymentEvents('tondo-fond', async () => undefined),
-    );
+    const { unmount } = renderHook(() => useFondPaymentEvents('tondo-fond', async () => undefined));
     const turn = (state: DocumentVisibilityState): void => {
       visibility.mockReturnValue(state);
       act(() => void document.dispatchEvent(new Event('visibilitychange')));

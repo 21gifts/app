@@ -38,8 +38,7 @@ async function openPage(
   sendTo: ((value: string) => void) | undefined,
 ): Promise<() => Promise<void>> {
   // Only `sendTo` is read by the hook.
-  const send =
-    sendTo === undefined ? undefined : ({ sendTo } as unknown as UseWalletSendResult);
+  const send = sendTo === undefined ? undefined : ({ sendTo } as unknown as UseWalletSendResult);
   const { rerender } = await act(async () => renderHook(() => useSendLink(openSend, send)));
   return () => act(async () => rerender());
 }
@@ -93,7 +92,7 @@ describe('useSendLink', () => {
       kind: 'target',
       target: {
         type: 'lnurl',
-        request: {},
+        request: { details: {} },
         minSats: 10,
         maxSats: 1_000,
         commentMaxLength: 0,
