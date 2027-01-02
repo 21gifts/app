@@ -212,7 +212,6 @@ describe('useSocialRecoverySetup', () => {
   it.each([
     ['wallet', 'the wallet does not open', new Error('wallet-connect')],
     ['wallet', 'the wallet rejects without an error', 'closed'],
-    ['syncing', 'the wallet still syncs', new Error('wallet-syncing')],
   ] as const)('stops with %s when %s, and Try again checks again', async (error, _why, thrown) => {
     vi.mocked(ensureWalletConnected).mockRejectedValueOnce(thrown);
     const { result } = renderHook(() => useSocialRecoverySetup());
@@ -229,6 +228,57 @@ describe('useSocialRecoverySetup', () => {
       expect(result.current.step).toBe('share1');
     });
     expect(ensureWalletConnected).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['shows person 1 when it is ready', 'share1', null],
+    ['stops with wallet when it fails', 'checking', 'wallet'],
+  ] as const)('waits on for a wallet that still syncs and %s', async (_label, step, error) => {
+    const opened = deferred<string>();
+    vi.mocked(ensureWalletConnected)
+      .mockRejectedValueOnce(new Error('wallet-syncing'))
+      .mockReturnValueOnce(opened.promise);
+    const { result } = renderHook(() => useSocialRecoverySetup());
+    act(() => {
+      result.current.start();
+    });
+    await waitFor(() => {
+      expect(result.current).toMatchObject({ step: 'checking', error: 'syncing', codes: null });
+    });
+    act(() => {
+      result.current.retry();
+    });
+    expect(ensureWalletConnected).toHaveBeenCalledTimes(2);
+    if (error === null) {
+      opened.resolve(KEY);
+    } else {
+      opened.reject(new Error('wallet-connect'));
+    }
+    await waitFor(() => {
+      expect(result.current).toMatchObject({ step, error });
+    });
+    expect(ensureWalletConnected).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops waiting for a wallet that still syncs after leaving the page', async () => {
+    const opened = deferred<string>();
+    vi.mocked(ensureWalletConnected)
+      .mockRejectedValueOnce(new Error('wallet-syncing'))
+      .mockReturnValueOnce(opened.promise);
+    const { result, unmount } = renderHook(() => useSocialRecoverySetup());
+    act(() => {
+      result.current.start();
+    });
+    await waitFor(() => {
+      expect(result.current.error).toBe('syncing');
+    });
+    unmount();
+    await act(async () => {
+      opened.reject(new Error('wallet-syncing'));
+      await opened.promise.catch(() => undefined);
+    });
+    expect(ensureWalletConnected).toHaveBeenCalledTimes(2);
+    expect(splitPhrase).not.toHaveBeenCalled();
   });
 
   it.each([

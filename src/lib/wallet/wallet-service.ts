@@ -165,6 +165,8 @@ interface OpenAttempt {
   connectedAt: number | null;
   /** When the kept balance showed, or `null` when it did not. */
   keptAt: number | null;
+  /** Reads the known payments of its connection, once however often called; `null` before it is connected. */
+  rememberKnown: (() => void) | null;
 }
 
 /**
@@ -888,7 +890,8 @@ function reportWalletOpened(
 /**
  * Writes a read balance to the store as ready. A ready wallet ends the retry
  * cycle, and its next failed open is reported again. The first one of an open
- * prepares its `wallet_opened` event.
+ * prepares its `wallet_opened` event and reads the known payments, whichever
+ * read made the wallet ready, unless a `synced` event already did.
  *
  * @param balanceSats - Confirmed balance in satoshis.
  * @param identityPubkey - Wallet identity public key.
@@ -902,6 +905,7 @@ function markReady(balanceSats: number, identityPubkey: string): void {
   }
   useWalletStore.getState().setReady(balanceSats, identityPubkey);
   endRetryCycle();
+  attempt?.rememberKnown?.();
 }
 
 /**
@@ -1353,6 +1357,7 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
     loadedAt: startedAt,
     connectedAt: null,
     keptAt: null,
+    rememberKnown: null,
   };
   openInProgress = opening;
   const waiting = quiet ? 'error' : 'connecting';
@@ -1404,8 +1409,8 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
           void failRun(run);
         }
       }, ms);
-    // Reads the known payments once, after the first sync: at `synced`, also while the first read
-    // is still unanswered, or when that read counts as synced.
+    // Reads the known payments once: at `synced`, also while the first read is still unanswered,
+    // or when a read makes the wallet ready without it.
     const rememberKnown = (conn: WalletConnection): void => {
       if (!remembered) {
         remembered = true;
@@ -1426,6 +1431,9 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
       }
       connection = next;
       opening.connectedAt = Date.now();
+      opening.rememberKnown = () => {
+        rememberKnown(next);
+      };
       void showKeptBalance(run, next);
       stallLimit = limitSync(WALLET_SYNC_STALL_MS);
       configureWalletSettingsOnce(next, true);
@@ -1486,8 +1494,6 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
             await failRun(run);
           }
         }
-      } else {
-        rememberKnown(next);
       }
     } catch (error) {
       if (run === runCounter) {

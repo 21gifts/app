@@ -2377,7 +2377,7 @@ Pinned fixture (`?visual=sr-checking`, Playwright builds only): the intro while 
 
 ### Variant: syncing
 
-Pinned fixture (`?visual=sr-syncing`, Playwright builds only): the check waited 30 seconds for a connected wallet that is still syncing. The muted status **Your wallet is still syncing. This can take a few minutes. Your money is safe.** replaces the step, with **Try again** under it, which checks the wallet again. It is a status, not an alert.
+Pinned fixture (`?visual=sr-syncing`, Playwright builds only): the check waited 30 seconds for a connected wallet that is still syncing. The muted status **Your wallet is still syncing. This can take a few minutes. Your money is safe.** replaces the step, without **Try again**: the setup goes on by itself the moment the wallet is ready. It is a status, not an alert.
 
 ![21.gifts secure my account while the wallet still syncs](images/social-recovery-syncing.png)
 

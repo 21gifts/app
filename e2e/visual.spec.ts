@@ -48355,7 +48355,7 @@ test.describe('social recovery setup states', () => {
     await seedOwner(page);
     await openSetup(page, 'sr-syncing');
     await expect(page.getByRole('status')).toHaveText(WALLET_SYNCING);
-    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(0);
     await shotScreen(page, 'state-social-recovery-syncing');
   });

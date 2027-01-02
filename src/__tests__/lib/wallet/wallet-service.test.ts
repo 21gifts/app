@@ -2603,6 +2603,39 @@ describe('kept balance while the wallet still syncs', () => {
       expect(captureMessage).not.toHaveBeenCalled();
     });
 
+    it('tells the till a missed payment when a newer read makes the wallet ready while the started sync runs', async () => {
+      const { loadSdk, connection, endSyncUnsynced, finishSync } = syncingSdk(21_000);
+      const missed = receivedPayment('missed', 1);
+      connection.listPayments.mockResolvedValue([missed]);
+      const told = vi.fn();
+      const unsubscribe = onPaymentReceived(told);
+      void connectWallet(loadSdk);
+      await vi.advanceTimersByTimeAsync(0);
+      let answer!: () => void;
+      connection.getInfo.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answer = () => {
+              resolve({ balanceSats: 25_000, identityPubkey: IDENTITY });
+            };
+          }),
+      );
+      void refreshWallet();
+      endSyncUnsynced();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(connection.syncWallet).toHaveBeenCalledTimes(1);
+      expect(told).not.toHaveBeenCalled();
+      answer();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(useWalletStore.getState()).toMatchObject({ status: 'ready', balanceSats: 25_000 });
+      expect(told).toHaveBeenCalledWith(missed, expect.any(Number));
+      finishSync(25_000);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(connection.listPayments).toHaveBeenCalledTimes(1);
+      expect(told).toHaveBeenCalledTimes(1);
+      unsubscribe();
+    });
+
     it('fails at the deadline when the started sync ended without synced and a newer read hangs', async () => {
       const { loadSdk, connection, endSyncUnsynced } = syncingSdk(21_000);
       connection.syncWallet.mockResolvedValueOnce(undefined);

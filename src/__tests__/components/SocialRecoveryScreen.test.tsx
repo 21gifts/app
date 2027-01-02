@@ -266,8 +266,14 @@ describe('SocialRecoveryScreen', () => {
     await screen.findByRole('heading', { level: 2, name: 'Person 1' });
   });
 
-  it('says as a status that the wallet still syncs, and Try again checks again', async () => {
-    vi.mocked(ensureWalletConnected).mockRejectedValueOnce(new Error('wallet-syncing'));
+  it('says as a status without Try again that the wallet still syncs, then goes on by itself', async () => {
+    let ready!: (identity: string) => void;
+    const opened = new Promise<string>((resolve) => {
+      ready = resolve;
+    });
+    vi.mocked(ensureWalletConnected)
+      .mockRejectedValueOnce(new Error('wallet-syncing'))
+      .mockReturnValueOnce(opened);
     renderWithLocale(<SocialRecoveryScreen />);
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByText(
@@ -277,7 +283,8 @@ describe('SocialRecoveryScreen', () => {
       'Your wallet is still syncing. This can take a few minutes. Your money is safe.',
     );
     expect(screen.queryByRole('alert')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    ready(KEY);
     await screen.findByRole('heading', { level: 2, name: 'Person 1' });
   });
 

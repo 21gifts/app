@@ -16,7 +16,7 @@ export type SocialRecoverySetupStep =
  * Why the setup stopped: the open wallet is not the account's verified wallet
  * (`mismatch`), the wallet could not be opened or its words not split
  * (`wallet`), the connected wallet still syncs after the wait for it
- * (`syncing`, no failure), the upload failed (`save`), or the api refused the
+ * (`syncing`, no failure: the check still waits for it), the upload failed (`save`), or the api refused the
  * upload because the wallet changed (`changed`).
  */
 export type SocialRecoverySetupError = 'mismatch' | 'wallet' | 'syncing' | 'save' | 'changed';
@@ -141,8 +141,8 @@ function stopped(
  * ({@link putRecoveryShare}) with the key checked before, and the returned
  * account replaces the stored one. A missing phrase, a wallet that does not
  * open, and a split or code that fails give `wallet`; a connected wallet that
- * still syncs after that wait gives `syncing`, where **Try again** waits for
- * it again; a 409 gives `changed`;
+ * still syncs after that wait gives `syncing`, and the check goes on by itself
+ * the moment that wallet is ready or has failed; a 409 gives `changed`;
  * any other upload failure gives `save`. Leaving the page, or stepping back
  * to the intro, drops the words and shares; an answer after that is dropped
  * too, except that a stored share still updates the account of the same
@@ -212,15 +212,21 @@ export function useSocialRecoverySetup(): UseSocialRecoverySetupResult {
     }
     setState({ ...INTRO, step: 'checking' });
     void (async () => {
-      let identity: string;
-      try {
-        identity = await ensureWalletConnected();
-      } catch (error) {
-        if (runRef.current === run) {
+      let identity: string | null = null;
+      while (identity === null) {
+        try {
+          identity = await ensureWalletConnected();
+        } catch (error) {
+          if (runRef.current !== run) {
+            return;
+          }
           const syncs = error instanceof Error && error.message === 'wallet-syncing';
           setState(stopped('checking', syncs ? 'syncing' : 'wallet'));
+          if (!syncs) {
+            return;
+          }
+          // Joins the open again: it answers the moment the wallet is ready or has failed.
         }
-        return;
       }
       if (runRef.current !== run) {
         return;
@@ -316,7 +322,7 @@ export function useSocialRecoverySetup(): UseSocialRecoverySetupResult {
   };
 
   const retry = (): void => {
-    if (state.error === 'wallet' || state.error === 'syncing') {
+    if (state.error === 'wallet') {
       start();
     } else if (state.error === 'save') {
       upload();

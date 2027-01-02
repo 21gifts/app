@@ -48,7 +48,8 @@ const STEP_HEADING = 'text-center text-xl font-semibold tracking-tight text-app-
  * without a second copy of it in the history ({@link returnToView}). An error
  * replaces the step with its alert and **Try again**, except a wallet that is
  * not the account's, where only the arrow leaves. A connected wallet that
- * still syncs is a status in place of that alert, also with **Try again**. The one top-left arrow
+ * still syncs is a status in place of that alert, without **Try again**: the
+ * setup goes on by itself once the wallet is ready. The one top-left arrow
  * steps from person 2 to person 1 to the intro, otherwise it returns to the
  * previous view.
  *
@@ -76,7 +77,7 @@ export function SocialRecoveryScreen(): ReactElement | null {
             {t(ERROR_COPY[setup.error])}
           </p>
         )}
-        {setup.error === 'mismatch' ? null : (
+        {setup.error === 'mismatch' || setup.error === 'syncing' ? null : (
           <Button type="button" onClick={setup.retry}>
             {t('login.retry')}
           </Button>
