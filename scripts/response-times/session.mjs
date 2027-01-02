@@ -5,8 +5,8 @@
  * do its work. The first request and the first page go unmeasured once before:
  * they would carry the start of the server and of the browser.
  *
- * - Handler: from sending the request until the whole answer is there. The api
- *   behind it is a stand-in that answers at once.
+ * - Handler: from sending the request until the whole answer is there, or the
+ *   first event of a stream. The api behind it is a stand-in that answers at once.
  * - Page: the largest contentful paint, from the start of the navigation, in a
  *   new browser profile without a cache. The api behind it is e2e/mock-api.mjs.
  */
@@ -65,15 +65,22 @@ function send({ method, path, body }) {
     const from = performance.now();
     const request = http.request(`${APP}${path}`, { method, headers }, (response) => {
       const chunks = [];
-      response.on('data', (chunk) => chunks.push(chunk));
-      response.on('end', () =>
+      const isStream = response.headers['content-type']?.startsWith('text/event-stream');
+      const finish = () =>
         resolve({
           started,
           ms: performance.now() - from,
           status: response.statusCode,
           text: Buffer.concat(chunks).toString('utf8'),
-        }),
-      );
+        });
+      response.on('data', (chunk) => {
+        chunks.push(chunk);
+        if (!isStream) return;
+        // A stream stays open: its first event is what the visitor waits for.
+        finish();
+        request.destroy();
+      });
+      response.on('end', finish);
     });
     request.setTimeout(LIMIT_MS, () => request.destroy(new Error('no answer in time')));
     request.on('error', reject);
@@ -83,10 +90,16 @@ function send({ method, path, body }) {
 
 async function measureHandlers() {
   let answer = {};
+  let events;
   let asked = 0;
   const api = http.createServer((request, response) => {
     asked += 1;
     request.resume();
+    if (events !== undefined && request.url.endsWith('/events')) {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write(events);
+      return;
+    }
     const image = Buffer.isBuffer(answer);
     response.writeHead(200, { 'content-type': image ? 'image/jpeg' : 'application/json' });
     response.end(image ? answer : JSON.stringify(answer));
@@ -96,7 +109,7 @@ async function measureHandlers() {
   for (const name of endpointFiles().keys()) {
     if (!asks(name)) continue;
     const request = requestOf(name);
-    answer = request.answer;
+    ({ answer, events } = request);
     try {
       if (!isWarm) await send(request);
       isWarm = true;

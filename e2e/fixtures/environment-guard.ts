@@ -6,8 +6,8 @@
 // - Anything else is blocked, logged and fails the test when it ends, also when the test caught the error: another host,
 //   a write, an unlisted path, a WebSocket, an event stream (a GET that is not on the list), and a connection the test
 //   code opens itself.
-// - What `leftOut` names (a map library of another host, the reports of errors and traces) is aborted and logged as well,
-//   but fails no test: the pages work without it.
+// - What `leftOut` names (a map library of another host, the reports of errors and traces, the event stream of the Fond)
+//   is aborted and logged as well, but fails no test: the pages work without it.
 // - The browser has a proxy that refuses everything: what does not pass the guard's route (a shared worker, a WebSocket
 //   of a worker) ends there. WebRTC, which no such proxy carries, is switched off in every page and may send no UDP. The
 //   test code starts no browser of its own.

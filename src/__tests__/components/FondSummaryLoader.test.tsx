@@ -1,14 +1,49 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FondSummaryLoader } from '@/components/FondSummaryLoader';
 import type { FondSummary } from '@/lib/api-types';
 import type { FiatRateDay } from '@/lib/stats-money';
 import { renderWithLocale } from '@/__tests__/render-with-locale';
 
-const spot = vi.hoisted(() => ({ value: null as FiatRateDay | null }));
+const spot = vi.hoisted(() => ({
+  value: null as FiatRateDay | null,
+  show: vi.fn(),
+  refresh: vi.fn(),
+}));
 
-vi.mock('@/hooks/useSpotRate', () => ({
-  useSpotRate: (): FiatRateDay | null => spot.value,
+vi.mock('@/hooks/useFondSpotRate', () => ({
+  useFondSpotRate: () => ({ rateDay: spot.value, show: spot.show, refresh: spot.refresh }),
+}));
+
+const list = vi.hoisted(() => ({
+  refresh: (): Promise<void> => Promise.resolve(),
+  ask: (): void => undefined,
+  price: undefined as unknown,
+}));
+
+vi.mock('@/components/FondPaymentList', () => ({
+  FondPaymentList: ({
+    username,
+    rateDay,
+    onRefresh,
+    onAsk,
+    onPrice,
+  }: {
+    username: string;
+    rateDay: FiatRateDay | null;
+    onRefresh: () => Promise<void>;
+    onAsk: () => void;
+    onPrice: unknown;
+  }) => {
+    list.refresh = onRefresh;
+    list.ask = onAsk;
+    list.price = onPrice;
+    return (
+      <div data-testid="fond-payment-list" data-usd={rateDay?.usd}>
+        {username}
+      </div>
+    );
+  },
 }));
 
 vi.mock('@/lib/api', async (importOriginal) => {
@@ -34,6 +69,7 @@ afterEach(() => {
   cleanup();
   vi.mocked(fetchFondSummary).mockReset();
   spot.value = null;
+  spot.refresh.mockReset();
 });
 
 describe('FondSummaryLoader', () => {
@@ -43,7 +79,7 @@ describe('FondSummaryLoader', () => {
     expect(screen.getByText('Loading…')).toBeTruthy();
   });
 
-  it('shows the handle, KPI tiles, and the paid grant-payout line', async () => {
+  it('shows the handle, KPI tiles, the paid grant-payout line, and the payment list', async () => {
     vi.mocked(fetchFondSummary).mockResolvedValue(SUMMARY);
     renderWithLocale(<FondSummaryLoader username="tondo-fond" />);
     expect(await screen.findByRole('heading', { name: 'tondo-fond' })).toBeTruthy();
@@ -56,6 +92,7 @@ describe('FondSummaryLoader', () => {
     expect(screen.getByText("₿189'000")).toBeTruthy();
     expect(screen.getByText(/as of/)).toBeTruthy();
     expect(screen.getByText('3 grant payouts paid (3.00 USD)', { exact: false })).toBeTruthy();
+    expect(screen.getByTestId('fond-payment-list').textContent).toBe('tondo-fond');
     expect(fetchFondSummary).toHaveBeenCalledWith('tondo-fond');
   });
 
@@ -88,6 +125,19 @@ describe('FondSummaryLoader', () => {
     expect(screen.getByText('$21.00')).toBeTruthy();
     expect(screen.getByText('$0.21')).toBeTruthy();
     expect(screen.getByText('$189.00')).toBeTruthy();
+  });
+
+  it('gives the payment list the same spot and reads it again with each event and each asked page', async () => {
+    spot.value = { sats: 100_000_000, usd: '100000', chf: null, eur: null, php: null };
+    vi.mocked(fetchFondSummary).mockResolvedValue(SUMMARY);
+    renderWithLocale(<FondSummaryLoader username="tondo-fond" />);
+    expect((await screen.findByTestId('fond-payment-list')).dataset['usd']).toBe('100000');
+    expect(spot.refresh).not.toHaveBeenCalled();
+    await act(() => list.refresh());
+    expect(spot.refresh).toHaveBeenCalledTimes(1);
+    list.ask();
+    expect(spot.refresh).toHaveBeenCalledTimes(2);
+    expect(list.price).toBe(spot.show);
   });
 
   it('shows a ₿0 fee with its fiat figure', async () => {
@@ -141,6 +191,7 @@ describe('FondSummaryLoader', () => {
       expect(screen.getByRole('heading', { name: 'tondo-fond' })).toBeTruthy();
     });
     expect(fetchFondSummary).toHaveBeenCalledTimes(2);
+    expect(spot.refresh).toHaveBeenCalledTimes(1);
   });
 
   it('renders German copy for the tiles', async () => {
@@ -196,5 +247,76 @@ describe('FondSummaryLoader', () => {
     rejectSummary?.(new Error('503'));
     await Promise.resolve();
     expect(fetchFondSummary).toHaveBeenCalled();
+  });
+
+  it('reads the totals again with the payments and keeps the shown ones until then', async () => {
+    const answers: ((summary: FondSummary | null) => void)[] = [];
+    vi.mocked(fetchFondSummary)
+      .mockResolvedValueOnce(SUMMARY)
+      .mockImplementation(() => new Promise((resolve) => void answers.push(resolve)));
+    renderWithLocale(<FondSummaryLoader username="tondo-fond" />);
+    await screen.findByText("₿210'000");
+    const older = list.refresh();
+    const newer = list.refresh();
+    expect(screen.getByText("₿210'000")).toBeTruthy();
+    await act(async () => {
+      answers[1]?.({ ...SUMMARY, receivedSats: 252_000 });
+      await newer;
+      answers[0]?.({ ...SUMMARY, receivedSats: 231_000 });
+      await older;
+    });
+    expect(screen.getByText("₿252'000")).toBeTruthy();
+  });
+
+  it('shows the not-found sentence when the Fond is gone at a later read, until a newer one finds it', async () => {
+    const answers: ((summary: FondSummary | null) => void)[] = [];
+    vi.mocked(fetchFondSummary)
+      .mockResolvedValueOnce(SUMMARY)
+      .mockImplementation(() => new Promise((resolve) => void answers.push(resolve)));
+    renderWithLocale(<FondSummaryLoader username="tondo-fond" />);
+    await screen.findByText("₿210'000");
+    const reads = [list.refresh(), list.refresh(), list.refresh()];
+    await act(async () => {
+      answers[1]?.(null);
+      await reads[1];
+    });
+    expect(screen.getByText('This Fond could not be found.')).toBeTruthy();
+    expect(screen.queryByText("₿210'000")).toBeNull();
+    await act(async () => {
+      answers[0]?.(SUMMARY);
+      await reads[0];
+    });
+    expect(screen.getByText('This Fond could not be found.')).toBeTruthy();
+    await act(async () => {
+      answers[2]?.({ ...SUMMARY, receivedSats: 252_000 });
+      await reads[2];
+    });
+    expect(screen.getByText("₿252'000")).toBeTruthy();
+  });
+
+  it('shows each answer while a newer read of the totals is still on its way', async () => {
+    const answers: ((summary: FondSummary | null) => void)[] = [];
+    vi.mocked(fetchFondSummary)
+      .mockResolvedValueOnce(SUMMARY)
+      .mockImplementation(() => new Promise((resolve) => void answers.push(resolve)));
+    renderWithLocale(<FondSummaryLoader username="tondo-fond" />);
+    await screen.findByText("₿210'000");
+    const reads = [list.refresh(), list.refresh(), list.refresh()];
+    for (const [index, receivedSats] of [231_000, 252_000].entries()) {
+      await act(async () => {
+        answers[index]?.({ ...SUMMARY, receivedSats });
+        await reads[index];
+      });
+      expect(screen.getByText(`₿${receivedSats / 1000}'000`)).toBeTruthy();
+    }
+    expect(answers).toHaveLength(3);
+  });
+
+  it('tells the payment list when the totals cannot be read again', async () => {
+    vi.mocked(fetchFondSummary).mockResolvedValueOnce(SUMMARY).mockRejectedValue(new Error('503'));
+    renderWithLocale(<FondSummaryLoader username="tondo-fond" />);
+    await screen.findByText("₿210'000");
+    await expect(list.refresh()).rejects.toThrow('503');
+    expect(screen.getByText("₿210'000")).toBeTruthy();
   });
 });

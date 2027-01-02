@@ -1352,16 +1352,16 @@
 
 ## Function: ViewProfileLoader
 
-- **Purpose:** Client loader for `/view/[viewKey]`. Validates the key, fetches the public profile, and renders `MemberProfileScreen`, the same card as `/profile` and `/members/:id`. When a session exists and the payload has an id, `fetchMember` replaces the card so hearts and trust match. A failed refetch keeps the public card. Activity is `fetchMemberActivity` after that refetch and `fetchViewActivity` otherwise. Public posts, replies, shops, and credits use `fetchViewForumList` only while the card stays public. It passes `shareViewKey` so **Copy link to this profile** writes the current `/view/<key>` URL, including when the signed-in account is the owner. `ViewProfileClaim` stays under the card.
+- **Purpose:** Client loader for `/view/[viewKey]`. Validates the key, fetches the public profile, and renders `MemberProfileScreen`, the same card as `/profile` and `/members/:id`. When a session exists and the payload has an id, `fetchMember` replaces the card so hearts and trust match. A failed refetch keeps the public card. Activity is `fetchMemberActivity` after that refetch and `fetchViewActivity` otherwise. Public posts, replies, shops, and credits use `fetchViewForumList` only while the card stays public. It passes `shareViewKey` so **Copy link to this profile** writes the current `/view/<key>` URL, including when the signed-in account is the owner. It passes `showFondOverview`, so a shown account with role `fond` and a username gets one full-width primary **Fond overview** `ButtonLink` under the name row to `/fonds/<username>`. `ViewProfileClaim` stays under the card.
 - **Inputs:** `viewKey` string from the route. Session from `useAuthStore`.
-- **Returns / side effects:** Loading (`forum.loading`) / missing (`view.missing`) / error with **Try again** / the shared card plus `ViewProfileClaim` (`hasPasskey` from the public payload). A key that is not 64 lowercase hex is missing and does not call the api. `createdAt` (epoch ms) becomes an ISO string. Trust stays empty on the public card. Activity failure keeps the card and both charts show their error copy (`profile.chartError` / `profile.loanChartError`). A successful empty gift series stays `profile.chartEmpty`. An empty loan series renders nothing. The chart is never swapped for `forum.loading`.
+- **Returns / side effects:** Loading (`forum.loading`) / missing (`view.missing`) / error with **Try again** / the shared card plus `ViewProfileClaim` (`hasPasskey` from the public payload). A key that is not 64 lowercase hex is missing and does not call the api. `createdAt` (epoch ms) becomes an ISO string. Trust stays empty on the public card. Activity failure keeps the card and both charts show their error copy (`profile.chartError` / `profile.loanChartError`). A successful empty gift series stays `profile.chartEmpty`. An empty loan series renders nothing. The chart is never swapped for `forum.loading`. The Fond overview link is absent for every other role and when the username is missing.
 - **Used by:** `ViewProfilePage`.
 
 ## Function: ViewProfileScreen
 
 - **Purpose:** Presentational read-only identity card matching signed-in profile chrome: heading Profile, `AccountActivityChart`, then `LoanBalanceChart` directly under it (same `activityFailed` flag), About me inside the card (not a forum post; public `AboutMeSection` with `name={profile.name}` shows filled text and/or photo, or omits the heading when neither; Languages **Translate** when `aboutMessageId` is set), name, location, and public `username@21.gifts` rows (labels `name.heading` / `location.heading` / `profile.giftsHeading`) without edit or Message actions. Unset location shows `location.unset`. Missing username shows `view.noGiftsAddress`. Copy-profile-link on the card (`profile.copyLink`). When a username is set, a centered `QrCode` (label `profile.giftsQr`) under the address encodes `openCryptoPayQrValue` (`https://<domain>/pl/?lightning=` plus the uppercase LNURL of `https://<domain>/.well-known/lnurlp/<local>`), including on a smartphone. A missing username shows no QR. When `lightningAddressVerified` is false, the card shows **Can't receive yet** (`CannotReceiveLabel`) instead of the address and the QR.
-- **Inputs:** `{ profile, viewKey, received, donated, owed, credit }` — `received` is `AccountActivity['receivedOverTime']`; optional `donated` / `owed` / `credit` default `[]`; optional `activityFailed` (default false), passed to both charts as `failed`. `viewKey` builds the copy URL `/view/<viewKey>`. `profile` includes `aboutMe`, `aboutMeHasPhoto`, and `location`. Public `AboutMeSection` `hasPhoto` from `aboutMeHasPhoto` with `loadPhoto` (`fetchViewAboutMePhoto`).
-- **Returns / side effects:** No menu, logout, back, edit forms, or Message. Copy-profile-link on the card; URL/key never shown as visible text. Language switcher lives on the page, not in this card. When `activityFailed` is true and a series is empty, that chart shows its error copy.
+- **Inputs:** `{ profile, viewKey, received, donated, owed, credit }` — `received` is `AccountActivity['receivedOverTime']`; optional `donated` / `owed` / `credit` default `[]`; optional `activityFailed` (default false), passed to both charts as `failed`. `viewKey` builds the copy URL `/view/<viewKey>`. `profile` includes `aboutMe`, `aboutMeHasPhoto`, `role`, `username`, and `location`. Public `AboutMeSection` `hasPhoto` from `aboutMeHasPhoto` with `loadPhoto` (`fetchViewAboutMePhoto`).
+- **Returns / side effects:** No menu, logout, back, edit forms, or Message. Copy-profile-link on the card; URL/key never shown as visible text. Language switcher lives on the page, not in this card. When `activityFailed` is true and a series is empty, that chart shows its error copy. A `fond` profile with a username shows the full-width primary **Fond overview** `ButtonLink` under the name row, linking to `/fonds/<username>`; no other role and no missing username shows it.
 - **Used by:** No route. The share link renders `MemberProfileScreen`. This card remains for its own tests.
 
 ## Function: getBuildId
@@ -2533,7 +2533,7 @@ Builds the country list of the Shops filter from the pins of `GET /forum/message
 
 - **Purpose:** Client loader for `/members/[accountId]`: UUID check, `fetchMember`, then `fetchMemberActivity` even when the member has no wallet yet. It does not prefetch post/reply/shop/credit feeds; `postCount`, `replyCount`, optional `shopCount`, and optional `creditCount` arrive with the profile JSON. Maps gift and loan series onto the screen; missing loan fields become empty series and saldo 0.
 - **Inputs:** Route `accountId`; session from auth store.
-- **Returns / side effects:** Loading / missing (`view.missing`) / error+retry / `MemberProfileScreen`. `fetchMember` 409 `missing_requirements` → `/setup/rules` (`returnToView`). `fetchMemberActivity` 409 `missing_requirements` → `/setup/rules` (`returnToView`). Any other activity error (other than `MissingRequirementsError`) keeps the card and both charts show their error copy (`profile.chartError` / `profile.loanChartError`). `MissingRequirementsError` still goes to `/setup/rules`.
+- **Returns / side effects:** Loading / missing (`view.missing`) / error+retry / `MemberProfileScreen` with `showFondOverview`. `fetchMember` 409 `missing_requirements` → `/setup/rules` (`returnToView`). `fetchMemberActivity` 409 `missing_requirements` → `/setup/rules` (`returnToView`). Any other activity error (other than `MissingRequirementsError`) keeps the card and both charts show their error copy (`profile.chartError` / `profile.loanChartError`). A shown account with role `fond` and a username gets one full-width primary **Fond overview** `ButtonLink` under the name row to `/fonds/<username>`; every other role and a missing username show no link. `MissingRequirementsError` still goes to `/setup/rules`.
 - **Used by:** `MemberProfilePage`.
 
 ## Function: MemberProfileScreen
@@ -2542,9 +2542,9 @@ Builds the country list of the Shops filter from the pins of `GET /forum/message
 - **Shop activity:** `profile.shopCount` appears after reactions only when optional `shopCount > 0` and loads the member shops feed on demand. It follows the posts feed behavior: top-level in-feed expansion, photos, truncation notice, empty state, shared pay/expand state, and moderator shop-note editing; edits update the shops list. Shop notes remain in the posts feed too.
 - **Credit activity:** `profile.creditCount` appears after shops only when optional `creditCount > 0` and loads an on-demand `ForumBoard` from `GET /forum/members/:id/credits`. It follows the posts feed, including top-level expansion, photos, truncation notice, empty state, and shared pay/expand state. This feed does not pass `shopNoteEdit`. Credit notes remain in Posts. Credits are not prefetched.
 - **Send from your wallet:** When the gifts block shows the member's 21.gifts address (a username is set and the member can receive), `SendFromWalletButton` sits directly under that address, before the QR and **Shop sticker**. It renders only for a signed-in viewer with a ready wallet who is not this member, and links to `/wallet?send=<username>`; otherwise it renders nothing and leaves no gap. **Can't receive yet** and a missing username show no such slot.
-- **Inputs:** `MemberProfile` (includes `aboutMe`, `aboutMeHasPhoto`, and `location`) plus received, donated, owed, and credit series (loan series default `[]`); optional `factsOnly` (default false); optional `omitPills` (default false; `/profile` does not pass it); optional `loadPublicList` for the share link's public posts, replies, shops, and credits; optional `loadAboutPhoto` for that link when `aboutMeHasPhoto` is true and the profile note has no id (`fetchViewAboutMePhoto`); optional `activityFailed` (default false), passed to both charts as `failed`; session/account from the auth store. The full card loads public `GET /pictures/:id` and `GET /banners/:id` (no bearer). `factsOnly` does not. Public `AboutMeSection` `hasPhoto` from `aboutMeHasPhoto` / `profileMessage.hasPhoto` with `loadPhoto` (`fetchMessagePhoto`, and `fetchPublicMessagePhoto` when signed out). Public Translate uses `profileMessage.id`, or `aboutMessageId` when the share link has no profile note. Optional `shareViewKey` is the `/view/:viewKey` route key: when it is set, the copy button writes `${origin}/view/${shareViewKey}` and does not use the owner view key or the short `/l/` link.
-- **Returns / side effects:** React tree. A stored public profile photo and wide image sit above the heading; a missing slot draws nothing. With About me, copy-profile-link, optional Message, staff Trust Chain actions, and a location row on the card (read-only for someone else; the owner edits it when the account id matches); lazily fetches the selected member posts or replies; loads `GET /fx/spot` into `rateDay` via `useSpotRate`; posts, replies, shops, and credits use `forumPhotoSrc`; About me stays a `fetchMessagePhoto` blob (and `fetchPublicMessagePhoto` when signed out); may `POST` gift or posting-fee invoices, conversations, and replies and navigate to `/messages?c=` or a reply's `/messages/{parentId}`. When `activityFailed` is true and a series is empty, that chart shows its error copy. `factsOnly` still has no charts. `factsOnly` returns only the role pill, the funding-program icon, the gifts address, QR, Shop sticker, count buttons, the activity feed, and `RequirementsOverlay` — no heading, charts, About me, name, location, Message, or staff block. `/profile`, `/members/:id`, and `/view/:viewKey` each render this screen once. Owner edits appear when the signed-in account id matches the profile. A `WalletRequiredError` (api `code` `wallet_required`) on a gift, a paid reply, or a posting fee opens the `RequirementsOverlay` `wallet` step. A paid reaction keeps its text and amount in the disabled form behind the reaction pay sheet (`replyPayPreview` on `ForumBoard`); both clear once the payment is seen, and a cancel leaves them in the form. While that sheet is open, the card does not expand or collapse (and on the profile the activity feeds do not switch), as on the forum home. Gift and posting-fee invoices keep the api's `sparkInvoice` so the wallet pays it before the payment request. A reply to the viewer's own note (`isOwnNote`, as on `/profile`) has no **Amount** field and posts unpaid; an empty one sets `empty`. A `MissingRequirementsError` while loading a feed goes to `/setup/rules` with `returnToView`. Without a receiving address (`lightningAddress: null`), **Can't receive yet** (`CannotReceiveLabel`) replaces the address, the QR, and the Shop sticker. A reply to a feed note whose author cannot receive yet (`authorCannotReceive`) never invoices a gift to the author: an empty one sets `empty`, and one with text posts unpaid or pays only the 1 sat posting fee.
-- **Used by:** `MemberProfileLoader`, `ProfileScreen`, and `ViewProfileLoader`. `ProfileScreen` renders this screen once and does not pass `factsOnly`.
+- **Inputs:** `MemberProfile` (includes `aboutMe`, `aboutMeHasPhoto`, and `location`) plus received, donated, owed, and credit series (loan series default `[]`); optional `factsOnly` (default false); optional `omitPills` (default false; `/profile` does not pass it); optional `loadPublicList` for the share link's public posts, replies, shops, and credits; optional `loadAboutPhoto` for that link when `aboutMeHasPhoto` is true and the profile note has no id (`fetchViewAboutMePhoto`); optional `activityFailed` (default false), passed to both charts as `failed`; optional `showFondOverview` (default false; only `/members/:id` and `/view/:viewKey` pass it), which adds the full-width primary **Fond overview** `ButtonLink` under the name row when the shown account has role `fond` and a username; session/account from the auth store. The full card loads public `GET /pictures/:id` and `GET /banners/:id` (no bearer). `factsOnly` does not. Public `AboutMeSection` `hasPhoto` from `aboutMeHasPhoto` / `profileMessage.hasPhoto` with `loadPhoto` (`fetchMessagePhoto`, and `fetchPublicMessagePhoto` when signed out). Public Translate uses `profileMessage.id`, or `aboutMessageId` when the share link has no profile note. Optional `shareViewKey` is the `/view/:viewKey` route key: when it is set, the copy button writes `${origin}/view/${shareViewKey}` and does not use the owner view key or the short `/l/` link.
+- **Returns / side effects:** React tree. A stored public profile photo and wide image sit above the heading; a missing slot draws nothing. With About me, copy-profile-link, optional Message, staff Trust Chain actions, and a location row on the card (read-only for someone else; the owner edits it when the account id matches); a `fond` account with a username and `showFondOverview` gets the full-width primary **Fond overview** `ButtonLink` to `/fonds/<username>` under the name row, and no other role or missing username gets it; lazily fetches the selected member posts or replies; loads `GET /fx/spot` into `rateDay` via `useSpotRate`; posts, replies, shops, and credits use `forumPhotoSrc`; About me stays a `fetchMessagePhoto` blob (and `fetchPublicMessagePhoto` when signed out); may `POST` gift or posting-fee invoices, conversations, and replies and navigate to `/messages?c=` or a reply's `/messages/{parentId}`. When `activityFailed` is true and a series is empty, that chart shows its error copy. `factsOnly` still has no charts. `factsOnly` returns only the role pill, the funding-program icon, the gifts address, QR, Shop sticker, count buttons, the activity feed, and `RequirementsOverlay` — no heading, charts, About me, name, location, Message, or staff block. `/profile`, `/members/:id`, and `/view/:viewKey` each render this screen once. Owner edits appear when the signed-in account id matches the profile. A `WalletRequiredError` (api `code` `wallet_required`) on a gift, a paid reply, or a posting fee opens the `RequirementsOverlay` `wallet` step. A paid reaction keeps its text and amount in the disabled form behind the reaction pay sheet (`replyPayPreview` on `ForumBoard`); both clear once the payment is seen, and a cancel leaves them in the form. While that sheet is open, the card does not expand or collapse (and on the profile the activity feeds do not switch), as on the forum home. Gift and posting-fee invoices keep the api's `sparkInvoice` so the wallet pays it before the payment request. A reply to the viewer's own note (`isOwnNote`, as on `/profile`) has no **Amount** field and posts unpaid; an empty one sets `empty`. A `MissingRequirementsError` while loading a feed goes to `/setup/rules` with `returnToView`. Without a receiving address (`lightningAddress: null`), **Can't receive yet** (`CannotReceiveLabel`) replaces the address, the QR, and the Shop sticker. A reply to a feed note whose author cannot receive yet (`authorCannotReceive`) never invoices a gift to the author: an empty one sets `empty`, and one with text posts unpaid or pays only the 1 sat posting fee.
+- **Used by:** `MemberProfileLoader`, `ProfileScreen`, and `ViewProfileLoader`. `ProfileScreen` renders this screen once and does not pass `factsOnly` or `showFondOverview`; the loaders of `/members/:id` and `/view/:viewKey` pass `showFondOverview`.
 
 ## Function: MemberProfilePage
 
@@ -3334,7 +3334,7 @@ The No gifts yet mode keeps only loaded messages with exactly zero sats, includi
 - **Purpose:** Amount prefix for a fiat code. `$` and `₱` sit tight against the number, the same way `₿` does. CHF and EUR keep the code and a trailing space (`CHF `, `EUR `).
 - **Inputs:** `code` (`FiatCode`: CHF, EUR, USD, or PHP).
 - **Returns / side effects:** `'$'`, `'₱'`, `'CHF '`, or `'EUR '`. No grouping and no network.
-- **Used by:** `formatFiatDisplay`, `formatFiatTick`, and `formatDefinedGoalAmount`.
+- **Used by:** `formatFiatDisplay`, `formatStoredFiat`, `formatFiatTick`, and `formatDefinedGoalAmount`.
 
 ## Function: formatFiatDisplay
 
@@ -3342,6 +3342,13 @@ The No gifts yet mode keeps only loaded messages with exactly zero sats, includi
 - **Inputs:** `amount` (`string | null`), `code` (`FiatCode`), and optional `style` `NumberFormatStyle` (default `ch`).
 - **Returns / side effects:** Display string such as `$1'425.00` / `CHF 1'425.00`. No `Intl.NumberFormat`. No network.
 - **Used by:** `StatsDashboard`, `GiftDayTable`, `DayLoader`, `WalletSend`, `LoansCard`, `LoanRepayScreen`, `MenuAccountHeader`.
+
+## Function: formatStoredFiat
+
+- **Purpose:** Shows a fiat decimal exactly as it was stored with a committed amount, preceded only by its currency symbol or code.
+- **Inputs:** `amount`, the stored decimal string; `code`, one of CHF, EUR, USD, or PHP.
+- **Returns / side effects:** `$`, `₱`, `CHF `, or `EUR ` followed by the unchanged string. It does not parse, pad, group, round, or use a rate.
+- **Used by:** `FondPaymentList` for a payment row's `storedFiat`.
 
 ## Function: formatFiatTick
 
@@ -3376,7 +3383,7 @@ The No gifts yet mode keeps only loaded messages with exactly zero sats, includi
 - **Purpose:** Turns the `GET /fx/spot` prices of 1 BTC into the rate every live amount uses: 100'000'000 sats priced at each code the api priced. A code the api left out has no rate.
 - **Inputs:** `rates` — `Partial<Record<FiatCode, string>>` from `fetchFxSpot`.
 - **Returns / side effects:** `FiatRateDay` with `sats: 100000000` and `usd` / `chf` / `eur` / `php` set to that price or `null`, or `null` when no code has a usable price (missing, `"0"`, or not a number). No I/O.
-- **Used by:** `useSpotRate`.
+- **Used by:** `useSpotRateState` and `useFondSpotRate`.
 
 ## Function: useSpotRateState
 
@@ -6608,7 +6615,7 @@ The class exists so the composer can tell a refused free first post from any oth
 - **Purpose:** Loads the current price of 1 BTC in USD, CHF, EUR, and PHP from same-origin `GET /fx/spot` with no Authorization. The body is `{ asOf, source, rates }`; `rates` leaves out a code the api could not price. Without any quote the api answers `asOf` and `source` `null` and `rates` `{}`, which is "no rate".
 - **Inputs:** None. `fetch('/fx/spot')` with no Authorization.
 - **Returns / side effects:** `FxSpot` parsed by `fxSpotSchema` (each price a decimal string such as `"62345.12"`). Throws **Could not load the exchange rate. Please try again.** on a non-OK response, a network failure, or a body that fails the schema.
-- **Used by:** `useSpotRate`.
+- **Used by:** `useSpotRate` and `useFondSpotRate`.
 
 ## Function: proxyFxSpotGet
 
@@ -8183,12 +8190,47 @@ The class exists so the composer can tell a refused free first post from any oth
 - **Returns / side effects:** Upstream `Response`, or 502 when this proxy cannot reach the api. The route `GET /fonds/[username]/summary` then compares the body's `username` with the path handle.
 - **Used by:** Route GET `/fonds/[username]/summary`.
 
+## Function: proxyFondPaymentsGet
+
+- **Purpose:** Proxies public `GET /fond/payments` to the api for the Fond page. It adds no auth header, forwards the incoming query (the `before` cursor), and copies the api's status, `cache-control`, and body.
+- **Inputs:** Incoming `Request` (no auth required).
+- **Returns / side effects:** Upstream `Response`, or 502 when this proxy cannot reach the api.
+- **Used by:** Route GET `/fonds/[username]/payments`, after that route has checked the handle against `GET /fond/summary`.
+
+## Function: proxyFondPaymentEventsGet
+
+- **Purpose:** Passes the public event stream `GET /fond/payments/events` of the api on to the Fond page as it comes. `Cache-Control: no-store, no-transform` keeps a compression on the way from holding events back.
+- **Inputs:** Incoming `Request` (no auth required). Its abort signal goes upstream, so the api's stream ends when the visitor leaves.
+- **Returns / side effects:** The upstream event stream, its refusal, or 502 when this proxy cannot reach the api.
+- **Used by:** Route GET `/fonds/[username]/payments/events`, after `refuseOtherFond`.
+
+## Function: refuseOtherFond
+
+- **Purpose:** Refuses a request below `/fonds/[username]` that is not for the one Fond the api answers for. It reads the public summary first and compares its `username` with the path handle.
+- **Inputs:** The incoming `Request` and the `username` of the path.
+- **Returns / side effects:** `null` when the handle is the Fond's; otherwise the answer to send: 404 `{ error: "Not found" }` for another handle or the api's summary 404, 502 for a malformed summary, or the summary's own failure unchanged.
+- **Used by:** Routes GET `/fonds/[username]/payments` and GET `/fonds/[username]/payments/events`.
+
 ## Function: fetchFondSummary
 
 - **Purpose:** Reads the same-origin `GET /fonds/:username/summary` proxy and validates the body with `fondSummarySchema`. A body without `onchainAddress` (an api that does not send it yet) reads as `onchainAddress: null`.
 - **Inputs:** `username` — Fond handle from the route.
 - **Returns / side effects:** The `FondSummary`, or `null` on 404 (no Fond, or another handle). Throws on any other non-2xx status or a body that fails validation.
 - **Used by:** `FondSummaryLoader` on `/fonds/[username]`.
+
+## Function: fetchFondPayments
+
+- **Purpose:** Reads one page of the same-origin `GET /fonds/:username/payments` proxy and validates it with `fondPaymentListSchema`.
+- **Inputs:** `username` — Fond handle from the route; optional `before` — cursor from the previous page (`null` or omitted means the first page).
+- **Returns / side effects:** The `FondPaymentList`, or `null` on 404 (no Fond, or another handle). Throws `FondPaymentsError` with the HTTP status on any other non-2xx answer, or the validation error for an invalid success body.
+- **Used by:** `FondPaymentList` inside `FondSummaryLoader` on `/fonds/[username]`.
+
+## Function: FondPaymentsError
+
+- **Purpose:** Carries a non-404 HTTP refusal from the public Fond payments proxy without making callers parse error text.
+- **Inputs:** The HTTP `status` returned by the proxy.
+- **Returns / side effects:** An `Error` named `FondPaymentsError` whose public `status` property is the supplied status.
+- **Used by:** `fetchFondPayments`; `FondPaymentList` treats status 400 as an invalid cursor and reloads the first page.
 
 ## Function: FondPage
 
@@ -8199,7 +8241,42 @@ The class exists so the composer can tell a refused free first post from any oth
 
 ## Function: FondSummaryLoader
 
-- **Purpose:** Client loader for the public Fond card. A new component because `StatsDashboard` is the ink marketing stats page with charts and a fiat picker, and `ViewProfileScreen` renders a member profile with gift charts; neither shows Fond totals.
-- **Inputs:** `username`. Fetches `fetchFondSummary(username)` on mount and after **Try again**.
-- **Returns / side effects:** Loading (`forum.loading`), not-found (`fond.missing`), error (`fond.error` with **Try again**), or the card: the handle with the **Fond** `ForumRoleTag` and hint, three KPI tiles (`fond.received`, `fond.paidOut` + `fond.fees`, `fond.balance` + `fond.balanceAsOf` / `fond.balanceNotReported`), `FondDeposit` with the handle and the summary's `onchainAddress`, and `fond.payoutsPaid`. Every amount uses `formatBitcoin` with the preferred fiat from the current spot (`useFiatPreference` + `useSpotRate` + `formatFiatDisplay`) under it; the spot is not stored.
+- **Purpose:** Client loader for the public Fond card. A new component because `StatsDashboard` is the ink marketing stats page with charts and a fiat picker, and `ViewProfileScreen` renders a member profile with gift charts; neither shows Fond totals. The payments list below the totals is the separate `FondPaymentList`; when it hears of a change, the totals and the spot are read again and replace the shown ones once they are there. Of several such reads each answer is shown unless a newer read has already answered. A 404 of such a read shows the not-found sentence, as on the first load.
+- **Inputs:** `username`. Fetches `fetchFondSummary(username)` on mount, after **Try again**, and when the payment list hears of a change.
+- **Returns / side effects:** Loading (`forum.loading`), not-found (`fond.missing`), error (`fond.error` with **Try again**), or the card: the handle with the **Fond** `ForumRoleTag` and hint, three KPI tiles (`fond.received`, `fond.paidOut` + `fond.fees`, `fond.balance` + `fond.balanceAsOf` / `fond.balanceNotReported`), `FondDeposit` with the handle and the summary's `onchainAddress`, `fond.payoutsPaid`, and `FondPaymentList`. Every KPI amount uses `formatBitcoin` with the preferred fiat from the current spot (`useFiatPreference` + `useFondSpotRate` + `formatFiatDisplay`) under it; the spot is not stored. The payment list gets the same spot.
 - **Used by:** `FondPage`.
+
+## Function: FondPaymentList
+
+- **Purpose:** Read-only completed-payment list below the public Fond totals. A new component rather than `WalletHistory`, whose job is the connected member's wallet with payment detail links and gift/loan/shop labels; this list is public, has no detail route, and names the counterparty. It reuses the wallet row shell, direction icons, `formatBitcoin`, and `formatForumTime`; a row with `storedFiat` shows that stored USD amount exactly as stored. Rows carry no fee.
+- **Inputs:** `username`; `rateDay`, the current spot or `null` while there is none; `onRefresh`, which reads what else changes with the payments, the spot included; neither waits for the other; `onAsk`, which reads the spot when the visitor presses **Show more** or **Try again**; and `onPrice`, which takes each price the connection of `useFondPaymentEvents` brings. Fetches `fetchFondPayments(username)` on mount, after **Try again**, and whenever `useFondPaymentEvents` reports a change or the end of a comparison, then along the `next` cursors as far as the visitor had loaded the list; **Show more** fetches the same function with the current `next` cursor.
+- **Returns / side effects:** The **Payments** (`wallet.historyHeading`) section. Each row shows `wallet.received` / `wallet.sent`, the signed amount, its date/time, and the counterparty; rows carry no fee. A set `storedFiat` is rendered by `formatStoredFiat` exactly as stored, without parsing or padding: `"1"` → `$1`, `"2.5"` → `$2.5`, `"3.00"` → `$3.00`. A null `storedFiat` shows the current spot in the visitor's currency (`useFiatPreference`, `formatFiatDisplay`), which is not stored; ₿ stands alone only while there is no usable spot. A direct member-transfer counterparty links `/members/<accountId>` with the `name`, else `@username`; every other category shows `fond.private`. `shops.showMore` appends the next page, `wallet.historyEmpty` covers an empty list, and `fond.paymentsError` with `view.retry` covers a failed first or next page. A 400 from a next-page request discards the invalid cursor and loaded rows and reloads the first page with the normal loading state; other next-page failures keep the rows and retry the same cursor. First-page and next-page results are scoped to the current `username`; changing the handle resets the paging lock and drops a stale result or rejection. After an event the list is read again from its first page back to the last payment the visitor had loaded, because a late payment may belong to any page. Each page is shown as it arrives: laid over the shown rows, or alone when it shares no payment with them, so the list never has a gap; at the end rows and cursor are replaced together. Of several such reads each answer is shown unless a newer read has already answered, and an older one then counts as read only when the newer one is. A next page still on its way, its error line included, is dropped whatever its outcome when such a read replaced the cursor it was asked with. When the cursor stayed the same, a next page that was asked for before the event is read again before it is appended, because the reported payment may belong to it. While the api compares the payments with their source the section shows `fond.paymentsChecking`; when that or the read after an event failed it keeps the rows and shows `fond.paymentsCheckFailed` with `fond.paymentsCheckAgain`.
+- **Used by:** `FondSummaryLoader` on `/fonds/[username]`.
+
+## Function: useFondPaymentEvents
+
+- **Purpose:** Keeps one server-sent event connection to `GET /fonds/:username/payments/events` open while the Fond page is shown, so a new payment and a new price of 1 BTC appear without a timer or a reload.
+- **Inputs:** `username`; `refresh`, which reads the shown data again and rejects when that fails; and optional `onPrice`, which takes the `FxSpot` of each `price` event. A price reads no payment and leaves `freshness` as it is.
+- **Returns / side effects:** `{ freshness, check }`. `freshness` is `checking` while the api compares the payments with their source, `current` once they match it, and `failed` when the comparison, a read after an event, or the connection failed. A read counts by when it started: an older one that ends later does not hide that a newer one failed, a newer one that succeeds ends the failure of an older one, and the reads of a broken connection no longer count. Every connection starts a comparison, so a new one also brings what was missed while the old one was broken. `refresh` runs for each `payments` event and after each `compared` event. The browser reconnects after a break by itself; a connection it gave up is opened again until one works, after 1 s at first and doubling to a minute at most. `check` reconnects at once and starts with the short pause again. Unmount closes the connection.
+- **Used by:** `FondPaymentList`.
+
+## Function: useFondSpotRate
+
+- **Purpose:** The current price of 1 BTC for the public Fond page, for its totals and for the payments without a stored fiat figure. Each new price arrives as a `price` event of `useFondPaymentEvents` and is handed to `show`. Besides that it reads `GET /fx/spot` via `fetchFxSpot` when the page opens, when it comes to the front again (`visibilitychange` to visible), and with each `refresh`; no timer reads it. Not `useSpotRate`, which reads by timer and takes no reported price.
+- **Inputs:** None.
+- **Returns / side effects:** `{ rateDay, show, refresh }`: `rateDay` is `spotRateDay` of the usable price with the newest `asOf`, whichever arrives last, or `null` before there is one; a failed read or an answer without any price keeps the last rate. `show` takes a reported `FxSpot`. `refresh` reads the price again and never throws. Nothing is stored. Unmount removes the listener.
+- **Used by:** `FondSummaryLoader`, which passes `show` to the connection in `FondPaymentList` and calls `refresh` with each `payments` and `compared` event, and with **Show more** and **Try again**.
+
+## Function: fondPaymentSchema
+
+- **Purpose:** Runtime schema for one completed public Fond payment in `GET /fond/payments`: `{ id, direction, amountSats, paidAt, storedFiat, counterparty }`, where `direction` is `in` | `out`, `amountSats` is a non-negative whole-sat amount, `paidAt` is an ISO 8601 datetime with an offset, `storedFiat` is `{ currency: "USD", amount }` or `null` for the stored USD figure of a paid grant payout, `amount` is the stored string exactly as written (an integer or one to two fraction digits and no leading zero, matching `^(0|[1-9]\d*)(\.\d{1,2})?$`), and `counterparty` is `{ accountId, username, name }` only for a direct member transfer (`category = member`) or `null` for every other category. Rows carry no fee.
+- **Inputs:** One payment object from the api page.
+- **Returns / side effects:** The validated payment; rejects an unknown direction, negative or fractional sats, an empty id or a `paidAt` that is not an ISO 8601 datetime with an offset, a missing or malformed `storedFiat` (another currency, an amount with a leading zero, more than two fraction digits, or no integer part), or a malformed counterparty.
+- **Used by:** `fondPaymentListSchema` and `fetchFondPayments`.
+
+## Function: fondPaymentListSchema
+
+- **Purpose:** Runtime schema for the public `GET /fond/payments` body: `{ payments, next }`, where `payments` is an array of `fondPaymentSchema` rows and `next` is the following cursor or `null` at the end.
+- **Inputs:** One JSON page from the api.
+- **Returns / side effects:** The validated page; rejects a missing array, a malformed row, an empty cursor, or a missing `next` field.
+- **Used by:** `fetchFondPayments`.
