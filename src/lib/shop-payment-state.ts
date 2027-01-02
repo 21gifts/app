@@ -2,30 +2,52 @@
  * What the payment page shows for one shop payment, and what it reads next:
  * one pure function decides both, for every event and in every order.
  *
+ * Each fact has one source. Only an event of the api says in which state a
+ * payment is; the pay link and the invoice detail say how it can be paid, and
+ * never that it was replaced, paid, or ended.
+ *
+ * | State of the payment  | Source: the newest event says               | The page offers          |
+ * | --------------------- | ------------------------------------------- | ------------------------ |
+ * | being checked         | nothing yet, or `open` while the api still  | nothing; it says that it |
+ * |                       | compares it, or the connection broke since  | checks the payment       |
+ * | open (`current`)      | `Pending` with `open`, compared             | invoice and methods      |
+ * | on its way            | `Pending` with `accepted`                   | nothing                  |
+ * | ended, not closed     | `Pending` with `ended`                      | nothing                  |
+ * | paid (`final`)        | `Completed` with `paid`                     | nothing                  |
+ * | replaced              | `Cancelled` with `ended`, or `gone`         | leaves the page          |
+ * | closed                | `Expired` with `ended`                      | leaves the page          |
+ * | sats or payment other | an event for other sats or another payment  | leaves the page          |
+ *
+ * Any other pair of statuses is no event: it counts as `broken`.
+ *
  * `—` leaves the state as it is. "Ours" is an event of the api that names the
  * charge (till) or the payment (payer) the page shows; for a charge, another
  * payment than the one told before counts like other sats. Every read removes the
  * invoice before it starts, and only the answer of the read that runs counts.
  *
- * | Event                                     | Till, payment unknown             | Payment open                          | Accepted, or ended but not closed | Paid |
- * | ----------------------------------------- | --------------------------------- | ------------------------------------- | --------------------------------- | ---- |
- * | told: not ours                            | —                                 | —                                     | —                                 | —    |
- * | told: ours, other sats, or refused before | contradicted                      | contradicted                          | contradicted                      | —    |
- * | told: open                                | detail of its pay request, or link | —, or link when it has nothing to show | link                              | —    |
- * | told: accepted or ended                   | status, no invoice                | status, no invoice                    | status                            | —    |
- * | told: paid                                | paid                              | paid                                  | paid                              | —    |
- * | told: closed unpaid                       | contradicted                      | contradicted (payer: closed)          | contradicted (payer: closed)      | —    |
- * | gone                                      | contradicted                      | contradicted                          | contradicted                      | —    |
- * | broken                                    | error, until the api tells        | —                                     | —                                 | —    |
- * | link: this payment, these sats            | waits for the api to tell         | detail                                | dropped                           | —    |
- * | link: another payment                     | waits for the api to tell         | first read contradicted, later expired | dropped                           | —    |
- * | link: no payment                          | error                             | expired (payer's first read: contradicted) | dropped                       | —    |
- * | link: unreadable                          | error                             | error                                 | dropped                           | —    |
- * | detail: invoice for these sats            | cannot happen                     | invoice                               | dropped                           | —    |
- * | detail: invoice for other sats            | cannot happen                     | contradicted, and refused from then on | dropped                          | —    |
- * | detail: no longer pending                 | cannot happen                     | link, then detail once more           | dropped                           | —    |
- * | detail: any other refusal                 | cannot happen                     | its error                             | dropped                           | —    |
- * | retry                                     | the page starts again             | link                                  | not offered                       | —    |
+ * | Event                                     | Till, payment unknown              | Payment known, not accepted           | Accepted, or ended but not closed | Paid |
+ * | ----------------------------------------- | ---------------------------------- | ------------------------------------- | --------------------------------- | ---- |
+ * | told: not ours                            | —                                  | —                                     | —                                 | —    |
+ * | told: ours, other sats, or refused before | contradicted                       | contradicted                          | contradicted                      | —    |
+ * | told: open                                | detail of its pay request, or link | —, or link when it has nothing to show | link                             | —    |
+ * | told: accepted or ended                   | status, no invoice                 | status, no invoice                    | status                            | —    |
+ * | told: paid                                | paid                               | paid                                  | paid                              | —    |
+ * | told: closed unpaid                       | contradicted                       | contradicted (payer: replaced or closed) | as before it                   | —    |
+ * | gone                                      | contradicted                       | contradicted                          | contradicted                      | —    |
+ * | broken                                    | error, until the api tells         | nothing offered until the api tells   | —                                 | —    |
+ * | link: this payment, these sats            | waits for the api to tell          | detail                                | dropped                           | —    |
+ * | link: another payment, or other sats      | waits for the api to tell          | expired, followed on                  | dropped                           | —    |
+ * | link: no payment                          | error                              | expired, followed on                  | dropped                           | —    |
+ * | link: unreadable                          | error                              | error                                 | dropped                           | —    |
+ * | detail: invoice for these sats            | cannot happen                      | invoice                               | dropped                           | —    |
+ * | detail: invoice for other sats            | cannot happen                      | contradicted, and refused from then on (payer: error, followed on) | dropped | —   |
+ * | detail: no longer pending                 | cannot happen                      | link, then detail once more, then expired | dropped                       | —    |
+ * | detail: any other refusal                 | cannot happen                      | its error                             | dropped                           | —    |
+ * | retry                                     | the page starts again              | link                                  | not offered                       | —    |
+ *
+ * "Expired" takes the methods and the invoice away. "Followed on" keeps the
+ * connection: a wallet can have paid from the sticker before the read, and only
+ * the event tells that from a replacement.
  *
  * "Contradicted" ends this payment on the page at once, its status included:
  * a till loads its charge again once and then shows an error, a payer is
@@ -73,6 +95,12 @@ export interface ShopPaymentState {
   status: ShopPaymentStatus | null;
   /** Paid: nothing changes any more. */
   final: boolean;
+  /**
+   * Whether the payment is known to be open now: the newest event said so after
+   * the api compared it with its sources, and the connection stands since. Only
+   * then may the page offer a way to pay.
+   */
+  current: boolean;
   /** The pay request whose methods can be used, or `null`. */
   request: ShopPayRequest | null;
   /** The BOLT11 and its deadline (ISO 8601), or `null`. */
@@ -121,7 +149,16 @@ function leaving(
   state: ShopPaymentState,
   leave: NonNullable<ShopPaymentState['leave']>,
 ): ShopPaymentState {
-  return { ...state, status: null, request: null, invoice: null, error: null, read: null, leave };
+  return {
+    ...state,
+    status: null,
+    current: false,
+    request: null,
+    invoice: null,
+    error: null,
+    read: null,
+    leave,
+  };
 }
 
 /** The payment is not what the page shows it for. */
@@ -132,11 +169,9 @@ function contradicted(state: ShopPaymentState): ShopPaymentState {
   return leaving(state, state.reloaded ? 'failed' : 'reload');
 }
 
-/** The pay link does not name the payment, so it offers no way to pay it. */
-function notNamed(state: ShopPaymentState, isContradiction: boolean): ShopPaymentState {
-  return isContradiction
-    ? contradicted(state)
-    : { ...state, request: null, read: null, error: 'expired' };
+/** Nothing offers a way to pay the payment any more; what became of it, only the api tells. */
+function expired(state: ShopPaymentState): ShopPaymentState {
+  return { ...state, request: null, read: null, error: 'expired' };
 }
 
 /** The api told the state of a payment. */
@@ -152,13 +187,16 @@ function onTold(state: ShopPaymentState, event: ShopPaymentTold): ShopPaymentSta
     return contradicted(state);
   }
   if (event.final && event.status !== 'paid') {
-    return subject.kind === 'payer' ? leaving(state, 'closed') : contradicted(state);
+    return subject.kind === 'payer' && !event.replaced
+      ? leaving(state, 'closed')
+      : contradicted(state);
   }
   const told = {
     ...state,
     payment: event.payment,
     status: event.status,
     final: event.final,
+    current: event.status === 'open' && !event.comparing,
   };
   if (event.status !== 'open') {
     return { ...told, request: null, invoice: null, error: null, read: null };
@@ -172,10 +210,11 @@ function onTold(state: ShopPaymentState, event: ShopPaymentTold): ShopPaymentSta
   if (state.payment !== null) {
     return told;
   }
-  // The pay link answered before the api named the payment of this charge.
+  // The pay link answered before the api named the payment of this charge. One that named another
+  // payment is read again: it can have been older than this event.
   return namesPayment(state.request, event.payment, subject.sats)
     ? startRead(told, state.request)
-    : contradicted(state);
+    : startRead({ ...told, request: null }, null);
 }
 
 /** The pay link answered the read that runs. */
@@ -188,17 +227,16 @@ function onLink(
   if (link.kind === 'error' || (link.kind === 'none' && payment === null)) {
     return { ...state, read: null, error: 'failed' };
   }
-  const isFirst = read.id === 1;
   if (link.kind === 'none') {
-    // Right after a payer opened it, the payment cannot be accepted yet: something replaced it.
-    return notNamed(state, isFirst && subject.kind === 'payer');
+    // Also right after a payer opened it: a wallet can have paid from the sticker already.
+    return expired(state);
   }
   if (payment === null) {
     return { ...state, request: link.request, read: null };
   }
   return namesPayment(link.request, payment, subject.sats)
     ? startRead({ ...state, request: link.request }, link.request, read.again)
-    : notNamed(state, isFirst);
+    : expired(state);
 }
 
 /** The Lightning detail answered the read that runs. */
@@ -213,11 +251,12 @@ function onDetail(
     case 'invoice':
       return { ...done, invoice: { pr: detail.pr, expiresAt: detail.expiresAt } };
     case 'other-sats':
-      return contradicted({ ...done, refused: new Set([...state.refused, request.payment]) });
+      // A payer's payment is followed on: asking for the amount again could pay it twice.
+      return state.subject.kind === 'payer'
+        ? { ...done, request: null, error: 'failed' }
+        : contradicted({ ...done, refused: new Set([...state.refused, request.payment]) });
     case 'expired':
-      return again
-        ? { ...done, error: 'expired' }
-        : startRead({ ...done, request: null }, null, true);
+      return again ? expired(done) : startRead({ ...done, request: null }, null, true);
     case 'unavailable':
       return {
         ...done,
@@ -253,6 +292,7 @@ export function startShopPayment(
       payment: subject.kind === 'payer' ? subject.payment : null,
       status: null,
       final: false,
+      current: false,
       request: null,
       invoice: null,
       error: null,
@@ -286,7 +326,7 @@ export function nextShopPayment(
     case 'broken':
       return state.payment === null
         ? { ...state, request: null, read: null, error: 'failed' }
-        : state;
+        : { ...state, current: false };
     case 'retry':
       return startRead(state, null);
     case 'link':

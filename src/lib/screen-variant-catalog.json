@@ -414,6 +414,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/pl:shop-checking",
+    "label": "/pl shop-checking",
+    "visual": "state-pl-shop-checking",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/pl:shop-awaiting",
     "label": "/pl shop-awaiting",
     "visual": "state-pl-shop-awaiting",

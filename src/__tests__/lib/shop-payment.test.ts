@@ -544,7 +544,17 @@ describe('readShopPaymentTold', () => {
     amountSats: 21_000,
     status: 'Pending',
     paymentStatus: 'open',
+    comparing: false,
   };
+  /** Every pair the api derives (21gifts/api `dfxPaymentStatus`), with final and replaced. */
+  const PAIRS: [status: string, paymentStatus: string, final: boolean, replaced: boolean][] = [
+    ['Pending', 'open', false, false],
+    ['Pending', 'accepted', false, false],
+    ['Pending', 'ended', false, false],
+    ['Completed', 'paid', true, false],
+    ['Cancelled', 'ended', true, true],
+    ['Expired', 'ended', true, false],
+  ];
 
   it('reads the identity, the sats, and the status of one message', () => {
     expect(readShopPaymentTold(JSON.stringify(EVENT))).toEqual({
@@ -554,20 +564,32 @@ describe('readShopPaymentTold', () => {
       sats: 21_000,
       status: 'open',
       final: false,
+      replaced: false,
+      comparing: false,
     });
     expect(readShopPaymentTold(JSON.stringify({ ...EVENT, charge: null }))?.charge).toBeNull();
+    expect(readShopPaymentTold(JSON.stringify({ ...EVENT, comparing: true }))?.comparing).toBe(
+      true,
+    );
   });
 
-  it.each([
-    ['Pending', 'accepted', false],
-    ['Pending', 'ended', false],
-    ['Completed', 'paid', true],
-    ['Cancelled', 'ended', true],
-    ['Expired', 'ended', true],
-  ])('takes %s with %s as final: %s', (status, paymentStatus, final) => {
-    const told = readShopPaymentTold(JSON.stringify({ ...EVENT, status, paymentStatus }));
-    expect(told?.status).toBe(paymentStatus);
-    expect(told?.final).toBe(final);
+  it.each(PAIRS)(
+    'takes %s with %s as final: %s, replaced: %s',
+    (status, paymentStatus, final, replaced) => {
+      const told = readShopPaymentTold(JSON.stringify({ ...EVENT, status, paymentStatus }));
+      expect(told).toMatchObject({ status: paymentStatus, final, replaced });
+    },
+  );
+
+  it.each(
+    ['Pending', 'Completed', 'Cancelled', 'Expired', 'Refunded'].flatMap((status) =>
+      ['open', 'accepted', 'paid', 'ended', 'refunding']
+        .filter((one) => !PAIRS.some((pair) => pair[0] === status && pair[1] === one))
+        .map((one) => [status, one]),
+    ),
+  )('takes %s with %s for no such event: the two do not belong together', (status, one) => {
+    const data = JSON.stringify({ ...EVENT, status, paymentStatus: one });
+    expect(readShopPaymentTold(data)).toBeNull();
   });
 
   it.each([
@@ -580,7 +602,9 @@ describe('readShopPaymentTold', () => {
       { amountSats: '21000' },
       { amountSats: 1.5 },
       { status: 1 },
-      { paymentStatus: 'refunding' },
+      { paymentStatus: 1 },
+      { comparing: undefined },
+      { comparing: 'false' },
     ].map((patch) => JSON.stringify({ ...EVENT, ...patch })),
   ])('takes %s for no such event', (data) => {
     expect(readShopPaymentTold(data)).toBeNull();

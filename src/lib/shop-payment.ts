@@ -39,7 +39,18 @@ export const SHOP_PAYMENT_START_TIMEOUT_MS = 15_000;
 /** `paymentStatus` of a shop payment, as `GET /lnurlp/events/:username` tells it. */
 export type ShopPaymentStatus = 'open' | 'accepted' | 'paid' | 'ended';
 
-const SHOP_PAYMENT_STATUSES: readonly ShopPaymentStatus[] = ['open', 'accepted', 'paid', 'ended'];
+/**
+ * The `paymentStatus` values each `status` of an event can carry, as the api
+ * derives one from the other (21gifts/api `dfxPaymentStatus`): only a paid
+ * payment is `Completed`, and only an ended and closed one `Cancelled` (another
+ * payment took its place, or the till cancelled it) or `Expired`.
+ */
+const SHOP_STATUS_PAIRS: ReadonlyMap<unknown, readonly ShopPaymentStatus[]> = new Map([
+  ['Pending', ['open', 'accepted', 'ended']],
+  ['Completed', ['paid']],
+  ['Cancelled', ['ended']],
+  ['Expired', ['ended']],
+]);
 
 /** The shop whose pay link the page shows; every pay request must belong to it. */
 export interface ShopPayTarget {
@@ -132,6 +143,10 @@ export interface ShopPaymentTold {
   status: ShopPaymentStatus;
   /** Paid or closed: it never changes again. */
   final: boolean;
+  /** Closed because another payment took its place, or the till cancelled it. */
+  replaced: boolean;
+  /** The api still compares this state with its sources; the result follows. */
+  comparing: boolean;
 }
 
 /** The named fields of a JSON object, or `null` when `value` is not one (an array is not). */
@@ -443,7 +458,8 @@ export async function openShopPayment(
  * Read the data of a `payment` event of `GET /lnurlp/events/:username`.
  *
  * @param data - The event's data, as the connection brought it.
- * @returns What the api told, or `null` for data that is not such an event.
+ * @returns What the api told, or `null` for data that is not such an event, or
+ *   whose two statuses do not belong together.
  */
 export function readShopPaymentTold(data: string): ShopPaymentTold | null {
   let value: unknown;
@@ -452,14 +468,17 @@ export function readShopPaymentTold(data: string): ShopPaymentTold | null {
   } catch {
     return null;
   }
-  const body = fields<'payment' | 'charge' | 'amountSats' | 'status' | 'paymentStatus'>(value);
+  const body = fields<
+    'payment' | 'charge' | 'amountSats' | 'status' | 'paymentStatus' | 'comparing'
+  >(value);
+  const status = SHOP_STATUS_PAIRS.get(body?.status)?.find((one) => one === body?.paymentStatus);
   if (
     body === null ||
+    status === undefined ||
     typeof body.payment !== 'string' ||
     (body.charge !== null && typeof body.charge !== 'string') ||
     !Number.isSafeInteger(body.amountSats) ||
-    typeof body.status !== 'string' ||
-    !SHOP_PAYMENT_STATUSES.includes(body.paymentStatus as ShopPaymentStatus)
+    typeof body.comparing !== 'boolean'
   ) {
     return null;
   }
@@ -468,7 +487,9 @@ export function readShopPaymentTold(data: string): ShopPaymentTold | null {
     payment: body.payment,
     charge: body.charge,
     sats: body.amountSats as number,
-    status: body.paymentStatus as ShopPaymentStatus,
+    status,
     final: body.status !== 'Pending',
+    replaced: body.status === 'Cancelled',
+    comparing: body.comparing,
   };
 }

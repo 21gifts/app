@@ -3543,6 +3543,30 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-pl-shop-invoice-loading');
   });
 
+  test('screen /pl shop-checking', async ({ page }) => {
+    await fulfillRateDay(page);
+    await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
+    await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
+    await stubShopPayment(page, { charge: true, comparing: true });
+    const detail = page.waitForResponse((res) => new URL(res.url()).pathname === '/lnurlp/cb/ada');
+    await page.goto(
+      `/pl?lightning=${'LNURL1DP68GURN8GHJ7V339ENKJEN5WVHJUAM9D3KZ66MWDAMKUTMVDE6HYMRS9ASKGCGMXDMGQ'}`,
+    );
+    await detail;
+    await expect(page.getByText('Checking the payment…')).toBeVisible();
+    await expect(page.getByText('5:00 left')).toBeVisible();
+    await expect(page.getByText("₿238'093")).toBeVisible();
+    // The till stored no figure, so the amount shows the current spot.
+    await expect(page.getByText('$238.09', { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' }),
+    ).toBeDisabled();
+    await expect(page.getByRole('img', { name: 'Bitcoin invoice' })).toHaveCount(0);
+    await expect(page.getByRole('listitem')).toHaveCount(0);
+    await expect(page.getByText(/scan the sticker/)).toHaveCount(0);
+    await shotScreen(page, 'state-pl-shop-checking');
+  });
+
   test('screen /pl shop-awaiting', async ({ page }) => {
     await fulfillRateDay(page);
     await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
@@ -3708,7 +3732,11 @@ test.describe('screen baselines', () => {
 
   test('screen /pl replaced', async ({ page }) => {
     await fulfillRateDay(page);
-    await stubShopPayment(page, { payLinkPayment: 'p2' });
+    await stubShopPayment(page, {
+      payLinkPayment: 'p2',
+      status: 'Cancelled',
+      paymentStatus: 'ended',
+    });
     await page.goto(
       `/pl?lightning=${'LNURL1DP68GURN8GHJ7V339ENKJEN5WVHJUAM9D3KZ66MWDAMKUTMVDE6HYMRS9ASKGCGMXDMGQ'}`,
     );

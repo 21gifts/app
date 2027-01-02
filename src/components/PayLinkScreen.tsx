@@ -367,7 +367,7 @@ function ShopStickerIcon(): ReactElement {
  * Public LNURL payment page for one shop or member.
  *
  * @param props - Encoded LNURL from the `lightning` query parameter.
- * @returns Public payment chrome. A valid link shows the shop sticker, then the amount form or the active payment (locked sats, default fiat, and Pay). `nextShopPayment` decides what the page shows for a shop payment (an open till, or an entered amount through `POST /pay/:username/payment`) and what it reads next; its table names every case. The page shows that payment's bitcoin amount (a till charge shows the stored figure from `committedFiatFigure`, typed pair over the visitor snapshot, and the current spot when none was stored, not written back; an amount typed in fiat shows that typed figure; an amount typed in bitcoin shows bitcoin only), its invoice until that invoice's deadline, its status, and one line per available payment method with its assets and no amount; when the invoice cannot be read, or Lightning cannot pay right now, it says so with Try again in place of Pay and QR. The status comes over one open connection to the api, which names the charge or the payment, its sats and its state in one message: a status shows only for the charge and the sats on the page, also after a reload while a payment is accepted. An invoice goes before the page reads the pay link or the invoice again. An open till never mints. Only an entered amount for which the api opened no shop payment is minted with `POST /pay/:username/invoice`, and that invoice shows only when no till charge was pending right after the mint. Pay hands the invoice to the device's Bitcoin wallet app through a generic `lightning:` link. The invoice QR mounts only when one exists and the visitor is not a smartphone. An invalid link shows the gift glyph.
+ * @returns Public payment chrome. A valid link shows the shop sticker, then the amount form or the active payment (locked sats, default fiat, and Pay). `nextShopPayment` decides what the page shows for a shop payment (an open till, or an entered amount through `POST /pay/:username/payment`) and what it reads next; its table names every case. The page shows that payment's bitcoin amount (a till charge shows the stored figure from `committedFiatFigure`, typed pair over the visitor snapshot, and the current spot when none was stored, not written back; an amount typed in fiat shows that typed figure; an amount typed in bitcoin shows bitcoin only), its invoice until that invoice's deadline, its status, and one line per available payment method with its assets and no amount; when the invoice cannot be read, or Lightning cannot pay right now, it says so with Try again in place of Pay and QR. The status comes over one open connection to the api, which names the charge or the payment, its sats and its state in one message: a status shows only for the charge and the sats on the page, also after a reload while a payment is accepted. The invoice, Pay, and the methods show only while the newest event says that the payment is open, after the api compared it with its sources, and while that connection stands; until then the page says that it checks the payment. An invoice goes before the page reads the pay link or the invoice again. An open till never mints. Only an entered amount for which the api opened no shop payment is minted with `POST /pay/:username/invoice`, and that invoice shows only when no till charge was pending right after the mint. Pay hands the invoice to the device's Bitcoin wallet app through a generic `lightning:` link. The invoice QR mounts only when one exists and the visitor is not a smartphone. An invalid link shows the gift glyph.
  */
 export function PayLinkScreen({ lightning }: { lightning: string }): ReactElement {
   const { locale, t } = useTranslations();
@@ -751,23 +751,30 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
   const shopWindowLeft = shopWindowEndsAt === null ? 0 : Date.parse(shopWindowEndsAt) - now;
   const shopStatus = shown?.status ?? 'open';
   const shopOpen = shopStatus === 'open';
+  // Something to pay is offered only while the api's newest word is that the payment is open.
+  const shopChecking = shown !== null && shopOpen && !shown.current;
   const tillFailed =
     formError === 'failed' || (shop !== null && shop.payment === null && shop.error !== null);
   // Past its deadline the invoice is gone, also while a status read hangs; the payment stays and
   // is followed, because a transfer made in time can still move it.
   const shopInvoice =
-    shown !== null && shown.invoice !== null && Date.parse(shown.invoice.expiresAt) > now
+    shown !== null &&
+    shown.current &&
+    shown.invoice !== null &&
+    Date.parse(shown.invoice.expiresAt) > now
       ? shown.invoice
       : null;
-  const shopInvoiceExpired = shown !== null && shown.invoice !== null && shopInvoice === null;
-  const shopError = shown?.error ?? null;
+  const shopInvoiceExpired =
+    shown !== null && shown.current && shown.invoice !== null && shopInvoice === null;
+  // A payment nothing leads to can be paid, replaced, or ended: which one, the api tells first.
+  const shopError = shopChecking && shown.error === 'expired' ? null : (shown?.error ?? null);
   // The api starts nothing new in the last seconds of a window: then Try again cannot help, and
   // no wallet can begin with another method either.
   const shopTooLate =
     shopWindowEndsAt !== null &&
     shopError === 'expired' &&
     shopWindowLeft < SHOP_PAYMENT_LAST_START_MS;
-  const shopRequest = shown === null || shopTooLate ? null : shown.request;
+  const shopRequest = shown === null || !shown.current || shopTooLate ? null : shown.request;
   const shopRows =
     shopRequest !== null && Date.parse(shopRequest.quoteExpiresAt) > now
       ? shopPayRows(shopRequest, shopInvoiceExpired || shopError === 'unavailable')
@@ -811,7 +818,7 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
                   <ChargeFiat amountSats={shown.subject.sats} rateDay={rateDay} stored={null} />
                 ) : null}
                 <p role="status" className="text-center text-xs text-app-subtle">
-                  {t(shopStatusKey(shopStatus))}
+                  {t(shopChecking ? 'pay.checking' : shopStatusKey(shopStatus))}
                 </p>
                 {shopOpen ? (
                   <>

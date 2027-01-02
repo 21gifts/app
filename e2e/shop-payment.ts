@@ -94,11 +94,69 @@ function isAdaPayLink(url: URL): boolean {
 export interface ShopPaymentTurn {
   status: string;
   paymentStatus: string;
-  /**
-   * When the payment gets this state, on the page's clock. The connection that waits for it ends
-   * with the event, and the page's next one waits for the next state.
-   */
+  /** Whether the api still compares the state with its sources (`false` when left out). */
+  comparing?: boolean;
+  /** When the payment gets this state, on the page's clock. */
   at?: string;
+}
+
+/** Header of a stubbed event answer that another state follows. */
+const MORE_TURNS = 'x-stub-more-turns';
+
+/**
+ * Lets the page's connection for payment events stand from one stubbed answer to the next.
+ *
+ * A route can only answer a request as a whole, and the browser takes the end of that answer for
+ * a break of the connection, after which the page offers nothing. So these connections fetch one
+ * answer after the other and hand on its events; any other status than 200 ends them, as in the
+ * browser.
+ *
+ * @param page - The page; its next document has the connections.
+ */
+async function keepPaymentEventsOpen(page: Page): Promise<void> {
+  await page.addInitScript((moreTurns) => {
+    const connect = (url: string): object => {
+      const ended = new AbortController();
+      const stream: EventTarget & { url: string; readyState: number; close: () => void } =
+        Object.assign(new EventTarget(), {
+          url,
+          readyState: 1,
+          close: () => {
+            stream.readyState = 2;
+            ended.abort();
+          },
+        });
+      const listen = async (): Promise<void> => {
+        for (let isMore = true; isMore;) {
+          const answer = await fetch(url, { signal: ended.signal });
+          if (answer.status !== 200) {
+            throw new Error(`${answer.status}`);
+          }
+          isMore = answer.headers.has(moreTurns);
+          for (const message of (await answer.text()).split('\n\n')) {
+            const type = /^event: (.*)$/m.exec(message)?.[1];
+            const data = /^data: (.*)$/m.exec(message)?.[1];
+            if (type !== undefined) {
+              stream.dispatchEvent(new MessageEvent(type, { data }));
+            }
+          }
+        }
+      };
+      listen().catch(() => {
+        if (!ended.signal.aborted) {
+          stream.readyState = 2;
+          stream.dispatchEvent(new Event('error'));
+        }
+      });
+      return stream;
+    };
+    window.EventSource = new Proxy(window.EventSource, {
+      construct: (browser, args: [string]) =>
+        String(args[0]).includes('/lnurlp/events/')
+          ? connect(String(args[0]))
+          : (Reflect.construct(browser, args) as object),
+    });
+  }, MORE_TURNS);
 }
 
 /** How often a connection that waits for a state looks at the page's clock again, in real time. */
@@ -181,10 +239,12 @@ async function pageNow(page: Page): Promise<number> {
  *   carries it, and the pay link's price is that figure instead of bitcoin.
  * - `lightningUnavailable` marks Lightning as not available.
  * - `GET /lnurlp/events/ada` tells the state of p1 for the charge or the payment it
- *   is asked for: the first of `turns` at once, and each further one on the next
- *   connection, once the page's clock reaches its `at`. Without `turns` the one
- *   state is `status` and `paymentStatus`. It tells nothing for a till whose pay
- *   link is scripted without a payment, unless a state is given.
+ *   is asked for: the first of `turns` at once, and each further one once the
+ *   page's clock reaches its `at`, over a connection that stands. Without `turns`
+ *   the one state is `status`, `paymentStatus`, and `comparing`. It tells nothing
+ *   for a till whose pay link is scripted without a payment, unless a state is given.
+ * - `browserEvents` leaves that connection to the browser, which takes the end of
+ *   each answer for a break.
  * - `payLinks` scripts the pay-link reads in turn (the last one repeated):
  *   `payment` is the pay request above, `none` is `NO_PENDING_PAYMENT`, `error`
  *   a 503, and `hang` a read that is never answered; without it the reads
@@ -199,6 +259,8 @@ export async function stubShopPayment(
   options: {
     paymentStatus?: string;
     status?: string;
+    comparing?: boolean;
+    browserEvents?: boolean;
     charge?: boolean;
     chargeFiat?: { code: string; amount: string };
     payLinkPayment?: string;
@@ -211,6 +273,9 @@ export async function stubShopPayment(
     lightningUnavailable?: boolean;
   },
 ): Promise<void> {
+  if (options.browserEvents !== true) {
+    await keepPaymentEventsOpen(page);
+  }
   const posts = options.posts ?? [options.charge === true ? 409 : 'opened'];
   let post = 0;
   let till = options.charge === true;
@@ -368,7 +433,11 @@ export async function stubShopPayment(
     },
   );
   const turns: ShopPaymentTurn[] = options.turns ?? [
-    { status: options.status ?? 'Pending', paymentStatus: options.paymentStatus ?? 'open' },
+    {
+      status: options.status ?? 'Pending',
+      paymentStatus: options.paymentStatus ?? 'open',
+      comparing: options.comparing === true,
+    },
   ];
   const isUntold =
     options.charge === true &&
@@ -396,12 +465,15 @@ export async function stubShopPayment(
         amountSats: openedSats ?? TILL_SATS,
         status: state.status,
         paymentStatus: state.paymentStatus,
+        comparing: state.comparing === true,
       };
       await route.fulfill({
         status: 200,
         contentType: 'text/event-stream',
-        headers: { 'cache-control': 'no-store' },
-        // A fulfilled answer ends, so the browser connects again for the next state.
+        headers: {
+          'cache-control': 'no-store',
+          ...(turn < turns.length ? { [MORE_TURNS]: 'yes' } : {}),
+        },
         body: `retry: 10\n\nevent: payment\ndata: ${JSON.stringify(data)}\n\n`,
       });
     },

@@ -557,6 +557,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/pl',
+    id: 'shop-checking',
+    image: 'pl-shop-checking.png',
+    visual: 'state-pl-shop-checking',
+    needle: 'Checking the payment…',
+  },
+  {
+    route: '/pl',
     id: 'shop-awaiting',
     image: 'pl-shop-awaiting.png',
     visual: 'state-pl-shop-awaiting',

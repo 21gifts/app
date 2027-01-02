@@ -61,8 +61,20 @@ function told(
     sats: 21,
     status,
     final: status === 'paid',
+    replaced: false,
+    comparing: false,
     ...patch,
   };
+}
+
+/** The api tells that payment p1 closed unpaid: another one took its place, or its time is over. */
+function closed(how: 'replaced' | 'expired'): ShopPaymentTold {
+  return told('ended', { final: true, replaced: how === 'replaced' });
+}
+
+/** Whether the page may offer a way to pay, and which ways the state still holds. */
+function offer({ current, request: held, invoice }: ShopPaymentState): object {
+  return { current, methods: held !== null, invoice: invoice !== null };
 }
 
 /** Read `read` of the pay link names a pay request. */
@@ -210,9 +222,24 @@ describe('nextShopPayment: told', () => {
     expect(state.read?.held).toBe(false);
   });
 
-  it('ends a payment when the pay link named another one before, in both orders', () => {
-    expect(after(till(), link(1, { payment: 'p2' }), told('open')).leave).toBe('reload');
-    expect(after(till(), told('open'), link(1, { payment: 'p2' })).leave).toBe('reload');
+  it('takes the payment of a charge from the api alone when the pay link names another one', () => {
+    // An answer from before the event is read again.
+    const linkFirst = after(till(), link(1, { payment: 'p2' }), told('open'));
+    expect(view(linkFirst)).toEqual({
+      payment: 'p1',
+      status: 'open',
+      invoice: null,
+      ...STAYS,
+      reads: 'link',
+    });
+    expect(linkFirst.request).toBeNull();
+    for (const state of [
+      nextShopPayment(linkFirst, link(2, { payment: 'p2' })),
+      after(till(), told('open'), link(1, { payment: 'p2' })),
+    ]) {
+      expect(view(state)).toMatchObject({ payment: 'p1', error: 'expired', leave: null });
+      expect(nextShopPayment(state, told('paid')).status).toBe('paid');
+    }
   });
 
   it.each(OPEN)('changes nothing when the api repeats open to %s', (_name, open) => {
@@ -274,15 +301,20 @@ describe('nextShopPayment: told', () => {
     expect(otherFirst.status).toBeNull();
   });
 
-  it('ends a payment that closed unpaid: a till is loaded again, a payer is back at the form', () => {
-    const closed = told('ended', { final: true });
-    for (const state of [till(), ...[...OPEN, ...MOVED].map(([, one]) => one())]) {
-      const next = nextShopPayment(state, closed);
-      expect(next.leave).toBe(next.subject.kind === 'till' ? 'reload' : 'closed');
-      expect(next.status).toBeNull();
-    }
-    expect(nextShopPayment(till(true), closed).leave).toBe('failed');
-  });
+  it.each([
+    ['replaced', 'replaced'],
+    ['expired', 'closed'],
+  ] as const)(
+    'ends a payment that closed unpaid, %s: a till is loaded again, a payer is back at the form',
+    (how, leave) => {
+      for (const state of [till(), payer(), ...[...OPEN, ...MOVED].map(([, one]) => one())]) {
+        const next = nextShopPayment(state, closed(how));
+        expect(next.leave).toBe(next.subject.kind === 'till' ? 'reload' : leave);
+        expect(next.status).toBeNull();
+      }
+      expect(nextShopPayment(till(true), closed(how)).leave).toBe('failed');
+    },
+  );
 });
 
 describe('nextShopPayment: gone and broken', () => {
@@ -312,11 +344,48 @@ describe('nextShopPayment: gone and broken', () => {
     });
   });
 
-  it('changes nothing on a break once the payment is known: the next connection tells its state', () => {
+  it('keeps a known payment on a break and offers nothing until the next connection tells it', () => {
     for (const state of [payer(), ...[...OPEN, ...MOVED].map(([, one]) => one())]) {
-      expect(nextShopPayment(state, BROKEN)).toBe(state);
+      expect(nextShopPayment(state, BROKEN)).toEqual({ ...state, current: false });
     }
   });
+});
+
+describe('nextShopPayment: what may be offered', () => {
+  const NOTHING_OFFERED = { current: false, methods: false, invoice: false };
+  const HELD_BACK = { current: false, methods: true, invoice: true };
+  const OFFERED = { current: true, methods: true, invoice: true };
+
+  it("offers a payer's invoice only after the api told the payment open", () => {
+    // The detail answers first: a wallet can have paid from the sticker meanwhile.
+    const read = after(payer(), link(1), detail(2));
+    expect(offer(read)).toEqual(HELD_BACK);
+    expect(offer(nextShopPayment(read, told('open')))).toEqual(OFFERED);
+    for (const status of ['accepted', 'ended', 'paid'] as const) {
+      expect(offer(nextShopPayment(read, told(status)))).toEqual(NOTHING_OFFERED);
+    }
+  });
+
+  it.each(OPEN)('waits with %s while the api still compares the state', (_name, open) => {
+    const comparing = nextShopPayment(open(), told('open', { comparing: true }));
+    expect(comparing.status).toBe('open');
+    expect(offer(comparing)).toEqual(HELD_BACK);
+    expect(offer(nextShopPayment(comparing, told('open')))).toEqual(OFFERED);
+    expect(offer(nextShopPayment(comparing, told('accepted')))).toEqual(NOTHING_OFFERED);
+  });
+
+  it.each(OPEN)(
+    'holds the invoice of %s back after a break until a current event',
+    (_name, open) => {
+      const broken = nextShopPayment(open(), BROKEN);
+      expect(offer(broken)).toEqual(HELD_BACK);
+      // What the reads answer meanwhile changes nothing of it.
+      expect(after(broken, RETRY, link(3), detail(4)).current).toBe(false);
+      expect(offer(after(broken, told('open', { comparing: true })))).toEqual(HELD_BACK);
+      expect(offer(after(broken, told('open')))).toEqual(OFFERED);
+      expect(offer(after(broken, told('accepted')))).toEqual(NOTHING_OFFERED);
+    },
+  );
 });
 
 describe('nextShopPayment: link', () => {
@@ -345,9 +414,38 @@ describe('nextShopPayment: link', () => {
     ['another payment', link(1, { payment: 'p2' })],
     ['other sats', link(1, { amountSats: 22 })],
     ['no payment', noLink(1, 'none')],
-  ])("ends a payer's payment when the first pay link names %s", (_name, event) => {
-    expect(after(payer(), event).leave).toBe('replaced');
-  });
+  ])(
+    "follows a payer's payment on when the first pay link names %s, until the api says what it is",
+    (_name, event) => {
+      const state = nextShopPayment(payer(), event);
+      expect(view(state)).toEqual({
+        payment: 'p1',
+        status: null,
+        invoice: null,
+        error: 'expired',
+        leave: null,
+        reads: null,
+      });
+      expect(offer(state)).toEqual({ current: false, methods: false, invoice: false });
+      // A wallet paid from the sticker before that read.
+      for (const status of ['accepted', 'paid'] as const) {
+        expect(view(nextShopPayment(state, told(status)))).toEqual({
+          payment: 'p1',
+          status,
+          ...STAYS,
+          ...NOTHING,
+        });
+      }
+      // Something replaced it, or its time is over.
+      expect(nextShopPayment(state, closed('replaced')).leave).toBe('replaced');
+      expect(nextShopPayment(state, closed('expired')).leave).toBe('closed');
+      // It is open after all: the pay link is read once more.
+      expect(view(nextShopPayment(state, told('open')))).toMatchObject({
+        status: 'open',
+        reads: 'link',
+      });
+    },
+  );
 
   it('keeps a known payment without a way to pay when a later pay link does not name it', () => {
     for (const [, open] of OPEN) {
@@ -392,7 +490,6 @@ describe('nextShopPayment: detail', () => {
 
   it('ends and refuses a payment whose invoice is for other sats, with its status', () => {
     for (const [state, leave] of [
-      [reading(), 'replaced'],
       [after(till(), link(1), told('open')), 'reload'],
       [after(till(true), link(1), told('open')), 'failed'],
     ] as const) {
@@ -403,6 +500,20 @@ describe('nextShopPayment: detail', () => {
     }
   });
 
+  it("follows a payer's payment on without a way to pay when its invoice is for other sats", () => {
+    const state = nextShopPayment(reading(), detail(2, { kind: 'other-sats' }));
+    expect(view(state)).toEqual({
+      payment: 'p1',
+      status: 'open',
+      invoice: null,
+      error: 'failed',
+      leave: null,
+      reads: null,
+    });
+    expect(state.request).toBeNull();
+    expect(nextShopPayment(state, told('paid')).status).toBe('paid');
+  });
+
   it('removes everything to pay before it reads again for a payment that is not pending', () => {
     const again = nextShopPayment(reading(), detail(2, { kind: 'expired' }));
     expect(again.request).toBeNull();
@@ -411,12 +522,10 @@ describe('nextShopPayment: detail', () => {
     const second = nextShopPayment(again, link(3, { quoteId: 'q2' }));
     expect(second.read?.request?.quoteId).toBe('q2');
     expect(nextShopPayment(second, detail(4)).invoice).toEqual(SHOWN_INVOICE);
-    // Only once: then the page says so.
-    expect(view(nextShopPayment(second, detail(4, { kind: 'expired' })))).toMatchObject({
-      invoice: null,
-      error: 'expired',
-      reads: null,
-    });
+    // Only once: then the page says so, and lists no method for a payment the api refused twice.
+    const refusedTwice = nextShopPayment(second, detail(4, { kind: 'expired' }));
+    expect(view(refusedTwice)).toMatchObject({ invoice: null, error: 'expired', reads: null });
+    expect(refusedTwice.request).toBeNull();
   });
 
   it('takes Lightning from the methods while it is unavailable', () => {

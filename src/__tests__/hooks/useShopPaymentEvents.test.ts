@@ -56,12 +56,22 @@ describe('useShopPaymentEvents', () => {
       amountSats: 21,
       status: 'Completed',
       paymentStatus: 'paid',
+      comparing: false,
     });
     await FakeEventSource.latest.emit('payment', { payment: 'p1' });
     await FakeEventSource.latest.emit('gone');
     await FakeEventSource.latest.emit('error');
     expect(heard).toEqual([
-      { type: 'told', payment: 'p1', charge: null, sats: 21, status: 'paid', final: true },
+      {
+        type: 'told',
+        payment: 'p1',
+        charge: null,
+        sats: 21,
+        status: 'paid',
+        final: true,
+        replaced: false,
+        comparing: false,
+      },
       { type: 'broken' },
       { type: 'gone' },
       { type: 'broken' },
