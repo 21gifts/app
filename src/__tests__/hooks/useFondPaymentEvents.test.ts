@@ -78,6 +78,7 @@ describe('useFondPaymentEvents', () => {
   const withOpenReads = (): {
     end: (read: number, how: 'succeed' | 'fail') => Promise<void>;
     freshness: () => string;
+    started: () => number;
   } => {
     const reads: { succeed: () => void; fail: () => void }[] = [];
     const refresh = (): Promise<void> =>
@@ -88,6 +89,7 @@ describe('useFondPaymentEvents', () => {
     return {
       end: (read, how) => act(async () => reads[read]?.[how]()),
       freshness: () => result.current.freshness,
+      started: () => reads.length,
     };
   };
 
@@ -216,6 +218,29 @@ describe('useFondPaymentEvents', () => {
     unmount();
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
     expect(read).toHaveBeenCalledTimes(4);
+  });
+
+  it('starts with the short pause again only after a read newer than the failed one', async () => {
+    vi.useFakeTimers();
+    const { end, started } = withOpenReads();
+    const repeatedAfter = async (pause: number): Promise<void> => {
+      const count = started();
+      await act(async () => vi.advanceTimersByTimeAsync(pause - 1));
+      expect(started()).toBe(count);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(started()).toBe(count + 1);
+    };
+    await FakeEventSource.latest.emit('payments');
+    await FakeEventSource.latest.emit('payments');
+    await end(1, 'fail');
+    await end(0, 'succeed');
+    await repeatedAfter(1_000);
+    await end(2, 'fail');
+    await repeatedAfter(2_000);
+    await end(3, 'succeed');
+    await FakeEventSource.latest.emit('payments');
+    await end(4, 'fail');
+    await repeatedAfter(1_000);
   });
 
   it('starts with the short pause again after a request', async () => {

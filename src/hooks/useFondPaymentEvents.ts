@@ -115,7 +115,10 @@ export function useFondPaymentEvents(
         }
         setFreshness(freshnessOf(own));
         if (result === 'succeeded') {
-          readPause = FIRST_PAUSE_MS;
+          // Only a success newer than the last failure starts the pauses anew.
+          if (own.succeeded > own.failed) {
+            readPause = FIRST_PAUSE_MS;
+          }
         } else if (number === own.reads) {
           // No newer read is on its way that could bring what this one missed.
           readTimer = setTimeout(read, readPause);
