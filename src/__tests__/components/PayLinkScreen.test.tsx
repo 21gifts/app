@@ -1197,7 +1197,8 @@ describe('PayLinkScreen shop payment', () => {
       expect(screen.getByText('₱12.00')).toBeTruthy();
       expect(screen.getByText('₿21')).toBeTruthy();
       expect(screen.queryByText(/\$/)).toBeNull();
-      expect(profiles()).toBe(1);
+      // Read again before the payment is shown, because its price names no sats.
+      expect(profiles()).toBe(2);
       const hrefs = captureHrefs(() => {
         fireEvent.click(screen.getByRole('button', { name: 'Pay with a Bitcoin wallet app' }));
       });
@@ -1218,16 +1219,146 @@ describe('PayLinkScreen shop payment', () => {
       expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
       expect(screen.getByText('₿21')).toBeTruthy();
       expect(screen.queryByText('₿20')).toBeNull();
-      expect(profiles()).toBe(2);
+      // The first charge, the one in its place, its load, and the check before it is shown.
+      expect(profiles()).toBe(4);
     });
 
     it('shows no invoice for other sats, and loads the profile only once for it', async () => {
       const profiles = mockPeso([pesoProfile(20)], () => detailsAnswer());
       renderWithLocale(<PayLinkScreen lightning={ADA} />);
       expect((await screen.findByRole('alert')).textContent).toBe('Could not create the invoice.');
-      expect(profiles()).toBe(2);
+      // The load, the check, and one more load; the remembered payment needs no second check.
+      expect(profiles()).toBe(3);
       expect(screen.queryByRole('img', { name: 'Bitcoin invoice' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toBeNull();
+    });
+
+    const STORED = '21gifts.tillPayment';
+
+    /**
+     * The till had a 20-sat charge of PHP 12.00 when the page loaded and has a 21-sat one of the
+     * same figure since; p2 is the payment of the new one and is paid before any Lightning detail.
+     */
+    function mockReplaced(
+      detail: () => Response | Promise<Response>,
+      check?: () => Promise<Response>,
+    ): void {
+      const old = pesoProfile(20) as { charge: object };
+      const replaced = pesoProfile(21) as { charge: object };
+      const profiles = [
+        { ...old, charge: { ...old.charge, id: 'chg_old' } },
+        { ...replaced, charge: { ...replaced.charge, id: 'chg_new' } },
+      ];
+      let read = 0;
+      mockShopFetch(async (input) => {
+        const url = String(input);
+        if (isAdaLink(url)) {
+          return Response.json(shopPayLink({ payment: 'p2', price: PRICE }));
+        }
+        if (url.startsWith(CALLBACK)) {
+          return detail();
+        }
+        if (url.startsWith('/lnurlp/wait/')) {
+          return Response.json({ status: 'Completed', paymentStatus: 'paid' });
+        }
+        if (url === '/pay/ada') {
+          read += 1;
+          return read === 2 && check !== undefined
+            ? check()
+            : Response.json(profiles[Math.min(read, 2) - 1]);
+        }
+        throw new Error(`unexpected ${url}`);
+      });
+    }
+
+    it.each([
+      ['hangs', pending],
+      ['is refused', () => ocpError('METHOD_UNAVAILABLE', 400)],
+    ])(
+      "never shows Paid beside a replaced charge's sats while the detail %s",
+      async (_name, detail) => {
+        const seen: string[] = [];
+        const observer = new MutationObserver(() => {
+          seen.push(String(document.body.textContent));
+        });
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+        const storage = Object.getPrototypeOf(sessionStorage) as Storage;
+        const store = vi.spyOn(storage, 'setItem');
+        mockReplaced(detail);
+        renderWithLocale(<PayLinkScreen lightning={ADA} />);
+        expect(await screen.findByText('Paid ✓')).toBeTruthy();
+        observer.disconnect();
+        expect(screen.getByText('₿21')).toBeTruthy();
+        expect(seen.some((text) => text.includes('₿20'))).toBe(true);
+        expect(seen.filter((text) => text.includes('₿20') && text.includes('Paid'))).toEqual([]);
+        expect(seen.filter((text) => text.includes('₿20') && text.includes('Waiting'))).toEqual([]);
+        // The payment was never remembered for the old charge.
+        expect(
+          store.mock.calls.filter(([key]) => key === STORED).map(([, value]) => value),
+        ).toEqual([JSON.stringify({ charge: 'chg_new', payment: 'p2' })]);
+      },
+    );
+
+    it.each([
+      ['answers an error', async () => new Response('', { status: 502 })],
+      [
+        'fails',
+        async (): Promise<Response> => {
+          throw new Error('offline');
+        },
+      ],
+    ])('shows and follows no payment when the check of the charge %s', async (_name, check) => {
+      mockReplaced(pending, check);
+      renderWithLocale(<PayLinkScreen lightning={ADA} />);
+      expect((await screen.findByRole('alert')).textContent).toBe('Could not create the invoice.');
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(sessionStorage.getItem(STORED)).toBeNull();
+      expect(fetchedUrls().some((url) => url.startsWith('/lnurlp/wait/'))).toBe(false);
+      // Try again reads again, finds the new charge, and shows that one.
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByText('Paid ✓')).toBeTruthy();
+      expect(screen.getByText('₿21')).toBeTruthy();
+    });
+
+    it('returns to the amount form when the till has no charge any more', async () => {
+      mockReplaced(pending, async () => Response.json(profile));
+      const answer = vi.mocked(fetch).getMockImplementation();
+      let read = 0;
+      vi.mocked(fetch).mockImplementation(async (input, init) => {
+        if (String(input) === '/pay/ada') {
+          read += 1;
+          if (read > 1) {
+            return Response.json(profile);
+          }
+        }
+        return (answer as typeof fetch)(input, init);
+      });
+      renderWithLocale(<PayLinkScreen lightning={ADA} />);
+      expect(await screen.findByLabelText('Amount')).toBeTruthy();
+      expect(sessionStorage.getItem(STORED)).toBeNull();
+      expect(screen.queryByText('Paid ✓')).toBeNull();
+    });
+
+    it('drops the check of the charge when the page left meanwhile', async () => {
+      let release: (response: Response) => void = () => undefined;
+      mockReplaced(
+        pending,
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      );
+      const view = renderWithLocale(<PayLinkScreen lightning={ADA} />);
+      await waitFor(() => {
+        expect(fetchedUrls().filter((url) => url === '/pay/ada')).toHaveLength(2);
+      });
+      view.unmount();
+      release(Response.json(pesoProfile(20)));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+      expect(sessionStorage.getItem(STORED)).toBeNull();
+      expect(fetchedUrls().some((url) => url.startsWith('/lnurlp/wait/'))).toBe(false);
     });
   });
 
@@ -2601,10 +2732,16 @@ describe('PayLinkScreen shop payment', () => {
       expect((await screen.findByRole('alert')).textContent).toBe(
         'A Bitcoin invoice is not available for this payment right now.',
       );
+      expect(screen.getByText('Polygon')).toBeTruthy();
+      expect(screen.getByText(/scan the sticker/)).toBeTruthy();
+      expect(screen.queryByText('Lightning')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
       await waitFor(() => {
         expect(screen.getByRole('alert').textContent).toBe('Could not create the invoice.');
       });
+      // The sticker leads to another payment now: no method and no scan hint stays.
+      expect(screen.queryByText(/scan the sticker/)).toBeNull();
+      expect(screen.queryAllByRole('listitem')).toEqual([]);
       expect(links).toBe(2);
       expect(screen.getByText('₿21')).toBeTruthy();
       expect(screen.queryByText('₿50')).toBeNull();
@@ -3331,6 +3468,50 @@ describe('PayLinkScreen ways to pay', () => {
     );
     expect(rows()).toEqual([]);
     expect(calls.details()).toEqual([]);
+  });
+
+  it('keeps the other methods, and Lightning off, when Try again cannot read the pay link', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    mockOffers(
+      [
+        () => Response.json(shopPayLink({ methods: ALL_METHODS })),
+        () => new Response('busy', { status: 503 }),
+      ],
+      [() => ocpError('METHOD_UNAVAILABLE', 400)],
+    );
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe('Could not create the invoice.');
+    });
+    // The read says nothing about the payment, and nothing says that Lightning is back.
+    expect(rows().map(([name]) => name)).toEqual([
+      'Spark',
+      'Ethereum',
+      'Arbitrum',
+      'Optimism',
+      'Base',
+      'BNB Smart Chain',
+    ]);
+    expect(screen.getByText(/scan the sticker/)).toBeTruthy();
+  });
+
+  it('names no method and no scan hint when the expired quote leads to another payment', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    const calls = mockOffers(
+      [
+        () => Response.json(shopPayLink({ methods: ALL_METHODS })),
+        () => Response.json(shopPayLink({ methods: ALL_METHODS, quote: 'q2', payment: 'p2' })),
+      ],
+      [() => ocpError('PAYMENT_NOT_PENDING', 404)],
+    );
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not create the invoice.');
+    expect(rows()).toEqual([]);
+    expect(screen.queryByText(/scan the sticker/)).toBeNull();
+    expect(calls.details()).toEqual([detailUrl()]);
+    expect(screen.getByText('Waiting for payment…')).toBeTruthy();
   });
 
   it('goes on with the new quote when the quote expired before the invoice was read', async () => {

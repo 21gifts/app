@@ -385,15 +385,15 @@ describe('fetchShopInvoice', () => {
 
   it('asks for no other payment, no other sats, and nothing without a pending payment', async () => {
     const links: [() => Response, string][] = [
-      [() => errorV2('NO_PENDING_PAYMENT', 404), 'expired'],
+      [() => errorV2('NO_PENDING_PAYMENT', 404), 'replaced'],
       [
         () => Response.json({ ...OPEN_AMOUNT, quote: { ...OPEN_AMOUNT.quote, payment: 'p2' } }),
-        'expired',
+        'replaced',
       ],
       [
         () =>
           Response.json({ ...OPEN_AMOUNT, requestedAmount: { asset: 'BTC', amount: '0.0003' } }),
-        'expired',
+        'replaced',
       ],
       // An unreadable pay link says nothing about the payment.
       [() => new Response('busy', { status: 502 }), 'failed'],
@@ -402,7 +402,10 @@ describe('fetchShopInvoice', () => {
       const mock = stubFetch(async (input) =>
         String(input).startsWith('/') ? link() : errorV2('PAYMENT_NOT_PENDING', 404),
       );
-      expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({ kind, request: REQUEST });
+      expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({
+        kind,
+        request: kind === 'replaced' ? null : REQUEST,
+      });
       expect(mock).toHaveBeenCalledTimes(2);
     }
   });

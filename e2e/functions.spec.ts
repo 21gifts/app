@@ -8297,8 +8297,8 @@ test('Function: pricesCharge — a till charge typed as PHP 12.00 shows that fig
   await expect
     .poll(() => recordedWalletAssign(page))
     .toBe(`lightning:${shopPaymentInvoice(238_093)}`);
-  // The prices agree, so the pay profile is read only once.
-  expect(profiles.filter((url) => new URL(url).pathname === '/pay/ada')).toHaveLength(1);
+  // The figure names no sats: the page reads once more that the till still has this charge open.
+  expect(profiles.filter((url) => new URL(url).pathname === '/pay/ada')).toHaveLength(2);
 });
 
 test('Function: namesPayment — Try again keeps a payment whose price is in fiat', async ({

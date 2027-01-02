@@ -101,9 +101,12 @@ type ShopInvoiceRead =
  * What `fetchShopInvoice` returns, with the pay request it used last:
  * `unavailable` means that Lightning cannot pay under that request's quote,
  * and `expired` that the payment gets no invoice any more, also not under the
- * quote of a pay link that was read again.
+ * quote of a pay link that was read again. `replaced` means that the pay link
+ * no longer names this payment: no pay request stands for it any more, and the
+ * shop's sticker leads to another payment or to none.
  */
-export type ShopInvoice = ShopInvoiceRead & { request: ShopPayRequest };
+export type ShopInvoice =
+  (ShopInvoiceRead & { request: ShopPayRequest }) | { kind: 'replaced'; request: null };
 
 /** Outcome of `POST /pay/:username/payment`. */
 export type ShopPaymentStart =
@@ -203,7 +206,8 @@ function shopPayRequest(request: OcpPayRequest): ShopPayRequest | null {
 /**
  * Whether a pay request asks for what a till charge asks for: the same sats, or
  * for a price in fiat the same currency and figure (`12` is `12.00`). Two
- * charges of the same figure can differ in sats; `fetchShopInvoice` tells that.
+ * charges of the same figure can differ in sats: before it shows such a payment,
+ * the page therefore reads again which charge the till has open.
  *
  * @param request - The pay request of the shop's pay link.
  * @param charge - The till's charge: its sats and the pair typed at the till.
@@ -306,9 +310,9 @@ async function readInvoice(request: ShopPayRequest, sats: number): Promise<ShopI
  *   Lightning cannot pay under this quote, `other-sats` when the payment's
  *   invoice is for other sats than the page shows, `busy` for
  *   `TEMPORARILY_UNAVAILABLE`, `limited` for `RATE_LIMITED`, `expired` when the
- *   payment gets no invoice any more (the pay link names no payment or another
- *   one, or the new quote is refused too), or `failed` when the invoice or the
- *   pay link could not be read; each with the pay request used last. Never throws.
+ *   new quote is refused too, `replaced` when the pay link names no payment or
+ *   another one, or `failed` when the invoice or the pay link could not be read;
+ *   each but `replaced` with the pay request used last. Never throws.
  */
 export async function fetchShopInvoice(
   shop: ShopPayTarget,
@@ -324,7 +328,7 @@ export async function fetchShopInvoice(
     return { kind: 'failed', request };
   }
   if (link.kind === 'none' || !namesPayment(link.request, request.payment, sats)) {
-    return { kind: 'expired', request };
+    return { kind: 'replaced', request: null };
   }
   return { ...(await readInvoice(link.request, sats)), request: link.request };
 }
