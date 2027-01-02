@@ -179,14 +179,12 @@ function held<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   return { promise, resolve };
 }
 
-/** A successful read of the wallet, as after a sync, and also after one that failed. */
+/**
+ * A read of the wallet, as it follows the SDK's `synced` event. The SDK sends
+ * that event also without a sync, and after one whose payments failed.
+ */
 function syncWallet(): void {
   useWalletStore.setState((state) => ({ syncCount: state.syncCount + 1 }));
-}
-
-/** The SDK reports a finished sync that began after `throughMs`. */
-function reportSynced(throughMs = Date.now()): void {
-  useWalletStore.getState().setSynced(throughMs);
 }
 
 /** Web Locks of one browser, shared by every tab of a test. */
@@ -224,12 +222,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-09-24T12:00:00.000Z'));
   window.localStorage.clear();
   useOcpPaymentStore.setState({ payments: [] });
-  useWalletStore.setState({
-    status: 'ready',
-    identityPubkey: WALLET,
-    syncCount: 0,
-    syncedThroughMs: null,
-  });
+  useWalletStore.setState({ status: 'ready', identityPubkey: WALLET, syncCount: 0 });
   stubLocks();
   vi.mocked(checkOcpStatusHold).mockReset().mockResolvedValue('held');
   vi.mocked(fetchOcpPayRequest).mockReset().mockResolvedValue({ kind: 'none' });
@@ -859,68 +852,34 @@ describe('settleOcpPayment with an unclear send', () => {
     await vi.advanceTimersByTimeAsync(OCP_PROOF_WINDOW_MS);
     expect(stateOf(payment.transferId)).toBe('sending');
     expect(startedOcpPayment(payment.payment)).not.toBeNull();
-    reportSynced();
-    await flush();
-    expect(stateOf(payment.transferId)).toBe('unsent');
     expect(sendOcpProof).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps an unclear send unclear after failed syncs, although the wallet answers every read', async () => {
-    const payment = keep({ state: 'sending', startedAt: Date.now() - OCP_PROOF_WINDOW_MS });
-    // Each look reads the wallet, and the SDK answers although its sync failed.
-    await settleOcpPayment(payment.transferId);
-    await settleOcpPayment(payment.transferId);
+  it('never sends again for a transfer the list does not hold, however often it is read', async () => {
+    vi.mocked(sendOcpProof).mockResolvedValue({ kind: 'pending' });
+    const payment = newPayment();
+    await sendOcpPayment(payment, async () => unclear());
+    await flush();
+    for (let look = 0; look < 3; look += 1) {
+      await vi.advanceTimersByTimeAsync(6 * 60 * 60_000);
+      await settleOcpPayment(payment.transferId);
+      syncWallet();
+      await flush();
+      syncWallet();
+      await flush();
+      expect(stateOf(payment.transferId)).toBe('sending');
+    }
+    expect(vi.mocked(getWalletPayment).mock.calls.length).toBeGreaterThanOrEqual(9);
+    const again = vi.fn(PAID);
+    const outcome = await sendOcpPayment({ ...payment, transferId: crypto.randomUUID() }, again);
+    expect(outcome).toMatchObject({ kind: 'known', payment: { transferId: payment.transferId } });
+    expect(again).not.toHaveBeenCalled();
+    // Only the wallet's word about this payment itself opens it again.
+    listed('failed');
     syncWallet();
     await flush();
-    expect(useWalletStore.getState().syncCount).toBe(3);
-    expect(getWalletPayment).toHaveBeenCalledTimes(3);
-    expect(stateOf(payment.transferId)).toBe('sending');
-    expect(startedOcpPayment(payment.payment)).not.toBeNull();
-    reportSynced();
-    await flush();
     expect(stateOf(payment.transferId)).toBe('unsent');
-  });
-
-  it('counts only a sync since the look that began fifteen minutes after the send', async () => {
-    const payment = keep({ state: 'sending', startedAt: Date.now() - OCP_PROOF_WINDOW_MS });
-    // Reported before the look.
-    reportSynced();
-    await settleOcpPayment(payment.transferId);
-    syncWallet();
-    await flush();
-    expect(stateOf(payment.transferId)).toBe('sending');
-    // Ended since the look, but may have begun before the transfer left.
-    reportSynced(payment.startedAt + OCP_PROOF_WINDOW_MS - 1);
-    await flush();
-    expect(stateOf(payment.transferId)).toBe('sending');
-    // A dropped connection takes its report along.
-    useWalletStore.setState({ syncedThroughMs: null });
-    await flush();
-    expect(stateOf(payment.transferId)).toBe('sending');
-    reportSynced(payment.startedAt + OCP_PROOF_WINDOW_MS);
-    await flush();
-    expect(stateOf(payment.transferId)).toBe('unsent');
-  });
-
-  it('leaves the end another tab stored as it is when a finished sync finds nothing', async () => {
-    const payment = keep({ state: 'sending', startedAt: Date.now() - OCP_PROOF_WINDOW_MS });
-    await settleOcpPayment(payment.transferId);
-    window.localStorage.setItem(
-      OCP_PAYMENTS_KEY,
-      JSON.stringify([{ ...payment, state: 'accepted' }]),
-    );
-    reportSynced();
-    await flush();
-    expect(stateOf(payment.transferId)).toBe('accepted');
-  });
-
-  it('reads the not-found of the SDK also when it is thrown as text', async () => {
-    const payment = keep({ state: 'sending', startedAt: Date.now() - OCP_PROOF_WINDOW_MS });
-    vi.mocked(getWalletPayment).mockRejectedValue(notFoundText(payment.transferId));
-    await settleOcpPayment(payment.transferId);
-    reportSynced();
-    await flush();
-    expect(stateOf(payment.transferId)).toBe('unsent');
+    expect(startedOcpPayment(payment.payment)).toBeNull();
   });
 
   it.each([
@@ -940,7 +899,7 @@ describe('settleOcpPayment with an unclear send', () => {
     expect(stateOf(payment.transferId)).toBe('sending');
     await vi.advanceTimersByTimeAsync(OCP_PROOF_WINDOW_MS);
     await settleOcpPayment(payment.transferId);
-    reportSynced();
+    syncWallet();
     await flush();
     expect(stateOf(payment.transferId)).toBe('sending');
     expect(startedOcpPayment(payment.payment)).not.toBeNull();
@@ -1033,7 +992,7 @@ describe('settleOcpPayment with an unclear send', () => {
       const late = keep({ state: 'sending', startedAt: Date.now() - OCP_PROOF_WINDOW_MS });
       await settleOcpPayment(payment.transferId);
       await settleOcpPayment(late.transferId);
-      reportSynced();
+      syncWallet();
       await flush();
       expect(stateOf(payment.transferId)).toBe('sending');
       expect(stateOf(late.transferId)).toBe('sending');

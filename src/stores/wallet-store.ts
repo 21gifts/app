@@ -39,13 +39,6 @@ interface WalletState {
    */
   syncCount: number;
   /**
-   * Up to when (epoch ms) the SDK's payment list is known to be complete: the
-   * last sync of this connection that the SDK reported as finished (`synced`)
-   * began after this time. `null` while the connection reported none, also
-   * after a failed sync. It changes only with such a report.
-   */
-  syncedThroughMs: number | null;
-  /**
    * Session whose background wallet setup gave up after its retries, or
    * `null`. Money screens show the setup note while it is the current session.
    */
@@ -80,12 +73,6 @@ interface WalletState {
    * @param identityPubkey - Wallet identity public key.
    */
   setReady(balanceSats: number, identityPubkey: string): void;
-  /**
-   * Records a sync the SDK reported as finished.
-   *
-   * @param throughMs - Time (epoch ms) after which that sync began.
-   */
-  setSynced(throughMs: number): void;
   /** Marks the wallet as failed and clears balance fields. */
   setError(): void;
   /**
@@ -122,7 +109,6 @@ export const useWalletStore = create<WalletState>((set) => ({
   keptBalanceSats: null,
   identityPubkey: null,
   syncCount: 0,
-  syncedThroughMs: null,
   setupFailedSession: null,
   retrying: false,
   downloading: false,
@@ -132,7 +118,6 @@ export const useWalletStore = create<WalletState>((set) => ({
       balanceSats: null,
       keptBalanceSats: null,
       identityPubkey: null,
-      syncedThroughMs: null,
       retrying: false,
     });
   },
@@ -157,16 +142,12 @@ export const useWalletStore = create<WalletState>((set) => ({
       downloading: false,
     }));
   },
-  setSynced: (throughMs) => {
-    set({ syncedThroughMs: throughMs });
-  },
   setError: () => {
     set({
       status: 'error',
       balanceSats: null,
       keptBalanceSats: null,
       identityPubkey: null,
-      syncedThroughMs: null,
       downloading: false,
     });
   },
@@ -182,7 +163,6 @@ export const useWalletStore = create<WalletState>((set) => ({
       balanceSats: null,
       keptBalanceSats: null,
       identityPubkey: null,
-      syncedThroughMs: null,
       retrying: false,
       downloading: false,
     });

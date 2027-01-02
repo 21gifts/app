@@ -362,26 +362,16 @@ function remainingMs(payment: OcpPayment): number {
 }
 
 /**
- * Whether the SDK says that its list holds no payment under this ID. Its error
- * has no code of its own for that, only this text; every other error says
- * nothing about the payment.
- */
-function saysNotFound(error: unknown, transferId: string): boolean {
-  const text = error instanceof Error ? error.message : String(error);
-  return text.includes(`Payment with id '${transferId}' not found`);
-}
-
-/**
  * Look for a payment in the wallet's list as it stands.
  *
  * @param payment - The payment.
- * @returns `left` when it left the wallet, `failed` when it came back,
- *   `missing` when the SDK says that the list does not hold it, which proves
- *   nothing unless a finished sync completed the list, or `unknown`:
- *   this wallet is not open, the list could not be read, or a Lightning payment
- *   is under way.
+ * @returns `left` when it left the wallet, `failed` when the wallet lists this
+ *   payment itself as failed, or `unknown`: this wallet is not open, the list
+ *   could not be read or does not hold the payment, or a Lightning payment is
+ *   under way. A payment the list does not hold may still have left: nothing
+ *   the SDK reports proves that its list is complete.
  */
-async function lookUp(payment: OcpPayment): Promise<'left' | 'failed' | 'missing' | 'unknown'> {
+async function lookUp(payment: OcpPayment): Promise<'left' | 'failed' | 'unknown'> {
   const { status, identityPubkey } = useWalletStore.getState();
   if (status !== 'ready' || identityPubkey !== payment.wallet) {
     return 'unknown';
@@ -392,8 +382,8 @@ async function lookUp(payment: OcpPayment): Promise<'left' | 'failed' | 'missing
       return 'failed';
     }
     return payment.method === 'Lightning' && found.status === 'pending' ? 'unknown' : 'left';
-  } catch (error) {
-    return saysNotFound(error, payment.transferId) ? 'missing' : 'unknown';
+  } catch {
+    return 'unknown';
   }
 }
 
@@ -435,10 +425,9 @@ const REPORT_AGAIN_CODES: readonly (string | null)[] = ['PROOF_REJECTED', 'QUOTE
 const lostProofs = new Map<string, number>();
 
 /**
- * The state of an unclear send after a look into the wallet. The SDK answers
- * this read also after a sync that failed, so a transfer its list does not hold
- * changes nothing here; only {@link watch}, which sees the SDK report a finished
- * sync, may conclude from that.
+ * The state of an unclear send after a look into the wallet. It counts as not
+ * sent only when the wallet lists this payment itself as failed. A transfer the
+ * list does not hold changes nothing, however much time has passed.
  */
 async function settleSend(payment: OcpPayment): Promise<void> {
   const { transferId } = payment;
@@ -518,15 +507,11 @@ const finalStatuses = new Set<string>();
 
 /**
  * Follow the events that can change how an open payment stands, until the next
- * look at it: the status read the shop holds, and a wallet sync that settles an
- * unclear send. Nothing is asked on a schedule. When the status read breaks, or
+ * look at it: the status read the shop holds, and a read of the wallet after
+ * which its list tells how an unclear send ended. Nothing is asked on a schedule. When the status read breaks, or
  * the last proof got no answer, the read is opened again by itself, and then the
  * same proof is sent once more, because what happened meanwhile is not known.
  * The one timer asks nobody: it ends the report 15 minutes after the send.
- *
- * An unclear send counts as not sent only here: 15 minutes after it, when the
- * SDK reports a finished sync since this look that began after those 15 minutes,
- * and its list still does not hold the transfer.
  */
 function watch(payment: OcpPayment): void {
   const { transferId, statusUrl } = payment;
@@ -559,30 +544,13 @@ function watch(payment: OcpPayment): void {
     });
     return;
   }
-  let synced = false;
   const unsubscribe = useWalletStore.subscribe((state, before) => {
-    const { syncedThroughMs } = state;
-    const reported = syncedThroughMs !== before.syncedThroughMs;
-    if (!reported && state.syncCount === before.syncCount) {
+    if (state.syncCount === before.syncCount) {
       return;
     }
-    synced ||= reported;
-    // The list is complete up to a time at which the transfer had been under way for 15 minutes.
-    const complete =
-      synced &&
-      syncedThroughMs !== null &&
-      syncedThroughMs >= payment.startedAt + OCP_PROOF_WINDOW_MS;
     void lookUp(payment).then((found) => {
-      if (ended.signal.aborted) {
-        return;
-      }
-      if (found === 'left' || found === 'failed') {
+      if (found !== 'unknown' && !ended.signal.aborted) {
         void settleOcpPayment(transferId);
-      } else if (found === 'missing' && complete) {
-        ended.abort();
-        if (storedPayment(transferId)?.state === 'sending') {
-          updateOcpPayment(transferId, { state: 'unsent' });
-        }
       }
     });
   });

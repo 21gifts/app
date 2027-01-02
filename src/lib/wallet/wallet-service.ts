@@ -216,13 +216,6 @@ let syncedRun: number | null = null;
 let syncedAtMs = 0;
 
 /**
- * Time (epoch ms) after which the sync that reports `synced` next began: the
- * start of the current open, then the report before. A sync can span a pause of
- * the page, so the time of its own report says nothing about what it has seen.
- */
-let nextSyncAfterMs = 0;
-
-/**
  * True while the kept balance is shown and the connection of `run` has not
  * reported `synced`. The SDK answers an `ensureSynced` read also after a sync
  * that failed, with the balance it kept; while this is true such an answer is
@@ -1196,8 +1189,8 @@ async function announcePayment(
 }
 
 /**
- * Handles one SDK event of the current connection: a finished sync is recorded
- * in the store (`syncedThroughMs`) and reads the balance again, a new or unclaimed deposit is told to the {@link onWalletDeposits}
+ * Handles one SDK event of the current connection: `synced` reads the balance
+ * again, a new or unclaimed deposit is told to the {@link onWalletDeposits}
  * listeners, and a received payment that just completed is announced to the
  * {@link onIncomingPayment} listeners and read into the balance, once per
  * payment id; one that completes before the payments known at connect were
@@ -1210,8 +1203,6 @@ function onWalletEvent(event: WalletSdkEvent, mnemonic: string): void {
   if (event.type === 'synced') {
     syncedRun = runCounter;
     syncedAtMs = Date.now();
-    useWalletStore.getState().setSynced(nextSyncAfterMs);
-    nextSyncAfterMs = syncedAtMs;
     void refreshWallet();
     return;
   }
@@ -1335,7 +1326,6 @@ async function openWallet(loadSdk: WalletSdkLoader, quiet: boolean): Promise<voi
     keptAt: null,
   };
   openInProgress = opening;
-  nextSyncAfterMs = startedAt;
   const waiting = quiet ? 'error' : 'connecting';
   if (!quiet) {
     useWalletStore.getState().setConnecting();
