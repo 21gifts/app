@@ -80,8 +80,18 @@ vi.mock('next/navigation', () => ({
 }));
 
 vi.mock('next/link', () => ({
-  default: ({ href, children }: { href: string; children: ReactNode }) => (
-    <a href={href}>{children}</a>
+  default: ({
+    href,
+    children,
+    ...rest
+  }: {
+    href: string;
+    children: ReactNode;
+    [key: string]: unknown;
+  }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
   ),
 }));
 
@@ -146,6 +156,12 @@ vi.mock('@/lib/api', () => ({
   fetchShopNoteEdits: vi.fn(),
   setMessageShopText: vi.fn(),
   markNotificationsReadForMessage: vi.fn().mockResolvedValue({ ok: true, tags: [] }),
+}));
+
+vi.mock('@/components/SendFromWalletButton', () => ({
+  SendFromWalletButton: ({ username }: { username: string }) => (
+    <p data-testid="send-from-wallet" data-username={username} />
+  ),
 }));
 
 let hydrateReady = true;
@@ -215,6 +231,7 @@ function fundedCredit(): ForumMessage {
     goalSats: 21000,
     goalRepayable: true,
     goalTermDays: 30,
+    goalFundedAt: '2026-09-26T10:00:00.000Z',
   };
 }
 
@@ -785,6 +802,68 @@ describe('MemberProfileScreen', () => {
     expect(screen.getByRole('img', { name: 'Open CryptoPay QR code' })).toBeTruthy();
     expect(screen.getByText('No gifts yet.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Verified' })).toBeTruthy();
+  });
+
+  it('shows the Fond overview link for a fond profile when enabled', () => {
+    renderWithLocale(
+      <MemberProfileScreen
+        profile={{ ...profile, role: 'fond', username: 'tondo-fond' }}
+        received={[]}
+        donated={[]}
+        showFondOverview
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Fond' })).toBeTruthy();
+    const link = screen.getByRole('link', { name: 'Fond overview' });
+    expect(link.getAttribute('href')).toBe('/fonds/tondo-fond');
+    expect(link.className).toContain('w-full');
+    expect(link.className).toContain('bg-app-btn');
+  });
+
+  it('hides the Fond overview link for another role or without a username', () => {
+    const view = renderWithLocale(
+      <MemberProfileScreen
+        profile={{ ...profile, role: 'fond', username: null }}
+        received={[]}
+        donated={[]}
+        showFondOverview
+      />,
+    );
+    expect(screen.queryByRole('link', { name: 'Fond overview' })).toBeNull();
+    view.rerender(
+      <MemberProfileScreen
+        profile={{ ...profile, role: 'verified', username: 'tondo-fond' }}
+        received={[]}
+        donated={[]}
+        showFondOverview
+      />,
+    );
+    expect(screen.queryByRole('link', { name: 'Fond overview' })).toBeNull();
+    view.rerender(
+      <MemberProfileScreen
+        profile={{ ...profile, role: 'fond', username: 'tondo-fond' }}
+        received={[]}
+        donated={[]}
+      />,
+    );
+    expect(screen.queryByRole('link', { name: 'Fond overview' })).toBeNull();
+  });
+
+  it('shows the Fond overview link on the owner card when the owner is a fond', async () => {
+    useAuthStore.setState({
+      session: 'sess',
+      account: { ...account, id: profile.id, role: 'fond', name: 'Carol' },
+    });
+    renderWithLocale(
+      <MemberProfileScreen
+        profile={{ ...profile, role: 'fond', username: 'tondo-fond' }}
+        received={[]}
+        donated={[]}
+        showFondOverview
+      />,
+    );
+    const link = await screen.findByRole('link', { name: 'Fond overview' });
+    expect(link.getAttribute('href')).toBe('/fonds/tondo-fond');
   });
 
   it('shows the Open CryptoPay QR and Shop sticker on a smartphone user agent', () => {
@@ -4963,6 +5042,22 @@ describe('MemberProfileScreen', () => {
     expect(screen.queryByText(/carol@/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Shop sticker' })).toBeNull();
     expect(screen.queryByText('No 21.gifts address')).toBeNull();
+    expect(screen.queryByTestId('send-from-wallet')).toBeNull();
+  });
+
+  it('puts Send from your wallet for the member handle right under the 21.gifts address', () => {
+    renderWithLocale(<MemberProfileScreen profile={profile} received={[]} donated={[]} />);
+    const slot = screen.getByTestId('send-from-wallet');
+    expect(slot.getAttribute('data-username')).toBe('carol');
+    expect(screen.getByText('carol@21.gifts').nextElementSibling).toBe(slot);
+  });
+
+  it('offers no Send slot without a username to pay', () => {
+    renderWithLocale(
+      <MemberProfileScreen profile={{ ...profile, username: null }} received={[]} donated={[]} />,
+    );
+    expect(screen.getByText('No 21.gifts address')).toBeTruthy();
+    expect(screen.queryByTestId('send-from-wallet')).toBeNull();
   });
 
   it('shows unnamed and no-address copy when fields are null', () => {

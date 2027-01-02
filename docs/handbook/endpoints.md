@@ -221,7 +221,7 @@
 
 - **Purpose:** Same-origin proxy of api `GET /fx/spot`: the current price of 1 BTC in USD, CHF, EUR, and PHP with `asOf` and `source`. A code the api could not price is left out of `rates`. Without any quote the body is `{ "asOf": null, "source": null, "rates": {} }`; the route has no error status of its own.
 - **Errors:** The proxy forwards the upstream status, or 502 if this proxy cannot reach the api.
-- **Used by:** `fetchFxSpot` through `useSpotRate`, on every screen that enters or converts an amount live (the amount field, `/pos`, gift and reaction amounts, the wallet, the payment fiat suffixes, the `/stats` wallet totals and point tooltips, and the `/stats/wallet` volume and Tondo fund balance).
+- **Used by:** `fetchFxSpot` through `useSpotRate`, on every screen that enters or converts an amount live (the amount field, `/pos`, gift and reaction amounts, the wallet, the payment fiat suffixes, the `/stats` wallet totals and point tooltips, and the `/stats/wallet` volume and Tondo fund balance), and through `useFondSpotRate` on `/fonds/[username]`.
 - **Auth:** Public. No bearer.
 
 ## Endpoint: GET /shops/activity
@@ -1303,3 +1303,19 @@
 - **Returns:** Upstream 200 with `Cache-Control: no-store`, or the route's own 404 `{ error: "Not found" }`.
 - **Errors:** Upstream 404 when the api runs without the Fond, 503 `{ error }` on failure, 502 when the api is unreachable or its 200 body is invalid, or the route's 404 for another handle.
 - **Used by:** `fetchFondSummary` through `FondSummaryLoader` on `/fonds/[username]`.
+
+## Endpoint: GET /fonds/[username]/payments
+
+- **Purpose:** Same-origin public proxy of api `GET /fond/payments` for the Fond page. It first reads the public summary and, only when the 200 summary body's `username` equals the path handle, forwards `before` to the api. The 200 body is `{ payments, next }`; each payment is `{ id, direction: "in" | "out", amountSats, paidAt, storedFiat: { currency: "USD", amount } | null, counterparty: { accountId, username, name } | null }`, newest first, one page at a time. `paidAt` is an ISO 8601 datetime with an offset. `storedFiat` is the frozen USD figure for a paid grant payout, a non-negative USD amount with at most two decimals, as stored. `counterparty` is named only for a direct member transfer (`category = member`); every other category is private and returns `null`. Rows carry no fee. A malformed summary is answered with 502.
+- **Auth:** Public, no session.
+- **Returns:** Upstream 200 with its `Cache-Control` and body, or the route's own 404 `{ error: "Not found" }` for another handle or the api's summary 404.
+- **Errors:** Upstream 400 `Invalid cursor` and 503 `{ error }` pass through; a summary 503 passes through; 502 when the api is unreachable or its summary body is invalid; the route's 404 for another handle.
+- **Used by:** `fetchFondPayments` through `FondPaymentList` on `/fonds/[username]`.
+
+## Endpoint: GET /fonds/[username]/payments/events
+
+- **Purpose:** Same-origin public proxy of the api's event stream `GET /fond/payments/events` (server-sent events) for the Fond page. It first checks the handle like `GET /fonds/[username]/payments`, then passes every event on as it comes: `payments` when a payment of the Fond is new or changed, and once per connection `compared` with `{ ok }` when the api has compared the Fond's wallet with its source. These two carry no payment; the page reads everything it has loaded of the list again. `price` carries the price of 1 BTC as the body of `GET /fx/spot`, once when the connection opens and with each new price; the page shows it without a read.
+- **Auth:** Public, no session.
+- **Returns:** Upstream 200 `text/event-stream` with `Cache-Control: no-store, no-transform`, open until the visitor leaves, or the route's own 404 `{ error: "Not found" }` for another handle or the api's summary 404.
+- **Errors:** Upstream 503 `{ error }` passes through, from the summary or because the api takes no further connection; 502 when the api is unreachable or its summary body is invalid; the route's 404 for another handle.
+- **Used by:** `useFondPaymentEvents` in `FondPaymentList` on `/fonds/[username]`, which opens the connection again until one works, after pauses of at most a minute.

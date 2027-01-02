@@ -2942,6 +2942,8 @@ test.describe('screen baselines', () => {
       'aria-pressed',
       'true',
     );
+    // The page has its full height once the app has started; everything above is already in the sent page.
+    await expect(page.locator('#faq')).toHaveCSS('content-visibility', 'visible');
     await shotScreen(page, 'state-root-shops-loading', true, page.locator('#shop-places-map'));
   });
 
@@ -13634,6 +13636,7 @@ test.describe('onboarding screens', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
+              goalFundedAt: '2026-08-03T10:00:00.000Z',
               goalClosedAt: '2026-08-03T10:00:00.000Z',
               payable: true,
               hasPhoto: false,
@@ -15784,6 +15787,62 @@ test.describe('onboarding screens', () => {
     await shotScreen(page, 'screen-members-accountId');
   });
 
+  test('state /members/[accountId] fond', async ({ page }) => {
+    const memberId = '23232323-2323-4232-8232-232323232323';
+    await page.addInitScript(() => {
+      localStorage.setItem('21gifts.session', 'sess-e2e');
+    });
+    await page.route(/\/me$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...E2E_ACCOUNT,
+          name: 'Ada',
+          location: null,
+          username: 'alice',
+          lightningAddress: null,
+          rulesAgreedAt: 1_700_000_001,
+          setup: null,
+          missing: [],
+        }),
+      });
+    });
+    await page.route(`**/forum/members/${memberId}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: memberId,
+          name: 'Tondo Fond',
+          location: 'Tondo',
+          role: 'fond',
+          username: 'tondo-fond',
+          lightningAddress: 'tondo-fond@21.gifts',
+          createdAt: '2026-01-15T12:00:00.000Z',
+          aboutMe: null,
+          profileMessage: null,
+          postCount: 0,
+          replyCount: 0,
+        }),
+      });
+    });
+    await page.route(`**/forum/members/${memberId}/activity`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(EMPTY_ACTIVITY),
+      });
+    });
+    await page.goto(`/members/${memberId}`);
+    await expect(page.getByRole('button', { name: 'Fond' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Fond overview' })).toHaveAttribute(
+      'href',
+      '/fonds/tondo-fond',
+    );
+    await shotScreen(page, 'state-members-accountId-fond');
+  });
+
   test('state /members/[accountId] cannot-receive', async ({ page }) => {
     const memberId = '12121212-1212-4212-8212-121212121212';
     await page.addInitScript(() => {
@@ -15910,6 +15969,66 @@ test.describe('onboarding screens', () => {
     await expect(memberNameRow.getByRole('button', { name: 'Moderator' })).toHaveCount(0);
     await expect(memberNameRow.getByRole('button', { name: 'Verified' })).toHaveCount(0);
     await shotScreen(page, 'state-members-accountId-software-developer');
+  });
+
+  test('state /members/[accountId] send-from-wallet', async ({ page }) => {
+    const memberId = '22222222-2222-4222-8222-222222222222';
+    await fulfillSpot(page);
+    await page.addInitScript(() => {
+      localStorage.setItem('21gifts.session', 'sess-e2e');
+    });
+    await page.route(/\/me$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...E2E_ACCOUNT,
+          name: 'Ada',
+          location: null,
+          username: 'alice',
+          lightningAddress: null,
+          rulesAgreedAt: 1_700_000_001,
+          setup: null,
+          missing: [],
+          walletRequired: true,
+          walletBackupSeenAt: 1,
+          passkeyCredentialId: 'cred-seed',
+        }),
+      });
+    });
+    await page.route(`**/forum/members/${memberId}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: memberId,
+          name: 'Carol',
+          location: null,
+          role: 'verified',
+          username: 'carol',
+          lightningAddress: 'carol@21.gifts',
+          createdAt: '2026-01-15T12:00:00.000Z',
+          aboutMe: 'Hello from Carol.',
+          profileMessage: null,
+          postCount: 0,
+          replyCount: 0,
+        }),
+      });
+    });
+    await page.route(`**/forum/members/${memberId}/activity`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(EMPTY_ACTIVITY),
+      });
+    });
+    // `balance-ready` pins the wallet as ready (Playwright builds only).
+    await page.goto(`/members/${memberId}?visual=balance-ready`);
+    await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible();
+    await expect(page.getByText('carol@21.gifts')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Send from your wallet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Shop sticker' })).toBeVisible();
+    await shotScreen(page, 'state-members-send-from-wallet');
   });
 
   test('state /members images', async ({ page }) => {
@@ -17443,7 +17562,13 @@ test.describe('onboarding screens', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
-              ...(closed ? { goalClosedAt: '2026-08-03T10:00:00.000Z' } : {}),
+              ...(sats >= 21000 ? { goalFundedAt: '2026-08-03T10:00:00.000Z' } : {}),
+              ...(closed
+                ? {
+                    goalFundedAt: '2026-08-03T10:00:00.000Z',
+                    goalClosedAt: '2026-08-03T10:00:00.000Z',
+                  }
+                : {}),
               ...(cannotReceive ? { payable: false, authorCanReceive: false } : { payable: true }),
               hasPhoto: false,
               hasVideo: false,
@@ -17911,6 +18036,7 @@ test.describe('onboarding screens', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
+              goalFundedAt: '2026-08-03T10:00:00.000Z',
               payable: true,
               hasPhoto: false,
               hasVideo: false,
@@ -17999,6 +18125,7 @@ test.describe('onboarding screens', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
+              goalFundedAt: '2026-08-03T10:00:00.000Z',
               goalClosedAt: '2026-08-03T10:00:00.000Z',
               payable: true,
               hasPhoto: false,
@@ -22661,6 +22788,7 @@ test.describe('onboarding screens', () => {
           goalSats: 21,
           goalRepayable: true,
           goalTermDays: 2,
+          goalFundedAt: '2026-09-26T12:00:00.000Z',
           payable: true,
           hasPhoto: false,
           role: 'basis',
@@ -22763,6 +22891,7 @@ test.describe('onboarding screens', () => {
           goalSats: 21,
           goalRepayable: true,
           goalTermDays: 2,
+          goalFundedAt: '2026-09-26T12:00:00.000Z',
           payable: true,
           hasPhoto: false,
           role: 'basis',
@@ -23546,7 +23675,13 @@ test.describe('onboarding screens', () => {
       goalSats: 21000,
       goalRepayable: true,
       goalTermDays: 30,
-      ...(closed ? { goalClosedAt: '2026-08-29T10:00:00.000Z' } : {}),
+      ...(sats >= 21000 ? { goalFundedAt: '2026-08-29T10:00:00.000Z' } : {}),
+      ...(closed
+        ? {
+            goalFundedAt: '2026-08-29T10:00:00.000Z',
+            goalClosedAt: '2026-08-29T10:00:00.000Z',
+          }
+        : {}),
       ...(cannotReceive ? { payable: false, authorCanReceive: false } : { payable: true }),
       hasPhoto: false,
       role: 'basis',
@@ -26485,6 +26620,40 @@ test.describe('onboarding screens', () => {
     await shotScreen(page, 'screen-view-viewKey');
   });
 
+  test('state /view/[viewKey] fond', async ({ page }) => {
+    await page.route(new RegExp(`/view-key/${E2E_ACCOUNT.viewKey}$`), async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          name: 'Tondo Fond',
+          location: 'Tondo',
+          username: 'tondo-fond',
+          role: 'fond',
+          lightningAddress: 'tondo-fond@21.gifts',
+          lightningAddressVerified: true,
+          createdAt: 1,
+          hasPasskey: true,
+          aboutMe: null,
+        }),
+      });
+    });
+    await page.route('**/view-key/**/activity**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(VIEW_RECEIVED_ACTIVITY),
+      });
+    });
+    await page.goto(`/view/${E2E_ACCOUNT.viewKey}`);
+    await expect(page.getByRole('button', { name: 'Fond' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Fond overview' })).toHaveAttribute(
+      'href',
+      '/fonds/tondo-fond',
+    );
+    await shotScreen(page, 'state-view-fond');
+  });
+
   async function openViewHearts(page: Page): Promise<void> {
     const parentId = '44444444-4444-4444-8444-444444444444';
     await seedProfilePage(page);
@@ -26598,7 +26767,12 @@ test.describe('onboarding screens', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
-              ...(closed ? { goalClosedAt: '2026-08-03T10:00:00.000Z' } : {}),
+              ...(closed
+                ? {
+                    goalFundedAt: '2026-08-03T10:00:00.000Z',
+                    goalClosedAt: '2026-08-03T10:00:00.000Z',
+                  }
+                : {}),
               payable: true,
               hasPhoto: false,
               hasVideo: false,
@@ -26783,6 +26957,92 @@ test.describe('onboarding screens', () => {
     await expect(page.getByText("Can't receive yet")).toBeVisible();
     await expect(page.getByText('alice@', { exact: false })).toHaveCount(0);
     await shotScreen(page, 'state-view-cannot-receive');
+  });
+
+  test('state /view/[viewKey] send-from-wallet', async ({ page }) => {
+    const memberId = '22222222-2222-4222-8222-222222222222';
+    const carolViewKey = 'c'.repeat(64);
+    await fulfillSpot(page);
+    await page.addInitScript(() => {
+      localStorage.setItem('21gifts.session', 'sess-e2e');
+    });
+    await page.route(/\/me$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...E2E_ACCOUNT,
+          name: 'Ada',
+          username: 'alice',
+          rulesAgreedAt: 1_700_000_001,
+          setup: null,
+          missing: [],
+          walletRequired: true,
+          walletBackupSeenAt: 1,
+          passkeyCredentialId: 'cred-seed',
+        }),
+      });
+    });
+    await page.route(new RegExp(`/view-key/${carolViewKey}$`), async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: memberId,
+          name: 'Carol',
+          location: null,
+          username: 'carol',
+          lightningAddress: 'carol@21.gifts',
+          lightningAddressVerified: true,
+          createdAt: 1,
+          hasPasskey: true,
+          aboutMe: null,
+        }),
+      });
+    });
+    await page.route('**/view-key/**/activity**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(VIEW_RECEIVED_ACTIVITY),
+      });
+    });
+    await page.route(`**/forum/members/${memberId}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: memberId,
+          name: 'Carol',
+          location: null,
+          role: 'verified',
+          username: 'carol',
+          lightningAddress: 'carol@21.gifts',
+          createdAt: '2026-01-15T12:00:00.000Z',
+          aboutMe: null,
+          profileMessage: null,
+          postCount: 0,
+          replyCount: 0,
+        }),
+      });
+    });
+    await page.route(`**/forum/members/${memberId}/activity`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(VIEW_RECEIVED_ACTIVITY),
+      });
+    });
+    // `balance-ready` pins the wallet as ready (Playwright builds only).
+    await page.goto(`/view/${carolViewKey}?visual=balance-ready`);
+    await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible();
+    await expect(page.getByText('carol@21.gifts')).toBeVisible();
+    // The address stands below the charts, outside the first window.
+    const send = page.getByRole('link', { name: 'Send from your wallet' });
+    await expect(send).toBeVisible();
+    await send.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await expect(send).toBeInViewport();
+    await shotScreen(page, 'state-view-send-from-wallet');
   });
 
   test('state /view about-filled', async ({ page }) => {
@@ -30938,6 +31198,7 @@ test.describe('welcome forum variants', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
+              goalFundedAt: '2026-08-29T10:00:00.000Z',
               payable: true,
               hasPhoto: false,
               role: 'basis',
@@ -31015,6 +31276,7 @@ test.describe('welcome forum variants', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
+              goalFundedAt: '2026-08-29T10:00:00.000Z',
               goalClosedAt: '2026-08-29T10:00:00.000Z',
               payable: true,
               hasPhoto: false,
@@ -31059,7 +31321,13 @@ test.describe('welcome forum variants', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
-              ...(closed ? { goalClosedAt: '2026-08-29T10:00:00.000Z' } : {}),
+              ...(sats >= 21000 ? { goalFundedAt: '2026-08-29T10:00:00.000Z' } : {}),
+              ...(closed
+                ? {
+                    goalFundedAt: '2026-08-29T10:00:00.000Z',
+                    goalClosedAt: '2026-08-29T10:00:00.000Z',
+                  }
+                : {}),
               ...(cannotReceive ? { payable: false, authorCanReceive: false } : { payable: true }),
               hasPhoto: false,
               role: 'basis',
@@ -36298,7 +36566,12 @@ test.describe('shops screens', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
-              ...(closed ? { goalClosedAt: '2026-08-29T10:00:00.000Z' } : {}),
+              ...(closed
+                ? {
+                    goalFundedAt: '2026-08-29T10:00:00.000Z',
+                    goalClosedAt: '2026-08-29T10:00:00.000Z',
+                  }
+                : {}),
               payable: true,
               hasPhoto: false,
               role: 'basis',
@@ -48762,22 +49035,53 @@ test.describe('previous wallet states', () => {
   });
 });
 
+/**
+ * Waits until the Fond's payments are listed and compared with their source, which the mock api does at once.
+ *
+ * @param page - Page under test.
+ */
+async function fondPaymentsChecked(page: Page): Promise<void> {
+  const payments = page.getByRole('region', { name: 'Payments' });
+  await expect(payments).toBeVisible();
+  await expect(payments.getByText('Loading…')).toHaveCount(0);
+  await expect(payments.getByText('Checking for new payments…')).toHaveCount(0);
+}
+
+/**
+ * Scrolls the Fond's payments into the picture: they stand below the top-up panel, outside the first window.
+ * It waits for the spot of the totals first, because the rows show the same one.
+ *
+ * @param page - Page under test.
+ */
+async function showFondPayments(page: Page): Promise<void> {
+  await expect(page.getByText('$210.00')).toBeVisible();
+  const payments = page.getByRole('region', { name: 'Payments' });
+  await payments.evaluate((node) => node.scrollIntoView({ block: 'center', inline: 'nearest' }));
+  await expect(payments.getByRole('heading', { name: 'Payments' })).toBeInViewport();
+}
+
 test.describe('fonds screen', () => {
   test('screen /fonds/[username] default', async ({ page }) => {
     await fulfillSpot(page);
     await page.goto('/fonds/tondo-fond');
+    await fondPaymentsChecked(page);
     await expect(page.getByRole('heading', { name: 'tondo-fond' })).toBeVisible();
     await expect(page.getByText("₿210'000")).toBeVisible();
     await expect(page.getByText('$210.00')).toBeVisible();
     await expect(page.getByText('$0.21')).toBeVisible();
     await expect(page.getByText('3 grant payouts paid (3.00 USD)')).toBeVisible();
     await expect(page.getByText('tondo-fond@21.gifts')).toBeVisible();
+    await expect(page.getByText('Private').first()).toBeVisible();
+    await expect(page.getByText('Alice')).toBeVisible();
+    await expect(page.getByText("−₿5'000 · $3.00")).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show more' })).toBeVisible();
     await shotScreen(page, 'screen-fonds-username');
   });
 
   test('state /fonds/[username] deposit-onchain', async ({ page }) => {
     await fulfillSpot(page);
     await page.goto('/fonds/tondo-fond');
+    await fondPaymentsChecked(page);
     await expect(page.getByRole('heading', { name: 'tondo-fond' })).toBeVisible();
     await page
       .getByRole('group', { name: 'Deposit method' })
@@ -48811,6 +49115,7 @@ test.describe('fonds screen', () => {
       });
     });
     await page.goto('/fonds/tondo-fond');
+    await fondPaymentsChecked(page);
     await expect(page.getByText('tondo-fond@21.gifts')).toBeVisible();
     await expect(page.getByRole('group', { name: 'Deposit method' })).toHaveCount(0);
     await shotScreen(page, 'state-fonds-deposit-lightning-only');
@@ -48821,6 +49126,7 @@ test.describe('fonds screen', () => {
     await page.clock.install();
     await fulfillSpot(page);
     await page.goto('/fonds/tondo-fond');
+    await fondPaymentsChecked(page);
     await expect(page.getByText('tondo-fond@21.gifts')).toBeVisible();
     const now = await page.evaluate(() => Date.now());
     await page.clock.pauseAt(now + 1_000);
@@ -48834,6 +49140,7 @@ test.describe('fonds screen', () => {
     await page.clock.install();
     await fulfillSpot(page);
     await page.goto('/fonds/tondo-fond');
+    await fondPaymentsChecked(page);
     await expect(page.getByRole('heading', { name: 'tondo-fond' })).toBeVisible();
     await page
       .getByRole('group', { name: 'Deposit method' })
@@ -48847,9 +49154,298 @@ test.describe('fonds screen', () => {
     await shotScreen(page, 'state-fonds-deposit-onchain-copied');
   });
 
+  test('state /fonds/[username] payments-empty', async ({ page }) => {
+    await fulfillSpot(page);
+    await page.route('**/fonds/tondo-fond/payments', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ payments: [], next: null }),
+      });
+    });
+    await page.goto('/fonds/tondo-fond');
+    await fondPaymentsChecked(page);
+    await expect(page.getByText('No payments yet.')).toBeVisible();
+    await showFondPayments(page);
+    await shotScreen(page, 'state-fonds-payments-empty');
+  });
+
+  test('state /fonds/[username] payments-empty-cursor', async ({ page }) => {
+    await fulfillSpot(page);
+    await page.route('**/fonds/tondo-fond/payments*', async (route) => {
+      const before = new URL(route.request().url()).searchParams.get('before');
+      if (before !== null) {
+        await route.continue();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ payments: [], next: 'fond-payments-next' }),
+      });
+    });
+    await page.goto('/fonds/tondo-fond');
+    await fondPaymentsChecked(page);
+    const payments = page.getByRole('region', { name: 'Payments' });
+    await expect(payments.getByText('No payments yet.')).toHaveCount(0);
+    await expect(payments.getByRole('button', { name: 'Show more' })).toBeVisible();
+    await showFondPayments(page);
+    await shotScreen(page, 'state-fonds-payments-empty-cursor');
+  });
+
+  test('state /fonds/[username] payments-empty-cursor-loading', async ({ page }) => {
+    await fulfillSpot(page);
+    await page.route('**/fonds/tondo-fond/payments*', async (route) => {
+      const before = new URL(route.request().url()).searchParams.get('before');
+      if (before !== null) {
+        // never fulfill: the cursor request stays in flight for the picture
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ payments: [], next: 'fond-payments-next' }),
+      });
+    });
+    await page.goto('/fonds/tondo-fond');
+    await fondPaymentsChecked(page);
+    const payments = page.getByRole('region', { name: 'Payments' });
+    await expect(payments.getByRole('button', { name: 'Show more' })).toBeVisible();
+    await payments.getByRole('button', { name: 'Show more' }).click();
+    await expect(payments.getByRole('button', { name: 'Show more' })).toBeDisabled();
+    await expect(payments.getByRole('listitem')).toHaveCount(0);
+    await expect(payments.getByText('No payments yet.')).toHaveCount(0);
+    await showFondPayments(page);
+    await shotScreen(page, 'state-fonds-payments-empty-cursor-loading');
+  });
+
+  test('state /fonds/[username] payments-loading', async ({ page }) => {
+    await fulfillSpot(page);
+    await page.route('**/fonds/tondo-fond/payments', async () => {
+      // never fulfill
+    });
+    await page.goto('/fonds/tondo-fond');
+    const payments = page.getByRole('region', { name: 'Payments' });
+    await expect(payments.getByText('Loading…')).toBeVisible();
+    await showFondPayments(page);
+    await shotScreen(page, 'state-fonds-payments-loading');
+  });
+
+  test('state /fonds/[username] payments-error', async ({ page }) => {
+    await fulfillSpot(page);
+    await page.route('**/fonds/tondo-fond/payments', async (route) => {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Fond payments are unavailable' }),
+      });
+    });
+    await page.goto('/fonds/tondo-fond');
+    const payments = page.getByRole('region', { name: 'Payments' });
+    await expect(
+      payments.getByText('Could not load the Fond payments. Please try again.'),
+    ).toBeVisible();
+    await expect(payments.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await showFondPayments(page);
+    await shotScreen(page, 'state-fonds-payments-error');
+  });
+
+  test('state /fonds/[username] payments-checking', async ({ page }) => {
+    await fulfillSpot(page);
+    await page.route('**/fonds/tondo-fond/payments/events', async () => {
+      // never answer: the comparison with the source stays in flight for the picture
+    });
+    await page.goto('/fonds/tondo-fond');
+    const payments = page.getByRole('region', { name: 'Payments' });
+    await expect(payments.getByText('Checking for new payments…')).toBeVisible();
+    await expect(payments.getByRole('listitem')).toHaveCount(3);
+    await showFondPayments(page);
+    await shotScreen(page, 'state-fonds-payments-checking');
+  });
+
+  test('state /fonds/[username] payments-check-failed', async ({ page }) => {
+    await fulfillSpot(page);
+    await page.route('**/fonds/tondo-fond/payments/events', async (route) => {
+      await route.fulfill({ status: 503, json: { error: 'Fond payments are unavailable' } });
+    });
+    await page.goto('/fonds/tondo-fond');
+    const payments = page.getByRole('region', { name: 'Payments' });
+    await expect(
+      payments.getByText('Could not check for new payments. The list may be out of date.'),
+    ).toBeVisible();
+    await expect(payments.getByRole('button', { name: 'Check again' })).toBeVisible();
+    await expect(payments.getByRole('listitem')).toHaveCount(3);
+    await showFondPayments(page);
+    await shotScreen(page, 'state-fonds-payments-check-failed');
+  });
+
+  test('state /fonds/[username] payments-load-more-expanded', async ({ page }) => {
+    await fulfillSpot(page);
+    await page.goto('/fonds/tondo-fond');
+    await fondPaymentsChecked(page);
+    await page.getByRole('button', { name: 'Show more' }).click();
+    await expect(page.getByRole('button', { name: 'Show more' })).toHaveCount(0);
+    await expect(page.getByText("₿1'000")).toBeVisible();
+    await showFondPayments(page);
+    await shotScreen(page, 'state-fonds-payments-load-more-expanded');
+  });
+
+  test('state /fonds/[username] payments-load-more-continues', async ({ page }) => {
+    await fulfillSpot(page);
+    await page.route('**/fonds/tondo-fond/payments*', async (route) => {
+      const before = new URL(route.request().url()).searchParams.get('before');
+      if (before === null) {
+        await route.continue();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          payments: [
+            {
+              id: '66666666-6666-4666-8666-666666666666',
+              direction: 'in',
+              amountSats: 1_000,
+              paidAt: '2026-11-08T08:00:00.000Z',
+              storedFiat: null,
+              counterparty: null,
+            },
+          ],
+          next: 'fond-payments-next-2',
+        }),
+      });
+    });
+    await page.goto('/fonds/tondo-fond');
+    await fondPaymentsChecked(page);
+    const payments = page.getByRole('region', { name: 'Payments' });
+    await expect(payments.getByRole('button', { name: 'Show more' })).toBeVisible();
+    await payments.getByRole('button', { name: 'Show more' }).click();
+    await expect(payments.getByRole('listitem')).toHaveCount(4);
+    await expect(payments.getByText("₿1'000")).toBeVisible();
+    await expect(payments.getByRole('button', { name: 'Show more' })).toBeEnabled();
+    await showFondPayments(page);
+    await shotScreen(page, 'state-fonds-payments-load-more-continues');
+  });
+
+  test('state /fonds/[username] payments-load-more-loading', async ({ page }) => {
+    await fulfillSpot(page);
+    await page.route('**/fonds/tondo-fond/payments*', async (route) => {
+      const before = new URL(route.request().url()).searchParams.get('before');
+      if (before === null) {
+        await route.continue();
+        return;
+      }
+      // never fulfill: the cursor request stays in flight for the picture
+    });
+    await page.goto('/fonds/tondo-fond');
+    await fondPaymentsChecked(page);
+    const payments = page.getByRole('region', { name: 'Payments' });
+    await expect(payments.getByRole('button', { name: 'Show more' })).toBeVisible();
+    await payments.getByRole('button', { name: 'Show more' }).click();
+    await expect(payments.getByRole('button', { name: 'Show more' })).toBeDisabled();
+    await expect(payments.getByRole('listitem')).toHaveCount(3);
+    await expect(payments.getByText('Alice')).toBeVisible();
+    await showFondPayments(page);
+    await shotScreen(page, 'state-fonds-payments-load-more-loading');
+  });
+
+  test('state /fonds/[username] payments-load-more-error', async ({ page }) => {
+    await fulfillSpot(page);
+    await page.route('**/fonds/tondo-fond/payments*', async (route) => {
+      const before = new URL(route.request().url()).searchParams.get('before');
+      if (before === null) {
+        await route.continue();
+        return;
+      }
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Fond payments are unavailable' }),
+      });
+    });
+    await page.goto('/fonds/tondo-fond');
+    await fondPaymentsChecked(page);
+    const payments = page.getByRole('region', { name: 'Payments' });
+    await expect(payments.getByRole('button', { name: 'Show more' })).toBeVisible();
+    await payments.getByRole('button', { name: 'Show more' }).click();
+    await expect(payments.getByRole('listitem')).toHaveCount(3);
+    await expect(payments.getByText('Alice')).toBeVisible();
+    await expect(
+      payments.getByText('Could not load the Fond payments. Please try again.'),
+    ).toBeVisible();
+    await expect(payments.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await showFondPayments(page);
+    await shotScreen(page, 'state-fonds-payments-load-more-error');
+  });
+
+  test('state /fonds/[username] payments-empty-cursor-error', async ({ page }) => {
+    await fulfillSpot(page);
+    await page.route('**/fonds/tondo-fond/payments*', async (route) => {
+      const before = new URL(route.request().url()).searchParams.get('before');
+      if (before === null) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ payments: [], next: 'empty-cursor' }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Fond payments are unavailable' }),
+      });
+    });
+    await page.goto('/fonds/tondo-fond');
+    await fondPaymentsChecked(page);
+    const payments = page.getByRole('region', { name: 'Payments' });
+    await expect(payments.getByRole('button', { name: 'Show more' })).toBeVisible();
+    await payments.getByRole('button', { name: 'Show more' }).click();
+    await expect(payments.getByRole('listitem')).toHaveCount(0);
+    await expect(
+      payments.getByText('Could not load the Fond payments. Please try again.'),
+    ).toBeVisible();
+    await expect(payments.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await showFondPayments(page);
+    await shotScreen(page, 'state-fonds-payments-empty-cursor-error');
+  });
+
+  test('state /fonds/[username] deposit-send', async ({ page }) => {
+    await fulfillSpot(page);
+    await page.addInitScript(() => {
+      localStorage.setItem('21gifts.session', 'sess-e2e');
+    });
+    await page.route(/\/me$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...E2E_ACCOUNT,
+          name: 'Ada',
+          username: 'ada',
+          rulesAgreedAt: 1,
+          setup: null,
+          missing: [],
+          walletRequired: true,
+          walletBackupSeenAt: 1,
+          passkeyCredentialId: 'cred-seed',
+        }),
+      });
+    });
+    // `balance-ready` pins the wallet as ready (Playwright builds only).
+    await page.goto('/fonds/tondo-fond?visual=balance-ready');
+    await fondPaymentsChecked(page);
+    await expect(page.getByRole('heading', { name: 'tondo-fond' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Send from your wallet' })).toBeVisible();
+    await expect(page.getByText('tondo-fond@21.gifts')).toBeVisible();
+    await shotScreen(page, 'state-fonds-deposit-send');
+  });
+
   test('state /fonds/[username] role-hint', async ({ page }) => {
     await fulfillSpot(page);
     await page.goto('/fonds/tondo-fond');
+    await fondPaymentsChecked(page);
     await expect(page.getByRole('heading', { name: 'tondo-fond' })).toBeVisible();
     await page.getByRole('button', { name: 'Fond' }).click();
     await expect(
@@ -48878,6 +49474,7 @@ test.describe('fonds screen', () => {
       });
     });
     await page.goto('/fonds/tondo-fond');
+    await fondPaymentsChecked(page);
     await expect(page.getByText('not reported yet')).toBeVisible();
     await expect(page.getByText('tondo-fond@21.gifts')).toBeVisible();
     await shotScreen(page, 'state-fonds-balance-null');

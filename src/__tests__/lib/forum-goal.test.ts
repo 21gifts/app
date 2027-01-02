@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatDefinedGoalAmount,
+  forumAskFunded,
   forumAskPercent,
   forumFiatGoalPercent,
   forumGoalPercent,
@@ -167,5 +168,31 @@ describe('forumAskPercent', () => {
       forumAskPercent({ sats: 5, goalSats: 10, goalCurrency: 'USD', goalAmount: 'nope' }),
     ).toBe(50);
     expect(forumAskPercent({ sats: 5, goalSats: 10, goalCurrency: 'USD' })).toBe(50);
+  });
+});
+
+describe('forumAskFunded', () => {
+  const FUNDED_AT = '2026-10-03T10:00:00.000Z';
+
+  it('is not funded before the api stamped the funding time', () => {
+    expect(forumAskFunded({})).toBe(false);
+    expect(forumAskFunded({ goalClosedAt: FUNDED_AT })).toBe(false);
+  });
+
+  it('is funded once the api stamped the funding time', () => {
+    expect(forumAskFunded({ goalFundedAt: FUNDED_AT })).toBe(true);
+  });
+
+  it('stays funded when the collection of a full loan is closed later', () => {
+    expect(
+      forumAskFunded({ goalFundedAt: FUNDED_AT, goalClosedAt: '2026-10-03T10:00:00.001Z' }),
+    ).toBe(true);
+  });
+
+  it('is not funded when an early close stamped both times with one instant', () => {
+    expect(forumAskFunded({ goalFundedAt: FUNDED_AT, goalClosedAt: FUNDED_AT })).toBe(false);
+    expect(
+      forumAskFunded({ goalFundedAt: FUNDED_AT, goalClosedAt: '2026-10-03T12:00:00.000+02:00' }),
+    ).toBe(false);
   });
 });

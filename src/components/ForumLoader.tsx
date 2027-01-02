@@ -264,7 +264,26 @@ function applySessionReplyCount(
 }
 
 /**
- * Merges a fresh page one before previously loaded rows.
+ * A loan's funding and close time after a new answer. The api never removes
+ * either, so an answer without one is older and the known time stays.
+ *
+ * @param fresh - The note as the api returned it now.
+ * @param row - The same note as already listed, when it is.
+ * @returns Both times, each from `fresh` or else from `row`.
+ */
+function knownLoanTimes(
+  fresh: ForumMessage,
+  row: ForumMessage | undefined,
+): Pick<ForumMessage, 'goalFundedAt' | 'goalClosedAt'> {
+  return {
+    goalFundedAt: fresh.goalFundedAt ?? row?.goalFundedAt,
+    goalClosedAt: fresh.goalClosedAt ?? row?.goalClosedAt,
+  };
+}
+
+/**
+ * Merges a fresh page one before previously loaded rows. A listed loan keeps
+ * its known funding and close time when the page is older than they are.
  *
  * @param prev - Current list, or `null` before the first successful load.
  * @param next - Fresh list from the api.
@@ -281,6 +300,7 @@ function mergePageOne(
   const prevById = new Map((prev ?? []).map((message) => [message.id, message]));
   const withHiddenCount = (message: ForumMessage): ForumMessage => ({
     ...message,
+    ...knownLoanTimes(message, prevById.get(message.id)),
     replyCount: applySessionReplyCount(
       message.id,
       message.replyCount,
@@ -338,6 +358,10 @@ function appendMessages(
  * ids already in `prev`. Does not insert unseen ids (those wait behind the New
  * posts pill while the visitor is scrolled down).
  *
+ * A loan's `goalFundedAt` and `goalClosedAt` come along when one of these values
+ * changed, so a loan never shows its full amount and still offers **Lend**. They
+ * alone update no row: this read is no path for them.
+ *
  * @param prev - Current list, or `null` before the first successful load.
  * @param next - Fresh list from the payable poll GET.
  * @returns Same-length list as `prev`, or `next` when `prev` is null.
@@ -350,15 +374,17 @@ function mergePayableStatus(prev: ForumMessage[] | null, next: ForumMessage[]): 
   const byId = new Map(next.map((message) => [message.id, message]));
   return prev.map((row) => {
     const fresh = byId.get(row.id);
+    if (fresh === undefined) {
+      return row;
+    }
     if (
-      fresh === undefined ||
-      (fresh.payable === row.payable &&
-        fresh.authorCanReceive === row.authorCanReceive &&
-        fresh.sats === row.sats &&
-        fresh.amountUsd === row.amountUsd &&
-        fresh.amountChf === row.amountChf &&
-        fresh.amountEur === row.amountEur &&
-        fresh.amountPhp === row.amountPhp)
+      fresh.payable === row.payable &&
+      fresh.authorCanReceive === row.authorCanReceive &&
+      fresh.sats === row.sats &&
+      fresh.amountUsd === row.amountUsd &&
+      fresh.amountChf === row.amountChf &&
+      fresh.amountEur === row.amountEur &&
+      fresh.amountPhp === row.amountPhp
     ) {
       return row;
     }
@@ -371,6 +397,7 @@ function mergePayableStatus(prev: ForumMessage[] | null, next: ForumMessage[]): 
       amountChf: fresh.amountChf,
       amountEur: fresh.amountEur,
       amountPhp: fresh.amountPhp,
+      ...knownLoanTimes(fresh, row),
     };
   });
 }

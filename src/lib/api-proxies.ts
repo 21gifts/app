@@ -1209,11 +1209,9 @@ export async function proxyTranslateNotePost(request: Request): Promise<Response
     return Response.json({ error: 'Invalid body' }, { status: 400 });
   }
   const { messageId, target } = input;
-  const headers = new Headers();
-  const authorization = request.headers.get('authorization');
-  if (authorization !== null) {
-    headers.set('authorization', authorization);
-  }
+  const headers = new Headers(request.headers);
+  // The body is another one than the one that came in.
+  headers.delete('content-length');
   headers.set('content-type', 'application/json');
   const forwarded = new Request(request.url, {
     method: 'POST',
@@ -1252,11 +1250,9 @@ export async function proxyTranslateConversationMessagePost(
     return Response.json({ error: 'Invalid body' }, { status: 400 });
   }
   const { target } = input;
-  const headers = new Headers();
-  const authorization = request.headers.get('authorization');
-  if (authorization !== null) {
-    headers.set('authorization', authorization);
-  }
+  const headers = new Headers(request.headers);
+  // The body is another one than the one that came in.
+  headers.delete('content-length');
   headers.set('content-type', 'application/json');
   const forwarded = new Request(request.url, {
     method: 'POST',
@@ -1980,4 +1976,33 @@ export async function proxyMessagesEditsGet(
  */
 export async function proxyFondSummaryGet(request: Request): Promise<Response> {
   return proxyApiRequest(request, '/fond/summary');
+}
+
+/**
+ * Proxies GET /fond/payments to the 21.gifts api (public; no auth).
+ *
+ * The incoming query (the `before` cursor) is forwarded unchanged by
+ * {@link proxyApiRequest}. The route guard checks the Fond handle before it
+ * calls this function.
+ *
+ * @param request - Incoming App Router request.
+ * @returns The upstream response.
+ */
+export async function proxyFondPaymentsGet(request: Request): Promise<Response> {
+  return proxyApiRequest(request, '/fond/payments');
+}
+
+/**
+ * Passes the public Fond payment events of the api (`GET /fond/payments/events`) on as they come.
+ *
+ * `no-transform` keeps a compression on the way from holding events back, and
+ * the visitor's disconnect ends the stream upstream.
+ *
+ * @param request - Incoming App Router request.
+ * @returns The upstream event stream, or its refusal.
+ */
+export async function proxyFondPaymentEventsGet(request: Request): Promise<Response> {
+  const response = await proxyApiRequest(request, '/fond/payments/events', { forwardAbort: true });
+  response.headers.set('cache-control', 'no-store, no-transform');
+  return response;
 }

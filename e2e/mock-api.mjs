@@ -17,7 +17,7 @@ const byToken = new Map();
 const byPasskey = new Map();
 /** @type {Map<string, object>} */
 const byPasskeyCredential = new Map();
-/** @type {Array<{ id: string, accountId?: string, name: string, text: string, createdAt: string, sats: number, payable: boolean, hasPhoto: boolean, role: string, goalSats?: number, goalRepayable?: true, goalClosedAt?: string, deletedAt?: string, inReplyTo?: string, parent?: string }>} */
+/** @type {Array<{ id: string, accountId?: string, name: string, text: string, createdAt: string, sats: number, payable: boolean, hasPhoto: boolean, role: string, goalSats?: number, goalRepayable?: true, goalFundedAt?: string, goalClosedAt?: string, deletedAt?: string, inReplyTo?: string, parent?: string }>} */
 const forumMessages = [];
 /** @type {Array<{ id: string, name: string, text: string, createdAt: string }>} */
 const contactMessages = [];
@@ -96,11 +96,15 @@ const repaymentLoans = new Map([
   ],
 ]);
 
-/** Keep a public credit fixture's authoritative close stamp in step with its repayment fixture. */
+/**
+ * Keep a public credit fixture's authoritative stamps in step with its repayment fixture. Like the
+ * api, a close below the goal also stamps `goalFundedAt`, with the same instant.
+ */
 function syncForumLoanClosedAt(messageId, closedAt) {
   if (closedAt === null) return;
   const message = forumMessages.find((row) => row.id === messageId && row.goalRepayable === true);
   if (message !== undefined) {
+    message.goalFundedAt ??= closedAt;
     message.goalClosedAt = closedAt;
   }
 }
@@ -212,6 +216,56 @@ const FOND_SUMMARY = {
   balanceSyncedAt: '2026-11-11T10:00:00.000Z',
   payoutsPaid: 3,
   payoutsPaidUsd: '3.00',
+};
+
+/** First public `GET /fond/payments` page, newest first. */
+const FOND_PAYMENTS = {
+  payments: [
+    {
+      id: '22222222-2222-4222-8222-222222222222',
+      direction: 'in',
+      amountSats: 21000,
+      paidAt: '2026-11-11T13:31:01.000Z',
+      storedFiat: null,
+      counterparty: null,
+    },
+    {
+      id: '33333333-3333-4333-8333-333333333333',
+      direction: 'in',
+      amountSats: 10000,
+      paidAt: '2026-11-10T09:15:00.000Z',
+      storedFiat: null,
+      counterparty: {
+        accountId: '44444444-4444-4444-8444-444444444444',
+        username: 'alice',
+        name: 'Alice',
+      },
+    },
+    {
+      id: '55555555-5555-4555-8555-555555555555',
+      direction: 'out',
+      amountSats: 5000,
+      paidAt: '2026-11-09T18:00:00.000Z',
+      storedFiat: { currency: 'USD', amount: '3.00' },
+      counterparty: null,
+    },
+  ],
+  next: 'fond-payments-next',
+};
+
+/** Second public `GET /fond/payments` page, reached with the first page's cursor. */
+const FOND_PAYMENTS_MORE = {
+  payments: [
+    {
+      id: '66666666-6666-4666-8666-666666666666',
+      direction: 'in',
+      amountSats: 1000,
+      paidAt: '2026-11-08T08:00:00.000Z',
+      storedFiat: null,
+      counterparty: null,
+    },
+  ],
+  next: null,
 };
 
 /**
@@ -4724,6 +4778,24 @@ const server = http.createServer(async (req, res) => {
 
   if (method === 'GET' && pathName === '/fond/summary') {
     json(res, 200, FOND_SUMMARY, { 'cache-control': 'no-store' });
+    return;
+  }
+
+  if (method === 'GET' && pathName === '/fond/payments') {
+    const before = url.searchParams.get('before');
+    json(res, 200, before === null ? FOND_PAYMENTS : FOND_PAYMENTS_MORE, {
+      'cache-control': 'no-store',
+    });
+    return;
+  }
+
+  if (method === 'GET' && pathName === '/fond/payments/events') {
+    // Stays open; the comparison with the source is done at once and finds nothing new.
+    res.writeHead(200, {
+      'cache-control': 'no-store',
+      'content-type': 'text/event-stream; charset=utf-8',
+    });
+    res.write('retry: 1000\n\nevent: compared\ndata: {"ok":true}\n\n');
     return;
   }
 

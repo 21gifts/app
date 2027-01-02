@@ -31,6 +31,7 @@
     "src/components/PreferredFiatSuffix.tsx",
     "src/components/QrCode.tsx",
     "src/components/ScrollSurfaceGuard.tsx",
+    "src/components/SendFromWalletButton.tsx",
     "src/components/SignedInChrome.tsx",
     "src/components/Swap.tsx",
     "src/components/ThemeProvider.tsx",
@@ -357,6 +358,7 @@
       "src/components/WalletTour.tsx",
       "src/hooks/useIncomingPayment.ts",
       "src/hooks/usePaymentCounterparty.ts",
+      "src/hooks/useSendLink.ts",
       "src/hooks/useWallet.ts",
       "src/hooks/useWalletHistory.ts",
       "src/hooks/useWalletOpen.ts",
@@ -444,6 +446,7 @@
       "src/components/DailyPayoutStoppedNotice.tsx",
       "src/components/FondDeposit.tsx",
       "src/components/FondDepositSync.tsx",
+      "src/components/FondPaymentList.tsx",
       "src/components/FondPayoutSync.tsx",
       "src/components/FondSummaryLoader.tsx",
       "src/components/FundingApplicationDetailScreen.tsx",
@@ -455,6 +458,9 @@
       "src/components/GrantGoalsScreen.tsx",
       "src/components/GrantPlacesPanel.tsx",
       "src/components/GrantsScreen.tsx",
+      "src/hooks/useFondPaymentEvents.ts",
+      "src/hooks/useFondSpotRate.ts",
+      "src/lib/fond-proxy.ts",
       "src/lib/payout-goal.ts",
       "src/lib/wallet/fond-deposits.ts",
       "src/lib/wallet/fond-payouts.ts"
@@ -612,7 +618,7 @@
       "name": "members: behavior",
       "kind": "behavior",
       "topic": "members",
-      "files": ["e2e/view.spec.ts"]
+      "files": ["e2e/profile-send.spec.ts", "e2e/view.spec.ts"]
     },
     {
       "name": "sign-in: behavior",
