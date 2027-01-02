@@ -99,6 +99,7 @@ import {
   type ShopApiProblem,
 } from '@/lib/forum-shop';
 import { forumVideoSrc, type ForumVideoPayload } from '@/lib/forum-video';
+import { forumAskFunded } from '@/lib/forum-goal';
 import { shortResourceUrl } from '@/lib/short-link';
 import { formatForumTime } from '@/lib/forum-time';
 import type { HeartTipView } from '@/lib/heart-tip';
@@ -1168,7 +1169,6 @@ export function ForumBoard({
         follow();
       }
       if (wasFollowing && !scroller.hasAttribute(SCROLL_FOLLOW_ATTR)) {
-        listArrived = false;
         restBeforeList.current = listPending
           ? { from: restTop.current, placed: scroller.scrollTop }
           : null;
@@ -1199,6 +1199,11 @@ export function ForumBoard({
     const foldObserver = new ResizeObserver(() => {
       const moving = liveTarget();
       const outerGlides = listArrived || scroller.hasAttribute(SCROLL_FOLLOW_ATTR);
+      // The glide of a list that has just arrived starts with this first measurement (`AutoHeight`
+      // watches longer, so it hears the new height first). Until then the end of another move, such
+      // as the fold opening, must not take that glide for someone else's: the page would stay where
+      // the still short fold stopped it.
+      listArrived = false;
       if (moving !== null && movingIntoPlace(moving, null, outerGlides)) {
         scroller.toggleAttribute(SCROLL_FOLLOW_ATTR, true);
         follow();
@@ -1577,8 +1582,8 @@ export function ForumBoard({
               ? {
                   name: message.name,
                   days: message.goalTermDays,
-                  // Funded as the api counts it: collected sats reached the asked sats.
-                  full: message.sats >= message.goalSats,
+                  // Funded as the api recorded it, like the loan block's status and Lend.
+                  full: forumAskFunded(message),
                 }
               : null;
           const loanClosed = message.goalRepayable === true && message.goalClosedAt !== undefined;
@@ -1840,6 +1845,7 @@ export function ForumBoard({
                   amountEur={message.amountEur}
                   amountPhp={message.amountPhp}
                   goalRepayable={message.goalRepayable}
+                  goalFundedAt={message.goalFundedAt}
                   goalClosedAt={message.goalClosedAt}
                   goalTermDays={message.goalTermDays}
                   messageId={message.id}
@@ -1954,7 +1960,7 @@ export function ForumBoard({
                     >
                       {t(
                         isCollecting({
-                          fundedAt: message.sats >= message.goalSats ? 'funded' : null,
+                          fundedAt: message.goalFundedAt ?? null,
                           ...(message.goalClosedAt === undefined
                             ? {}
                             : { closedAt: message.goalClosedAt }),

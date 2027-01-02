@@ -7298,6 +7298,47 @@ describe('ForumLoader', () => {
     expect(screen.getByText('50%')).toBeTruthy();
   });
 
+  it('keeps a loan funded when a late payable poll answer still lacks its funding time', async () => {
+    vi.useFakeTimers();
+    const collecting: ForumMessage = {
+      id: 'm-loan',
+      name: 'Ada',
+      text: 'A loan for the stall',
+      createdAt: '2026-08-28T14:00:00.000Z',
+      sats: 21_000,
+      goalSats: 21_000,
+      goalRepayable: true,
+      goalTermDays: 30,
+      payable: false,
+      hasPhoto: false,
+      photoCount: 0,
+      hasVideo: false,
+      videoContentType: null,
+      role: 'basis',
+      replyCount: 0,
+      heartCount: 0,
+      hearted: false,
+    };
+    const funded: ForumMessage = { ...collecting, goalFundedAt: '2026-09-01T10:00:00.000Z' };
+    fetchMock
+      .mockResolvedValueOnce(forumPage([funded]))
+      .mockResolvedValue(forumPage([{ ...collecting, sats: 20_000 }]));
+    const state = (): string | null =>
+      screen.getByRole('region', { name: 'Loan request' }).getAttribute('data-loan-block');
+
+    renderWithLocale(<ForumLoader />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(state()).toBe('funded');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(state()).toBe('funded');
+  });
+
   it('enables Send Bitcoin after payable poll upgrades an unsigned post', async () => {
     vi.useFakeTimers();
     const unsigned: ForumMessage = {
@@ -10181,6 +10222,125 @@ describe('ForumLoader', () => {
     expect(screen.getByText("Can't receive yet")).toBeTruthy();
   });
 
+  it('stops offering Lend on a filled and on a closed loan while New posts holds unseen notes', async () => {
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 800 });
+    const filling: ForumMessage = {
+      ...SAMPLE,
+      id: 'm-loan-filling',
+      accountId: 'acc_bob',
+      name: 'Bob',
+      text: 'A loan that others fill',
+      sats: 10_500,
+      goalSats: 21_000,
+      goalRepayable: true,
+      goalTermDays: 30,
+      payable: true,
+    };
+    const closing: ForumMessage = {
+      ...filling,
+      id: 'm-loan-closing',
+      text: 'A loan that its author ends',
+    };
+    fetchMock
+      .mockResolvedValueOnce(forumPage([filling, closing]))
+      .mockResolvedValueOnce(forumPage([filling, closing]))
+      .mockResolvedValue(
+        forumPage([
+          FRESH,
+          { ...filling, sats: 21_000, goalFundedAt: '2026-09-01T10:00:00.000Z' },
+          {
+            ...closing,
+            sats: 12_000,
+            goalFundedAt: '2026-09-01T10:00:00.000Z',
+            goalClosedAt: '2026-09-01T10:00:00.000Z',
+          },
+        ]),
+      );
+    const states = (): (string | null)[] =>
+      screen
+        .getAllByRole('region', { name: 'Loan request' })
+        .map((block) => block.getAttribute('data-loan-block'));
+    renderWithLocale(<ForumLoader />);
+    await revealAll();
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Lend' })).toHaveLength(2);
+    });
+    expect(states()).toEqual(['collecting', 'collecting']);
+
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'hidden',
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'New posts' })).toBeTruthy();
+    });
+    expect(screen.queryByText('Fresh from refresh')).toBeNull();
+    expect(states()).toEqual(['funded', 'collecting']);
+    expect(screen.queryByRole('button', { name: 'Lend' })).toBeNull();
+  });
+
+  it('keeps a loan closed when a late full refresh still lacks its times', async () => {
+    const collecting: ForumMessage = {
+      ...SAMPLE,
+      id: 'm-loan-late',
+      accountId: 'acc_bob',
+      name: 'Bob',
+      text: 'A loan that its author ended',
+      sats: 10_500,
+      goalSats: 21_000,
+      goalRepayable: true,
+      goalTermDays: 30,
+      payable: true,
+    };
+    const closed: ForumMessage = {
+      ...collecting,
+      goalFundedAt: '2026-09-01T10:00:00.000Z',
+      goalClosedAt: '2026-09-01T10:00:00.000Z',
+    };
+    fetchMock
+      .mockResolvedValueOnce(forumPage([closed]))
+      .mockResolvedValueOnce(forumPage([closed]))
+      .mockResolvedValue(forumPage([FRESH, collecting]));
+    renderWithLocale(<ForumLoader />);
+    await revealAll();
+    await waitFor(() => {
+      expect(screen.getByText('A loan that its author ended')).toBeTruthy();
+    });
+    expect(screen.queryByRole('button', { name: 'Lend' })).toBeNull();
+
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'hidden',
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Fresh from refresh')).toBeTruthy();
+    });
+    expect(screen.getByText('A loan that its author ended')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Lend' })).toBeNull();
+  });
+
   it('holds an unseen unpaid note behind New posts without counting it on the unpaid chip', async () => {
     window.localStorage.setItem('21gifts.forum-unpaid-seen', '2026-01-01T00:00:00.000Z');
     useAuthStore.setState({
@@ -12750,6 +12910,7 @@ function fundedCredit(): ReturnType<typeof forumPage> {
       goalSats: 21000,
       goalRepayable: true,
       goalTermDays: 30,
+      goalFundedAt: '2026-09-26T10:00:00.000Z',
     },
   ]);
 }
