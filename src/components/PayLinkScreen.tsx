@@ -80,6 +80,7 @@ function PayLinkAmount(props: {
 }
 
 interface PayCharge extends StoredFiat {
+  /** Its id, by which the api tells its payment, or `null` when the profile names none. */
   id: string | null;
   amountSats: number;
   expiresAt: string;
@@ -100,13 +101,6 @@ function formatLeft(ms: number): string {
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
-/**
- * An unexpired till amount, or `null` when the payload is not one.
- *
- * @param value - `charge` from `GET /pay/:username`, if present.
- * @param now - Clock in epoch milliseconds.
- * @returns The charge the page should show.
- */
 /** A stored decimal, or `null` when the field is absent or not a string. */
 function readDecimal(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
@@ -120,6 +114,17 @@ function readFiatCode(value: unknown): FiatCode | null {
   return null;
 }
 
+/**
+ * The till amount of a pay profile, or `null` when the payload is not one.
+ *
+ * A charge with an id counts also past its end on this device: the api named it as pending, the
+ * clocks can differ, and its payment can be on its way already. Only the api says what became of
+ * it. A charge without an id has no events, so its end counts.
+ *
+ * @param value - `charge` from `GET /pay/:username`, if present.
+ * @param now - Clock in epoch milliseconds.
+ * @returns The charge the page should show.
+ */
 function readCharge(value: unknown, now: number): PayCharge | null {
   if (value === null || typeof value !== 'object') {
     return null;
@@ -144,11 +149,12 @@ function readCharge(value: unknown, now: number): PayCharge | null {
     return null;
   }
   const expiresMs = Date.parse(expiresAt);
-  if (!Number.isFinite(expiresMs) || expiresMs <= now) {
+  const id = typeof record.id === 'string' && record.id !== '' ? record.id : null;
+  if (!Number.isFinite(expiresMs) || (id === null && expiresMs <= now)) {
     return null;
   }
   return {
-    id: typeof record.id === 'string' ? record.id : null,
+    id,
     amountSats,
     expiresAt,
     amountCurrency: readFiatCode(record.amountCurrency),
@@ -165,7 +171,7 @@ function readCharge(value: unknown, now: number): PayCharge | null {
  *
  * @param username - Username of the pay link.
  * @param origin - Origin of the pay link.
- * @returns The profile with its unexpired charge, or `null` for an error status.
+ * @returns The profile with its pending charge, or `null` for an error status.
  * @throws When the request fails or its body cannot be read.
  */
 async function loadPayProfile(username: string, origin: string): Promise<PayProfile | null> {
@@ -367,7 +373,7 @@ function ShopStickerIcon(): ReactElement {
  * Public LNURL payment page for one shop or member.
  *
  * @param props - Encoded LNURL from the `lightning` query parameter.
- * @returns Public payment chrome. A valid link shows the shop sticker, then the amount form or the active payment (locked sats, default fiat, and Pay). `nextShopPayment` decides what the page shows for a shop payment (an open till, or an entered amount through `POST /pay/:username/payment`) and what it reads next; its table names every case. The page shows that payment's bitcoin amount (a till charge shows the stored figure from `committedFiatFigure`, typed pair over the visitor snapshot, and the current spot when none was stored, not written back; an amount typed in fiat shows that typed figure; an amount typed in bitcoin shows bitcoin only), its invoice until that invoice's deadline, its status, and one line per available payment method with its assets and no amount; when the invoice cannot be read, or Lightning cannot pay right now, it says so with Try again in place of Pay and QR. The status comes over one open connection to the api, which names the charge or the payment, its sats and its state in one message: a status shows only for the charge and the sats on the page, also after a reload while a payment is accepted. The invoice, Pay, and the methods show only while the newest event says that the payment is open, after the api compared it with its sources, and while that connection stands; until then the page says that it checks the payment, also beside a payment on its way or ended. A charge that runs out before the api told anything of its payment stays on the page as being checked until the api names the payment or says that there is none. An invoice goes before the page reads the pay link or the invoice again. An open till never mints. Only an entered amount for which the api opened no shop payment is minted with `POST /pay/:username/invoice`, and that invoice shows only when the mint's answer says that no till charge was involved (`charge: null`) and none is pending right after it. Pay hands the invoice to the device's Bitcoin wallet app through a generic `lightning:` link. The invoice QR mounts only when one exists and the visitor is not a smartphone. An invalid link shows the gift glyph.
+ * @returns Public payment chrome. A valid link shows the shop sticker, then the amount form or the active payment (locked sats, default fiat, and Pay). `nextShopPayment` decides what the page shows for a shop payment (an open till, or an entered amount through `POST /pay/:username/payment`) and what it reads next; its table names every case. The page shows that payment's bitcoin amount (a till charge shows the stored figure from `committedFiatFigure`, typed pair over the visitor snapshot, and the current spot when none was stored, not written back; an amount typed in fiat shows that typed figure; an amount typed in bitcoin shows bitcoin only), its invoice until that invoice's deadline, its status, and one line per available payment method with its assets and no amount; when the invoice cannot be read, or Lightning cannot pay right now, it says so with Try again in place of Pay and QR. The status comes over one open connection to the api, which names the charge or the payment, its sats and its state in one message: a status shows only for the charge and the sats on the page, also after a reload while a payment is accepted. The invoice, Pay, and the methods show only while the newest event says that the payment is open, after the api compared it with its sources, and while that connection stands; until then the page says that it checks the payment, also beside a payment on its way or ended. A charge that runs out before the api told anything of its payment, or that has run out on this device when the page loads, stays on the page as being checked until the api names the payment or says that there is none. After a break the page reads the invoice and the methods anew before it offers them again, and while the api says that a payment may be on its way it offers none. An invoice goes before the page reads the pay link or the invoice again. An open till never mints. Only an entered amount for which the api opened no shop payment is minted with `POST /pay/:username/invoice`, and that invoice shows only when the mint's answer says that no till charge was involved (`charge: null`) and none is pending right after it. Pay hands the invoice to the device's Bitcoin wallet app through a generic `lightning:` link. The invoice QR mounts only when one exists and the visitor is not a smartphone. An invalid link shows the gift glyph.
  */
 export function PayLinkScreen({ lightning }: { lightning: string }): ReactElement {
   const { locale, t } = useTranslations();
@@ -395,6 +401,8 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
   /** The shop payment of the till's charge or of the entered amount (`nextShopPayment`). */
   const [shop, setShop] = useState<ShopPaymentState | null>(null);
   const [payerAmount, setPayerAmount] = useState<PayerAmount | null>(null);
+  /** The charge whose payment left the page for good; until then the page waits for the api. */
+  const [leftCharge, setLeftCharge] = useState<PayCharge | null>(null);
   const postingRef = useRef(false);
   const generationRef = useRef(0);
   /** Charges for which the page already loaded the pay profile again once. */
@@ -493,9 +501,7 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
       // The payment stays and is followed, also one the api has not named yet: it can have been
       // accepted or paid while the connection was broken. Only the api says that there is none. A
       // charge without an id has no events to wait for.
-      setShop((current) =>
-        current?.payment === null && (charge.id ?? '') === '' ? null : current,
-      );
+      setShop((current) => (current?.payment === null && charge.id === null ? null : current));
     }
   }, [charge, chargeLive]);
 
@@ -518,7 +524,7 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
   }, []);
 
   useEffect(() => {
-    if (!chargeLive || charge === null) {
+    if (charge === null) {
       return;
     }
     // A charge is never minted here: its one BOLT11 belongs to the shop payment the api opens for it.
@@ -529,6 +535,7 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
     postingRef.current = false;
     setPosting(false);
     setFormError(null);
+    setLeftCharge(null);
     // The api follows no charge without an id, so such a charge shows the error.
     const id = charge.id ?? '';
     setShop(
@@ -538,7 +545,7 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
         refusedRef.current,
       ),
     );
-  }, [charge, chargeLive, tillNonce]);
+  }, [charge, tillNonce]);
 
   useShopPaymentEvents(
     profile?.username ?? null,
@@ -580,11 +587,12 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
       setReloadNonce((nonce) => nonce + 1);
       return;
     }
+    setLeftCharge(charge);
     // A till that ran out shows the amount form, and nothing went wrong with that.
     setFormError(
       leave === 'replaced' ? 'replaced' : leave === 'failed' && chargeLive ? 'failed' : null,
     );
-  }, [shop, chargeLive]);
+  }, [shop, charge, chargeLive]);
 
   useEffect(() => {
     // A submit that waited for the spot read is done once that read settles.
@@ -766,9 +774,10 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
   // Something to pay is offered only while the api's newest word is that the payment is open.
   // Every other state shows too while the api still compares it, with that it is being checked.
   const shopChecking = shown !== null && !shown.final && !shown.current;
-  // The till's charge ran out before the api told anything of its payment.
-  const passed =
-    shop !== null && shop.payment === null && shop.leave === null && !chargeLive ? shop : null;
+  // The api has told nothing yet of the payment of this charge.
+  const untold = shown === null && leftCharge !== charge ? charge : null;
+  // The same after the charge ran out on this device; one without an id has no events to wait for.
+  const passed = !chargeLive && untold !== null && untold.id !== null ? untold : null;
   const tillFailed =
     formError === 'failed' || (shop !== null && shop.payment === null && shop.error !== null);
   // Past its deadline the invoice is gone, also while a status read hangs; the payment stays and
@@ -912,9 +921,9 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
             ) : passed !== null ? (
               <div className="flex w-full flex-col items-center gap-3">
                 <p className="text-center text-2xl font-semibold tabular-nums lining-nums text-app-fg">
-                  {formatBitcoin(passed.subject.sats, numberFormat)}
+                  {formatBitcoin(passed.amountSats, numberFormat)}
                 </p>
-                <ChargeFiat amountSats={passed.subject.sats} rateDay={rateDay} stored={charge} />
+                <ChargeFiat amountSats={passed.amountSats} rateDay={rateDay} stored={passed} />
                 <p role="status" className="text-center text-xs text-app-subtle">
                   {t('pay.checking')}
                 </p>
@@ -942,6 +951,11 @@ export function PayLinkScreen({ lightning }: { lightning: string }): ReactElemen
                       : (storedTypedFiat(mintedFigure ?? undefined) ?? null)
                   }
                 />
+                {chargeLive && untold !== null ? (
+                  <p role="status" className="text-center text-xs text-app-subtle">
+                    {t('pay.checking')}
+                  </p>
+                ) : null}
                 {tillFailed ? (
                   <p role="alert" className="text-center text-sm text-app-danger">
                     {t('pay.failed')}

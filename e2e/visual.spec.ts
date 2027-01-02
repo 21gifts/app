@@ -3315,6 +3315,7 @@ test.describe('screen baselines', () => {
     await expect(
       page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' }),
     ).toBeDisabled();
+    await expect(page.getByText('Checking the payment…')).toBeVisible();
     await shotScreen(page, 'state-pl-charge');
   });
 
@@ -3337,6 +3338,7 @@ test.describe('screen baselines', () => {
       0,
     );
     await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    await expect(page.getByText('Checking the payment…')).toBeVisible();
     await shotScreen(page, 'state-pl-charge-failed');
   });
 
@@ -3465,7 +3467,8 @@ test.describe('screen baselines', () => {
     await expect(page.getByText("₿238'093")).toBeVisible();
     // The till stored no figure, so the amount shows the current spot.
     await expect(page.getByText('$238.09', { exact: true })).toBeVisible();
-    await expect(page.getByText('USDT, USDC', { exact: true })).toHaveCount(6);
+    await expect(page.getByRole('listitem')).toHaveCount(0);
+    await expect(page.getByText(/scan the sticker/)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toHaveCount(
       0,
     );

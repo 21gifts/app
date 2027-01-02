@@ -1614,12 +1614,29 @@ describe('PayLinkScreen shop payment', () => {
       await FakeEventSource.latest.emit(...told('open', { comparing: true }));
       expectNoOffer();
       await FakeEventSource.latest.emit(...told('open'));
-      expect(screen.getByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
+      expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
       expect(screen.getByText('Waiting for payment…')).toBeTruthy();
-      // The same invoice: nothing was read again.
-      expect(fetchedUrls().filter((url) => url === DETAIL)).toHaveLength(1);
+      // The invoice was read again: the one of before may not be payable any more.
+      expect(fetchedUrls().filter((url) => url === DETAIL)).toHaveLength(2);
     },
   );
+
+  it('offers no invoice of before a break while another transfer settles since', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    const details = [detailsAnswer, () => ocpError('TEMPORARILY_UNAVAILABLE', 503, 5)];
+    mockOpenShop(chargeProfile, () => (details.shift() as () => Response)());
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
+    await FakeEventSource.latest.emit('error');
+    await FakeEventSource.latest.emit(...told('open'));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'A payment may already be on its way. Wait a moment, then try again.',
+    );
+    expect(screen.queryByRole('img', { name: 'Bitcoin invoice' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toBeNull();
+    expect(screen.queryAllByRole('listitem')).toEqual([]);
+    expect(screen.queryByText(/scan the sticker/)).toBeNull();
+  });
 
   it('offers no invoice of an entered amount before the api told that its payment is open', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(FIXED);
@@ -2820,24 +2837,30 @@ describe('PayLinkScreen ways to pay', () => {
     [
       'TEMPORARILY_UNAVAILABLE',
       'A payment may already be on its way. Wait a moment, then try again.',
+      0,
     ],
-    ['RATE_LIMITED', 'Too many attempts. Wait a moment, then try again.'],
-    ['INTERNAL_ERROR', 'Could not create the invoice.'],
-  ])('says why there is no invoice on %s and lets Try again ask once', async (code, sentence) => {
-    vi.spyOn(Date, 'now').mockReturnValue(FIXED);
-    const calls = mockOffers(
-      [() => Response.json(shopPayLink({ methods: ALL_METHODS }))],
-      [() => ocpError(code, 503, 1), () => detailsAnswer()],
-    );
-    renderWithLocale(<PayLinkScreen lightning={ADA} />);
-    expect((await screen.findByRole('alert')).textContent).toBe(sentence);
-    expect(rows()).toHaveLength(7);
-    expect(calls.details()).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(calls.links()).toBe(2);
-  });
+    ['RATE_LIMITED', 'Too many attempts. Wait a moment, then try again.', 7],
+    ['INTERNAL_ERROR', 'Could not create the invoice.', 7],
+  ])(
+    'says why there is no invoice on %s and lets Try again ask once',
+    async (code, sentence, listed) => {
+      vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+      const calls = mockOffers(
+        [() => Response.json(shopPayLink({ methods: ALL_METHODS }))],
+        [() => ocpError(code, 503, 1), () => detailsAnswer()],
+      );
+      renderWithLocale(<PayLinkScreen lightning={ADA} />);
+      expect((await screen.findByRole('alert')).textContent).toBe(sentence);
+      expect(rows()).toHaveLength(listed);
+      expect(screen.queryAllByText(/scan the sticker/)).toHaveLength(listed === 0 ? 0 : 1);
+      expect(calls.details()).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByRole('img', { name: 'Bitcoin invoice' })).toBeTruthy();
+      expect(rows()).toHaveLength(7);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(calls.links()).toBe(2);
+    },
+  );
 
   it('offers nothing to start in the last 30 seconds of the window', async () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(FIXED + 270_000);
@@ -3230,13 +3253,14 @@ describe('PayLinkScreen till payment', () => {
       expect(fetchedUrls().filter(isAdaLink)).toEqual([ADA_HELD]);
     });
     expect((screen.getByRole('button', PAY) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe('Checking the payment…');
     expect(screen.queryByRole('img', QR)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     await act(async () => {
       opened(Response.json(shopPayLink()));
     });
     // The pay link names a payment, and the api has not said yet whose it is.
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Checking the payment…');
     expect(fetchedUrls()).not.toContain(DETAIL);
     await FakeEventSource.latest.emit(...told('open'));
     expect(await screen.findByRole('img', QR)).toBeTruthy();
@@ -3300,9 +3324,14 @@ describe('PayLinkScreen till payment', () => {
     await FakeEventSource.latest.emit('error');
     expect(screen.getByRole('alert').textContent).toBe(FAILED);
     now.mockReturnValue(FIXED + 300_001);
-    expect(await screen.findByText('Checking the payment…', {}, { timeout: 4_000 })).toBeTruthy();
+    await waitFor(
+      () => {
+        expect(screen.queryByText(/left/)).toBeNull();
+      },
+      { timeout: 4_000 },
+    );
+    expect(screen.getByText('Checking the payment…')).toBeTruthy();
     expect(screen.getByText('₿21')).toBeTruthy();
-    expect(screen.queryByText(/left/)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('button', TRY_AGAIN)).toBeNull();
     expect(screen.queryByRole('button', PAY)).toBeNull();
@@ -3335,6 +3364,50 @@ describe('PayLinkScreen till payment', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('says that it checks the payment after a reload until the delayed first event', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED);
+    tell = () => null;
+    mockTill([nothingPending]);
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    expect((await screen.findByRole('status')).textContent).toBe('Checking the payment…');
+    await FakeEventSource.latest.emit(...told('accepted'));
+    expect(screen.getByRole('status').textContent).toBe('On its way');
+  });
+
+  it.each([
+    ['accepted', 'On its way'],
+    ['paid', 'Paid ✓'],
+    ['open', 'Waiting for payment…'],
+  ])(
+    'follows a charge that has run out on this device when the page loads: %s',
+    async (status, line) => {
+      vi.spyOn(Date, 'now').mockReturnValue(FIXED + 300_001);
+      const seen = watchTexts();
+      tell = () => null;
+      mockOpenShop(chargeProfile);
+      renderWithLocale(<PayLinkScreen lightning={ADA} />);
+      expect((await screen.findByRole('status')).textContent).toBe('Checking the payment…');
+      expect(screen.getByText('₿21')).toBeTruthy();
+      expect(connections()).toEqual(['/lnurlp/events/ada?charge=chg_1']);
+      expect(screen.queryByRole('button', PAY)).toBeNull();
+      await FakeEventSource.latest.emit(...told(status));
+      expect(screen.getByRole('status').textContent).toBe(line);
+      // The amount form was there at no time.
+      expect(seen().filter((text) => text.includes('Continue'))).toEqual([]);
+    },
+  );
+
+  it('shows the amount form for such a charge once the api says twice that it has no payment', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED + 300_001);
+    tell = () => GONE;
+    mockOpenShop(chargeProfile);
+    renderWithLocale(<PayLinkScreen lightning={ADA} />);
+    expect(await screen.findByRole('button', { name: 'Continue' })).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(fetchedUrls().filter((url) => url === '/pay/ada')).toHaveLength(2);
+  });
+
   it('shows the same payment and its one invoice again after a reload while it is open', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(FIXED);
     mockTill([() => Response.json(shopPayLink())]);
@@ -3357,7 +3430,8 @@ describe('PayLinkScreen till payment', () => {
     renderWithLocale(<PayLinkScreen lightning={ADA} />);
     expect((await screen.findByRole('alert')).textContent).toBe(FAILED);
     expect(screen.queryByRole('button', PAY)).toBeNull();
-    expect(screen.queryByRole('status')).toBeNull();
+    // The api can still tell a payment of this charge.
+    expect(screen.getByRole('status').textContent).toBe('Checking the payment…');
     expect(postedInvoice()).toBe(false);
     fireEvent.click(screen.getByRole('button', TRY_AGAIN));
     expect(await screen.findByRole('img', QR)).toBeTruthy();
