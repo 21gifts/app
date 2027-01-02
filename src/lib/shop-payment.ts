@@ -2,7 +2,8 @@
  * The payment page's side of a shop payment (21gifts/api
  * `docs/shop-stablecoin-payment.md`, section "Payment page"): open one for an
  * entered amount, read the shop's pay link, fetch that payment's invoice, and
- * follow its status. The page never calls Orchestra and never records paid.
+ * read what the api tells of it. The page never calls Orchestra and never
+ * records paid.
  */
 
 import { scaleDecimalTo8 } from '@/lib/forum-goal';
@@ -35,7 +36,7 @@ const SHOP_METHODS: ReadonlyMap<string, readonly string[]> = new Map([
  */
 export const SHOP_PAYMENT_START_TIMEOUT_MS = 15_000;
 
-/** `paymentStatus` of a shop payment, as `GET /lnurlp/wait/:payment` reports it. */
+/** `paymentStatus` of a shop payment, as `GET /lnurlp/events/:username` tells it. */
 export type ShopPaymentStatus = 'open' | 'accepted' | 'paid' | 'ended';
 
 const SHOP_PAYMENT_STATUSES: readonly ShopPaymentStatus[] = ['open', 'accepted', 'paid', 'ended'];
@@ -65,11 +66,6 @@ export interface ShopPayRequest {
    * a price in fiat: then only the Lightning detail tells the sats.
    */
   amountSats: number | null;
-  /**
-   * The price in fiat as it was typed at the till, scaled by `scaleDecimalTo8`;
-   * `null` for a price in `BTC`.
-   */
-  fiatPrice: { code: string; scaled: bigint } | null;
   /** The available methods the page names, Lightning included. */
   methods: OcpMethod[];
 }
@@ -83,7 +79,7 @@ export type ShopPayLink =
   { kind: 'payment'; request: ShopPayRequest } | { kind: 'none' } | { kind: 'error' };
 
 /** One read of the callback's Lightning detail. */
-type ShopInvoiceRead =
+export type ShopInvoiceRead =
   /** The BOLT11, and the time (ISO 8601) from which it must not be used any more. */
   | { kind: 'invoice'; pr: string; expiresAt: string }
   | { kind: 'unavailable' }
@@ -96,17 +92,6 @@ type ShopInvoiceRead =
   | { kind: 'other-sats' }
   /** The quote expired or its payment is no longer pending. */
   | { kind: 'expired' };
-
-/**
- * What `fetchShopInvoice` returns, with the pay request it used last:
- * `unavailable` means that Lightning cannot pay under that request's quote,
- * and `expired` that the payment gets no invoice any more, also not under the
- * quote of a pay link that was read again. `replaced` means that the pay link
- * no longer names this payment: no pay request stands for it any more, and the
- * shop's sticker leads to another payment or to none.
- */
-export type ShopInvoice =
-  (ShopInvoiceRead & { request: ShopPayRequest }) | { kind: 'replaced'; request: null };
 
 /** Outcome of `POST /pay/:username/payment`. */
 export type ShopPaymentStart =
@@ -135,12 +120,18 @@ export interface ShopPaymentOpenOptions {
   signal: AbortSignal;
 }
 
-/** One answer of `GET /lnurlp/wait/:payment`. */
-export interface ShopPaymentWait {
-  /** DFX status: `Pending` until the payment is paid or closed. */
-  status: string;
-  /** The shop payment's own status. */
-  paymentStatus: ShopPaymentStatus;
+/** What the api tells of one payment: its identity, its sats, and its status in one message. */
+export interface ShopPaymentTold {
+  type: 'told';
+  /** The shop payment's id. */
+  payment: string;
+  /** The till's charge, or `null` for an amount a payer entered. */
+  charge: string | null;
+  /** Whole sats of the payment. */
+  sats: number;
+  status: ShopPaymentStatus;
+  /** Paid or closed: it never changes again. */
+  final: boolean;
 }
 
 /** The named fields of a JSON object, or `null` when `value` is not one (an array is not). */
@@ -172,18 +163,19 @@ function belongsTo(request: OcpPayRequest, shop: ShopPayTarget): boolean {
 /** The currencies a till can type an amount in. */
 const TILL_CURRENCIES: readonly string[] = ['USD', 'CHF', 'EUR', 'PHP'];
 
-/** A price in a till's currency, or `null` for any other asset or an unreadable or zero figure. */
-function tillPrice(code: string, amount: unknown): ShopPayRequest['fiatPrice'] {
-  const scaled =
-    TILL_CURRENCIES.includes(code) && typeof amount === 'string' ? scaleDecimalTo8(amount) : null;
-  return scaled === null || scaled < 1n ? null : { code, scaled };
+/** Whether a price is a readable figure above zero in a till's currency. */
+function isTillPrice(code: string, amount: unknown): boolean {
+  return (
+    TILL_CURRENCIES.includes(code) &&
+    typeof amount === 'string' &&
+    (scaleDecimalTo8(amount) ?? 0n) > 0n
+  );
 }
 
 /** The shop payment of a pay request, or `null` without a readable price. */
 function shopPayRequest(request: OcpPayRequest): ShopPayRequest | null {
   const amountSats = request.priceAsset === 'BTC' ? btcAmountSats(request.priceAmount) : null;
-  const fiatPrice = tillPrice(request.priceAsset, request.priceAmount);
-  if (amountSats === null && fiatPrice === null) {
+  if (amountSats === null && !isTillPrice(request.priceAsset, request.priceAmount)) {
     return null;
   }
   const methods = request.methods.flatMap(({ method, assets }) => {
@@ -198,37 +190,15 @@ function shopPayRequest(request: OcpPayRequest): ShopPayRequest | null {
     quoteExpiresAt: request.quoteExpiresAt,
     payment: request.payment,
     amountSats,
-    fiatPrice,
     methods,
   };
 }
 
 /**
- * Whether a pay request asks for what a till charge asks for: the same sats, or
- * for a price in fiat the same currency and figure (`12` is `12.00`). Two
- * charges of the same figure can differ in sats: before it shows such a payment,
- * the page therefore reads again which charge the till has open.
+ * Whether a pay request names a shown payment for its sats. A price in fiat
+ * names no sats; the api's event names them with the payment.
  *
  * @param request - The pay request of the shop's pay link.
- * @param charge - The till's charge: its sats and the pair typed at the till.
- * @returns `true` when the prices agree.
- */
-export function pricesCharge(
-  request: ShopPayRequest,
-  charge: { amountSats: number; amountCurrency: string | null; amount: string | null },
-): boolean {
-  const { amountSats, fiatPrice } = request;
-  return fiatPrice === null
-    ? amountSats === charge.amountSats
-    : fiatPrice.code === charge.amountCurrency &&
-        fiatPrice.scaled === scaleDecimalTo8(charge.amount ?? '');
-}
-
-/**
- * Whether a pay request still names a shown payment for its sats. A price in
- * fiat names no sats, but a payment never changes its price.
- *
- * @param request - The pay request read again.
  * @param payment - Id of the shown payment.
  * @param sats - The sats the page shows for it.
  * @returns `true` when the page can go on with this pay request.
@@ -278,13 +248,28 @@ const INVOICE_ERROR_KINDS: ReadonlyMap<
   ['METHOD_UNAVAILABLE', 'unavailable'],
   ['TEMPORARILY_UNAVAILABLE', 'busy'],
   ['RATE_LIMITED', 'limited'],
-  // After these two the pay request is fetched again.
+  // After these two the page removes what it shows and reads the pay link again.
   ['QUOTE_EXPIRED', 'expired'],
   ['PAYMENT_NOT_PENDING', 'expired'],
 ]);
 
-/** One read of the Lightning detail; the invoice must be for the sats the page shows. */
-async function readInvoice(request: ShopPayRequest, sats: number): Promise<ShopInvoiceRead> {
+/**
+ * Read the BOLT11 of a shop payment from the callback's Lightning detail,
+ * once. Never mints.
+ *
+ * @param request - The pay request whose quote names the payment.
+ * @param sats - The sats the page shows; the invoice must be for exactly these.
+ * @returns `invoice` with the BOLT11 and its deadline, `unavailable` when
+ *   Lightning cannot pay under this quote, `other-sats` when the payment's
+ *   invoice is for other sats than the page shows, `busy` for
+ *   `TEMPORARILY_UNAVAILABLE`, `limited` for `RATE_LIMITED`, `expired` for
+ *   `QUOTE_EXPIRED` and `PAYMENT_NOT_PENDING`, or `failed` when the invoice
+ *   could not be read. Never throws.
+ */
+export async function readShopInvoice(
+  request: ShopPayRequest,
+  sats: number,
+): Promise<ShopInvoiceRead> {
   if (!request.methods.some(({ method }) => method === 'Lightning')) {
     return { kind: 'unavailable' };
   }
@@ -295,42 +280,6 @@ async function readInvoice(request: ShopPayRequest, sats: number): Promise<ShopI
       : { kind: 'other-sats' };
   }
   return { kind: INVOICE_ERROR_KINDS.get(answer.code) ?? 'failed' };
-}
-
-/**
- * Fetch the BOLT11 of a shop payment from the callback's Lightning detail.
- * Never mints. When the callback says that the quote expired or its payment is
- * no longer pending, the pay link is read again and, while it still names this
- * payment for these sats, the callback is asked once more with the new quote.
- *
- * @param shop - The shop the pay link belongs to.
- * @param request - The pay request whose current quote names the payment.
- * @param sats - The sats the page shows; the invoice must be for exactly these.
- * @returns `invoice` with the BOLT11 and its deadline, `unavailable` when
- *   Lightning cannot pay under this quote, `other-sats` when the payment's
- *   invoice is for other sats than the page shows, `busy` for
- *   `TEMPORARILY_UNAVAILABLE`, `limited` for `RATE_LIMITED`, `expired` when the
- *   new quote is refused too, `replaced` when the pay link names no payment or
- *   another one, or `failed` when the invoice or the pay link could not be read;
- *   each but `replaced` with the pay request used last. Never throws.
- */
-export async function fetchShopInvoice(
-  shop: ShopPayTarget,
-  request: ShopPayRequest,
-  sats: number,
-): Promise<ShopInvoice> {
-  const first = await readInvoice(request, sats);
-  if (first.kind !== 'expired') {
-    return { ...first, request };
-  }
-  const link = await fetchShopPayLink(shop);
-  if (link.kind === 'error') {
-    return { kind: 'failed', request };
-  }
-  if (link.kind === 'none' || !namesPayment(link.request, request.payment, sats)) {
-    return { kind: 'replaced', request: null };
-  }
-  return { ...(await readInvoice(link.request, sats)), request: link.request };
 }
 
 /**
@@ -491,50 +440,35 @@ export async function openShopPayment(
 }
 
 /**
- * Ask `GET /lnurlp/wait/:payment` for a shop payment's status. With `since`,
- * the api waits while the status still equals it.
+ * Read the data of a `payment` event of `GET /lnurlp/events/:username`.
  *
- * @param payment - Shop payment id.
- * @param since - The last `paymentStatus` seen, or `null` for the first call.
- * @param signal - Aborts the request when the page leaves the payment.
- * @returns The status; `missing` for a 404 with the api's error body
- *   (`status` `ERROR` with `reason` `Not found`, or the OpenCryptoPay version 2
- *   `code` `UNKNOWN_LINK`), when the api does not know this payment; `null` for
- *   any other 404 or error status, a failed request, or an unreadable answer.
+ * @param data - The event's data, as the connection brought it.
+ * @returns What the api told, or `null` for data that is not such an event.
  */
-export async function waitShopPayment(
-  payment: string,
-  since: ShopPaymentStatus | null,
-  signal?: AbortSignal,
-): Promise<ShopPaymentWait | 'missing' | null> {
-  const query = since === null ? '' : `?since=${since}`;
+export function readShopPaymentTold(data: string): ShopPaymentTold | null {
+  let value: unknown;
   try {
-    const response = await fetch(`/lnurlp/wait/${encodeURIComponent(payment)}${query}`, {
-      cache: 'no-store',
-      ...(signal === undefined ? {} : { signal }),
-    });
-    if (response.status === 404) {
-      // Only the api's own error body says it does not know the payment; another 404
-      // (for example a page that did not reach the api) is read again.
-      const error = fields<'status' | 'reason' | 'code'>(await response.json());
-      return error?.status === 'ERROR' &&
-        (error.reason === 'Not found' || error.code === 'UNKNOWN_LINK')
-        ? 'missing'
-        : null;
-    }
-    if (!response.ok) {
-      return null;
-    }
-    const body = fields<'status' | 'paymentStatus'>(await response.json());
-    if (
-      body === null ||
-      typeof body.status !== 'string' ||
-      !SHOP_PAYMENT_STATUSES.includes(body.paymentStatus as ShopPaymentStatus)
-    ) {
-      return null;
-    }
-    return { status: body.status, paymentStatus: body.paymentStatus as ShopPaymentStatus };
+    value = JSON.parse(data);
   } catch {
     return null;
   }
+  const body = fields<'payment' | 'charge' | 'amountSats' | 'status' | 'paymentStatus'>(value);
+  if (
+    body === null ||
+    typeof body.payment !== 'string' ||
+    (body.charge !== null && typeof body.charge !== 'string') ||
+    !Number.isSafeInteger(body.amountSats) ||
+    typeof body.status !== 'string' ||
+    !SHOP_PAYMENT_STATUSES.includes(body.paymentStatus as ShopPaymentStatus)
+  ) {
+    return null;
+  }
+  return {
+    type: 'told',
+    payment: body.payment,
+    charge: body.charge,
+    sats: body.amountSats as number,
+    status: body.paymentStatus as ShopPaymentStatus,
+    final: body.status !== 'Pending',
+  };
 }

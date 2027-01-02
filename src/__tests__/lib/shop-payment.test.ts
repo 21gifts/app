@@ -1,14 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { shopInvoice } from '@/__tests__/shop-invoice';
 import {
-  fetchShopInvoice,
   fetchShopPayLink,
   namesPayment,
   openShopPayment,
-  pricesCharge,
+  readShopInvoice,
+  readShopPaymentTold,
   SHOP_PAYMENT_START_TIMEOUT_MS,
   type ShopPayRequest,
-  waitShopPayment,
 } from '@/lib/shop-payment';
 
 const EXPIRATION = '2026-10-17T12:02:00.000Z';
@@ -38,7 +37,6 @@ const REQUEST: ShopPayRequest = {
   quoteExpiresAt: EXPIRATION,
   payment: 'p1',
   amountSats: 21_000,
-  fiatPrice: null,
   methods: [{ method: 'Lightning', assets: ['BTC'] }],
 };
 
@@ -47,11 +45,7 @@ const PESO_AMOUNT = {
   ...OPEN_AMOUNT,
   requestedAmount: { asset: 'PHP', amount: '12', typedAmount: '12.00' },
 };
-const PESO_REQUEST: ShopPayRequest = {
-  ...REQUEST,
-  amountSats: null,
-  fiatPrice: { code: 'PHP', scaled: 1_200_000_000n },
-};
+const PESO_REQUEST: ShopPayRequest = { ...REQUEST, amountSats: null };
 
 const STABLECOINS = [{ asset: 'USDT' }, { asset: 'USDC' }];
 
@@ -192,10 +186,7 @@ describe('fetchShopPayLink', () => {
         Response.json({ ...OPEN_AMOUNT, requestedAmount: { asset: code, amount: '0.5' } }),
       );
       const link = await fetchShopPayLink(SHOP);
-      expect(link.kind === 'payment' ? link.request.fiatPrice : null).toEqual({
-        code,
-        scaled: 50_000_000n,
-      });
+      expect(link).toEqual({ kind: 'payment', request: PESO_REQUEST });
     }
   });
 
@@ -256,22 +247,6 @@ describe('fetchShopPayLink', () => {
   });
 });
 
-describe('pricesCharge', () => {
-  const charge = { amountSats: 21_000, amountCurrency: 'PHP', amount: '12.00' };
-
-  it('compares the sats of a price in bitcoin', () => {
-    expect(pricesCharge(REQUEST, charge)).toBe(true);
-    expect(pricesCharge(REQUEST, { ...charge, amountSats: 21_001 })).toBe(false);
-  });
-
-  it('compares the typed currency and figure of a price in fiat, without trailing zeros', () => {
-    expect(pricesCharge(PESO_REQUEST, charge)).toBe(true);
-    expect(pricesCharge(PESO_REQUEST, { ...charge, amount: '12.01' })).toBe(false);
-    expect(pricesCharge(PESO_REQUEST, { ...charge, amountCurrency: 'USD' })).toBe(false);
-    expect(pricesCharge(PESO_REQUEST, { ...charge, amount: null })).toBe(false);
-  });
-});
-
 describe('namesPayment', () => {
   it('asks for the same payment, and for the same sats when the price names them', () => {
     expect(namesPayment(REQUEST, 'p1', 21_000)).toBe(true);
@@ -282,131 +257,54 @@ describe('namesPayment', () => {
   });
 });
 
-describe('fetchShopInvoice', () => {
-  const CALL = `${CALLBACK}?version=2&quote=q1&method=Lightning&asset=BTC`;
-
+describe('readShopInvoice', () => {
   it('reads the invoice with its deadline, and refuses one for other sats than the payment', async () => {
     const mock = stubFetch(async () => details());
-    expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({
+    expect(await readShopInvoice(REQUEST, 21_000)).toEqual({
       kind: 'invoice',
       pr: INVOICE,
       expiresAt: INVOICE_EXPIRY,
-      request: REQUEST,
     });
-    expect(String(mock.mock.calls[0]?.[0])).toBe(CALL);
+    expect(String(mock.mock.calls[0]?.[0])).toBe(
+      `${CALLBACK}?version=2&quote=q1&method=Lightning&asset=BTC`,
+    );
     stubFetch(async () => details({ amount: '0.00022', pr: shopInvoice(22_000, METADATA) }));
-    expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({
-      kind: 'other-sats',
-      request: REQUEST,
-    });
+    expect(await readShopInvoice(REQUEST, 21_000)).toEqual({ kind: 'other-sats' });
   });
 
-  it('takes the sats of a price in fiat from the invoice, also after an expired quote', async () => {
-    const answers = [errorV2('QUOTE_EXPIRED', 404), Response.json(PESO_AMOUNT), details()];
-    stubFetch(async () => answers.shift() ?? Response.error());
-    expect(await fetchShopInvoice(SHOP, PESO_REQUEST, 21_000)).toEqual({
-      kind: 'invoice',
-      pr: INVOICE,
-      expiresAt: INVOICE_EXPIRY,
-      request: PESO_REQUEST,
-    });
+  it('takes the sats of a price in fiat from the invoice', async () => {
     stubFetch(async () => details());
-    expect(await fetchShopInvoice(SHOP, PESO_REQUEST, 22_000)).toEqual({
-      kind: 'other-sats',
-      request: PESO_REQUEST,
-    });
+    expect((await readShopInvoice(PESO_REQUEST, 21_000)).kind).toBe('invoice');
+    stubFetch(async () => details());
+    expect(await readShopInvoice(PESO_REQUEST, 22_000)).toEqual({ kind: 'other-sats' });
   });
 
   it("refuses another shop's invoice for the same sats", async () => {
     stubFetch(async () => details({ pr: shopInvoice(21_000, '[["text/plain","Bob"]]') }));
-    expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({
-      kind: 'failed',
-      request: REQUEST,
-    });
+    expect(await readShopInvoice(REQUEST, 21_000)).toEqual({ kind: 'failed' });
   });
 
   it('reports Lightning as unavailable without a call when the quote does not offer it', async () => {
     const mock = stubFetch(async () => details());
     const request = { ...REQUEST, methods: [{ method: 'Spark', assets: ['BTC'] }] };
-    expect(await fetchShopInvoice(SHOP, request, 21_000)).toEqual({ kind: 'unavailable', request });
+    expect(await readShopInvoice(request, 21_000)).toEqual({ kind: 'unavailable' });
     expect(mock).not.toHaveBeenCalled();
   });
 
-  it('tells why there is no invoice, and repeats none of these calls', async () => {
+  it('tells why there is no invoice, and repeats no call', async () => {
     const cases: [Response, string][] = [
       [errorV2('METHOD_UNAVAILABLE', 400), 'unavailable'],
       [errorV2('TEMPORARILY_UNAVAILABLE', 503, 5), 'busy'],
       [errorV2('RATE_LIMITED', 503, 5), 'limited'],
+      [errorV2('QUOTE_EXPIRED', 404), 'expired'],
+      [errorV2('PAYMENT_NOT_PENDING', 404), 'expired'],
       [errorV2('INTERNAL_ERROR', 500), 'failed'],
       [new Response('busy', { status: 502 }), 'failed'],
     ];
     for (const [answer, kind] of cases) {
       const mock = stubFetch(async () => answer);
-      expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({ kind, request: REQUEST });
+      expect(await readShopInvoice(REQUEST, 21_000)).toEqual({ kind });
       expect(mock).toHaveBeenCalledTimes(1);
-    }
-  });
-
-  it.each(['QUOTE_EXPIRED', 'PAYMENT_NOT_PENDING'])(
-    'reads the pay link again on %s and asks once more with the new quote',
-    async (code) => {
-      const answers = [
-        errorV2(code, 404),
-        Response.json({ ...OPEN_AMOUNT, quote: { ...OPEN_AMOUNT.quote, id: 'q2' } }),
-        details(),
-      ];
-      const mock = stubFetch(async () => answers.shift() ?? Response.error());
-      expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({
-        kind: 'invoice',
-        pr: INVOICE,
-        expiresAt: INVOICE_EXPIRY,
-        request: { ...REQUEST, quoteId: 'q2' },
-      });
-      expect(mock.mock.calls.map(([input]) => String(input))).toEqual([
-        CALL,
-        '/.well-known/lnurlp/ada?version=2&timeout=0',
-        CALL.replace('q1', 'q2'),
-      ]);
-    },
-  );
-
-  it('stops after a second expired quote', async () => {
-    const mock = stubFetch(async (input) =>
-      String(input).startsWith('/')
-        ? Response.json({ ...OPEN_AMOUNT, quote: { ...OPEN_AMOUNT.quote, id: 'q2' } })
-        : errorV2('QUOTE_EXPIRED', 404),
-    );
-    expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({
-      kind: 'expired',
-      request: { ...REQUEST, quoteId: 'q2' },
-    });
-    expect(mock).toHaveBeenCalledTimes(3);
-  });
-
-  it('asks for no other payment, no other sats, and nothing without a pending payment', async () => {
-    const links: [() => Response, string][] = [
-      [() => errorV2('NO_PENDING_PAYMENT', 404), 'replaced'],
-      [
-        () => Response.json({ ...OPEN_AMOUNT, quote: { ...OPEN_AMOUNT.quote, payment: 'p2' } }),
-        'replaced',
-      ],
-      [
-        () =>
-          Response.json({ ...OPEN_AMOUNT, requestedAmount: { asset: 'BTC', amount: '0.0003' } }),
-        'replaced',
-      ],
-      // An unreadable pay link says nothing about the payment.
-      [() => new Response('busy', { status: 502 }), 'failed'],
-    ];
-    for (const [link, kind] of links) {
-      const mock = stubFetch(async (input) =>
-        String(input).startsWith('/') ? link() : errorV2('PAYMENT_NOT_PENDING', 404),
-      );
-      expect(await fetchShopInvoice(SHOP, REQUEST, 21_000)).toEqual({
-        kind,
-        request: kind === 'replaced' ? null : REQUEST,
-      });
-      expect(mock).toHaveBeenCalledTimes(2);
     }
   });
 });
@@ -639,70 +537,52 @@ describe('openShopPayment', () => {
   });
 });
 
-describe('waitShopPayment', () => {
-  it('returns every payment status with its DFX status', async () => {
-    const bodies = [
-      { status: 'Pending', paymentStatus: 'accepted' },
-      { status: 'Pending', paymentStatus: 'ended' },
-      { status: 'Completed', paymentStatus: 'paid' },
-      { status: 'Cancelled', paymentStatus: 'ended' },
-      { status: 'Expired', paymentStatus: 'ended' },
-    ];
-    for (const body of bodies) {
-      stubFetch(async () => Response.json({ ...body, invoiceExpiresAt: EXPIRATION }));
-      expect(await waitShopPayment('p1', 'open')).toEqual(body);
-    }
+describe('readShopPaymentTold', () => {
+  const EVENT = {
+    payment: 'p1',
+    charge: 'c1',
+    amountSats: 21_000,
+    status: 'Pending',
+    paymentStatus: 'open',
+  };
+
+  it('reads the identity, the sats, and the status of one message', () => {
+    expect(readShopPaymentTold(JSON.stringify(EVENT))).toEqual({
+      type: 'told',
+      payment: 'p1',
+      charge: 'c1',
+      sats: 21_000,
+      status: 'open',
+      final: false,
+    });
+    expect(readShopPaymentTold(JSON.stringify({ ...EVENT, charge: null }))?.charge).toBeNull();
   });
 
-  it('asks without since first and with the last status after', async () => {
-    const mock = stubFetch(async () => Response.json({ status: 'Pending', paymentStatus: 'open' }));
-    expect(await waitShopPayment('p 1', null)).toEqual({
-      status: 'Pending',
-      paymentStatus: 'open',
-    });
-    expect(mock).toHaveBeenLastCalledWith('/lnurlp/wait/p%201', { cache: 'no-store' });
-    const controller = new AbortController();
-    await waitShopPayment('p1', 'open', controller.signal);
-    expect(mock).toHaveBeenLastCalledWith('/lnurlp/wait/p1?since=open', {
-      cache: 'no-store',
-      signal: controller.signal,
-    });
+  it.each([
+    ['Pending', 'accepted', false],
+    ['Pending', 'ended', false],
+    ['Completed', 'paid', true],
+    ['Cancelled', 'ended', true],
+    ['Expired', 'ended', true],
+  ])('takes %s with %s as final: %s', (status, paymentStatus, final) => {
+    const told = readShopPaymentTold(JSON.stringify({ ...EVENT, status, paymentStatus }));
+    expect(told?.status).toBe(paymentStatus);
+    expect(told?.final).toBe(final);
   });
 
-  it("reports a payment the api does not know as missing, only with the api's error body", async () => {
-    const apiBody = {
-      statusCode: 404,
-      message: 'Not found',
-      error: 'Not found',
-      status: 'ERROR',
-      reason: 'Not found',
-    };
-    stubFetch(async () => Response.json(apiBody, { status: 404 }));
-    expect(await waitShopPayment('p1', 'open')).toBe('missing');
-    stubFetch(async () => new Response('<!doctype html><h1>404</h1>', { status: 404 }));
-    expect(await waitShopPayment('p1', 'open')).toBeNull();
-    stubFetch(async () => Response.json({ error: 'Not found' }, { status: 404 }));
-    expect(await waitShopPayment('p1', 'open')).toBeNull();
-    stubFetch(async () => errorV2('UNKNOWN_LINK', 404));
-    expect(await waitShopPayment('p1', 'open')).toBe('missing');
-    stubFetch(async () => Response.json({ status: 'ERROR', reason: 'Other' }, { status: 404 }));
-    expect(await waitShopPayment('p1', 'open')).toBeNull();
-    stubFetch(async () => Response.json(null, { status: 404 }));
-    expect(await waitShopPayment('p1', 'open')).toBeNull();
-  });
-
-  it('returns null for an error, an unknown status, a bad body, or a failed request', async () => {
-    stubFetch(async () => new Response('slow down', { status: 429 }));
-    expect(await waitShopPayment('p1', null)).toBeNull();
-    stubFetch(async () => Response.json({ status: 'Pending', paymentStatus: 'refunding' }));
-    expect(await waitShopPayment('p1', null)).toBeNull();
-    stubFetch(async () => Response.json({ status: 1, paymentStatus: 'open' }));
-    expect(await waitShopPayment('p1', null)).toBeNull();
-    stubFetch(async () => Response.json(null));
-    expect(await waitShopPayment('p1', null)).toBeNull();
-    stubFetch(async () => {
-      throw new Error('aborted');
-    });
-    expect(await waitShopPayment('p1', null)).toBeNull();
+  it.each([
+    'not json',
+    'null',
+    '[]',
+    ...[
+      { payment: 7 },
+      { charge: 7 },
+      { amountSats: '21000' },
+      { amountSats: 1.5 },
+      { status: 1 },
+      { paymentStatus: 'refunding' },
+    ].map((patch) => JSON.stringify({ ...EVENT, ...patch })),
+  ])('takes %s for no such event', (data) => {
+    expect(readShopPaymentTold(data)).toBeNull();
   });
 });

@@ -90,18 +90,18 @@ function isAdaPayLink(url: URL): boolean {
   return url.pathname === '/.well-known/lnurlp/ada';
 }
 
-/** One answer of `GET /lnurlp/wait/:payment`. */
-export interface ShopWaitAnswer {
+/** One state of the payment, as `GET /lnurlp/events/:username` tells it. */
+export interface ShopPaymentTurn {
   status: string;
   paymentStatus: string;
   /**
-   * When the status changes to this entry, on the page's clock. Until then the api holds a
-   * read whose `since` is the previous entry's status; without it the change is already there.
+   * When the payment gets this state, on the page's clock. The connection that waits for it ends
+   * with the event, and the page's next one waits for the next state.
    */
   at?: string;
 }
 
-/** How often a held wait read looks at the page's clock again, in real time. */
+/** How often a connection that waits for a state looks at the page's clock again, in real time. */
 const HELD_READ_CHECK_MS = 50;
 
 /**
@@ -180,10 +180,11 @@ async function pageNow(page: Page): Promise<number> {
  * - `chargeFiat` is the pair typed at the till, such as PHP `12.00`: the charge
  *   carries it, and the pay link's price is that figure instead of bitcoin.
  * - `lightningUnavailable` marks Lightning as not available.
- * - `GET /lnurlp/wait/p1` answers the current entry of `waits`; a `since` equal
- *   to its `paymentStatus` moves to the next entry, held until the page's clock
- *   reaches that entry's `at`. With the last entry's status it is held and
- *   never answered, as the api holds it while the status is unchanged.
+ * - `GET /lnurlp/events/ada` tells the state of p1 for the charge or the payment it
+ *   is asked for: the first of `turns` at once, and each further one on the next
+ *   connection, once the page's clock reaches its `at`. Without `turns` the one
+ *   state is `status` and `paymentStatus`. It tells nothing for a till whose pay
+ *   link is scripted without a payment, unless a state is given.
  * - `payLinks` scripts the pay-link reads in turn (the last one repeated):
  *   `payment` is the pay request above, `none` is `NO_PENDING_PAYMENT`, `error`
  *   a 503, and `hang` a read that is never answered; without it the reads
@@ -203,7 +204,7 @@ export async function stubShopPayment(
     payLinkPayment?: string;
     posts?: ShopPostAnswer[];
     lightningOnly?: boolean;
-    waits?: ShopWaitAnswer[];
+    turns?: ShopPaymentTurn[];
     payLinks?: ShopPayLinkAnswer[];
     detailFails?: 'INTERNAL_ERROR' | 'TEMPORARILY_UNAVAILABLE' | 'RATE_LIMITED';
     detailHangs?: boolean;
@@ -366,29 +367,43 @@ export async function stubShopPayment(
       });
     },
   );
-  const waits = options.waits ?? [
+  const turns: ShopPaymentTurn[] = options.turns ?? [
     { status: options.status ?? 'Pending', paymentStatus: options.paymentStatus ?? 'open' },
   ];
-  let wait = 0;
-  await page.route('**/lnurlp/wait/p1**', async (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    if (since !== null && since === waits[wait]?.paymentStatus) {
-      if (wait === waits.length - 1) {
-        // The status is unchanged: the api holds the read, and the page asks only once.
+  const isUntold =
+    options.charge === true &&
+    options.turns === undefined &&
+    options.paymentStatus === undefined &&
+    options.payLinks !== undefined &&
+    options.payLinks[0] !== 'payment';
+  let turn = 0;
+  await page.route(
+    (url) => url.pathname === '/lnurlp/events/ada',
+    async (route) => {
+      const state = turns[turn];
+      if (isUntold || state === undefined) {
+        // The api has nothing to tell and keeps the connection open.
         await never();
         return;
       }
-      const at = waits[wait + 1]?.at;
-      // The api holds the read while the status is unchanged, until the change at `at`.
-      if (at !== undefined && !(await pageReaches(page, Date.parse(at)))) {
+      turn += 1;
+      if (state.at !== undefined && !(await pageReaches(page, Date.parse(state.at)))) {
         return;
       }
-      wait += 1;
-    }
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ ...waits[wait], invoiceExpiresAt: '2026-09-24T12:17:00.000Z' }),
-    });
-  });
+      const data = {
+        payment: 'p1',
+        charge: new URL(route.request().url()).searchParams.get('charge'),
+        amountSats: openedSats ?? TILL_SATS,
+        status: state.status,
+        paymentStatus: state.paymentStatus,
+      };
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        headers: { 'cache-control': 'no-store' },
+        // A fulfilled answer ends, so the browser connects again for the next state.
+        body: `retry: 10\n\nevent: payment\ndata: ${JSON.stringify(data)}\n\n`,
+      });
+    },
+  );
 }

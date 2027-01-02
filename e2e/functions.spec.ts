@@ -33,6 +33,7 @@ import { creditSmallestUnits, parseCreditTermDays, splitCreditPlan } from '../sr
 import { parseForumAskAmountInUnit, scaleDecimalTo8 } from '../src/lib/forum-goal';
 import { storedTypedFiat } from '../src/lib/committed-fiat';
 import { replyTextIsTooLong } from '../src/lib/entry-text';
+import { readShopPaymentTold } from '../src/lib/shop-payment';
 import {
   addDecimalStrings,
   attachTypedFigure,
@@ -8261,29 +8262,35 @@ test('Function: fetchShopPayLink — an open till shows the shop payment of the 
   expect(opens).toEqual([]);
 });
 
-test("Function: fetchShopPayLink — a reload never mints beside the till's accepted payment", async ({
+test('Function: useShopPaymentEvents — a reload shows the accepted payment, then its settlement', async ({
   page,
 }) => {
   await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
   await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
   const minted = recordRequests(page, '/invoice');
-  const links = recordRequests(page, '/.well-known/lnurlp/ada');
   await stubShopPayment(page, { charge: true });
   await page.goto(`/pl?lightning=${ADA_LNURL}`);
   await expect(page.getByText('Waiting for payment…')).toBeVisible();
-  const waits = recordRequests(page, '/lnurlp/wait/');
+  const connections = recordRequests(page, '/lnurlp/events/ada');
   // The payer paid: the pay link names no payment any more, and the charge is still pending.
   await page.unrouteAll();
-  await stubShopPayment(page, { charge: true, payLinks: ['none'], paymentStatus: 'accepted' });
+  await stubShopPayment(page, {
+    charge: true,
+    payLinks: ['none'],
+    turns: [
+      { status: 'Pending', paymentStatus: 'accepted' },
+      { status: 'Completed', paymentStatus: 'paid', at: '2026-09-24T12:00:20.000Z' },
+    ],
+  });
   await page.reload();
-  await expect(page.getByText('Could not create the invoice.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(page.getByText('On its way')).toBeVisible();
+  await expect(page.getByText('Could not create the invoice.')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toHaveCount(0);
-  expect(links.map((url) => new URL(url).search)).toEqual([
-    '?version=2&timeout=10',
-    '?version=2&timeout=10',
-  ]);
-  expect(waits).toEqual([]);
+  await page.clock.fastForward(20_000);
+  await expect(page.getByText('Paid ✓')).toBeVisible();
+  expect(new Set(connections.map((url) => new URL(url).search))).toEqual(
+    new Set(['?charge=chg-1']),
+  );
   expect(minted).toEqual([]);
 });
 
@@ -8343,7 +8350,7 @@ test("Function: scaleDecimalTo8 — the pay link's bitcoin amount is the till's 
   expect(profiles.filter((url) => new URL(url).pathname === '/pay/ada')).toHaveLength(1);
 });
 
-test('Function: pricesCharge — a till charge typed as PHP 12.00 shows that figure and its invoice', async ({
+test('Function: startShopPayment — a till charge typed as PHP 12.00 shows that figure and its invoice', async ({
   page,
 }) => {
   await stubWalletLocationAssign(page);
@@ -8361,8 +8368,8 @@ test('Function: pricesCharge — a till charge typed as PHP 12.00 shows that fig
   await expect
     .poll(() => recordedWalletAssign(page))
     .toBe(`lightning:${shopPaymentInvoice(238_093)}`);
-  // The figure names no sats: the page reads once more that the till still has this charge open.
-  expect(profiles.filter((url) => new URL(url).pathname === '/pay/ada')).toHaveLength(2);
+  // The figure names no sats; the api's event names them together with the charge.
+  expect(profiles.filter((url) => new URL(url).pathname === '/pay/ada')).toHaveLength(1);
 });
 
 test('Function: namesPayment — Try again keeps a payment whose price is in fiat', async ({
@@ -8384,7 +8391,7 @@ test('Function: namesPayment — Try again keeps a payment whose price is in fia
   await expect(page.getByText('₱12.00')).toBeVisible();
 });
 
-test("Function: fetchShopInvoice — Pay opens the callback's invoice, never a mint", async ({
+test("Function: readShopInvoice — Pay opens the callback's invoice, never a mint", async ({
   page,
 }) => {
   await stubWalletLocationAssign(page);
@@ -8537,14 +8544,16 @@ test('Function: openShopPayment — a refusal after a lost start shows the start
   expect(minted).toEqual([]);
 });
 
-test('Function: waitShopPayment — on its way hides Pay, paid stops the reads', async ({ page }) => {
+test('Function: nextShopPayment — on its way hides Pay, and paid ends the connection', async ({
+  page,
+}) => {
   await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
   await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
-  const waits = recordRequests(page, '/lnurlp/wait/p1');
+  const connections = recordRequests(page, '/lnurlp/events/ada');
   const opens = recordRequests(page, '/pay/ada/payment');
   await stubShopPayment(page, {
     charge: true,
-    waits: [
+    turns: [
       { status: 'Pending', paymentStatus: 'accepted' },
       { status: 'Completed', paymentStatus: 'paid', at: '2026-09-24T12:00:02.000Z' },
     ],
@@ -8555,10 +8564,63 @@ test('Function: waitShopPayment — on its way hides Pay, paid stops the reads',
   await expect(page.getByRole('img', { name: 'Bitcoin invoice' })).toHaveCount(0);
   await page.clock.fastForward(2_000);
   await expect(page.getByText('Paid ✓')).toBeVisible();
+  // The page closed the connection: none follows, although the browser would connect again.
   await page.clock.fastForward(5_000);
   await expect(page.getByText('Paid ✓')).toBeVisible();
-  expect(waits.map((url) => new URL(url).search)).toEqual(['', '?since=accepted']);
+  expect(connections).toHaveLength(2);
   expect(opens).toEqual([]);
+});
+
+test('Function: readShopPaymentTold — Paid for other sats than the charge never shows', async ({
+  page,
+}) => {
+  expect(readShopPaymentTold('not json')).toBeNull();
+  await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
+  await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
+  await stubShopPayment(page, { charge: true });
+  const data = {
+    payment: 'p1',
+    charge: 'chg-1',
+    amountSats: 21,
+    status: 'Completed',
+    paymentStatus: 'paid',
+  };
+  expect(readShopPaymentTold(JSON.stringify(data))?.sats).toBe(21);
+  await page.route(
+    (url) => url.pathname === '/lnurlp/events/ada',
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: `event: payment\ndata: ${JSON.stringify(data)}\n\n`,
+      }),
+  );
+  await page.goto(`/pl?lightning=${ADA_LNURL}`);
+  await expect(page.getByText('Could not create the invoice.')).toBeVisible();
+  await expect(page.getByText("₿238'093")).toBeVisible();
+  await expect(page.getByText('Paid ✓')).toHaveCount(0);
+  await expect(page.getByRole('status')).toHaveCount(0);
+});
+
+test('Function: openEventStream — a connection the browser gave up is opened again', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-09-24T11:59:00.000Z') });
+  await page.clock.pauseAt(new Date('2026-09-24T12:00:00.000Z'));
+  await stubShopPayment(page, { charge: true });
+  let refused = 0;
+  await page.route(
+    (url) => url.pathname === '/lnurlp/events/ada',
+    async (route) => {
+      refused += 1;
+      await (refused === 1 ? route.fulfill({ status: 503, body: '{}' }) : route.fallback());
+    },
+  );
+  await page.goto(`/pl?lightning=${ADA_LNURL}`);
+  await expect(page.getByText('Could not create the invoice.')).toBeVisible();
+  await page.clock.fastForward(1_000);
+  await expect(page.getByText('Waiting for payment…')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toBeEnabled();
 });
 
 test('Endpoint: GET /pay/[username]/charges/[id] — checker literal', async ({ request }) => {
