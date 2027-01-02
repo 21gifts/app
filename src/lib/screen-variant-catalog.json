@@ -504,6 +504,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/wallet:balance-syncing",
+    "label": "/wallet balance-syncing",
+    "visual": "state-wallet-balance-syncing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/wallet:balance-ready",
     "label": "/wallet balance-ready",
     "visual": "state-wallet-balance-ready",
@@ -543,6 +549,12 @@
     "id": "/wallet:receive-opening",
     "label": "/wallet receive-opening",
     "visual": "state-wallet-receive-opening",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:receive-syncing",
+    "label": "/wallet receive-syncing",
+    "visual": "state-wallet-receive-syncing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -870,6 +882,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/wallet:send-input-syncing",
+    "label": "/wallet send-input-syncing",
+    "visual": "state-wallet-send-input-syncing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/wallet:send-input-wallet-error",
     "label": "/wallet send-input-wallet-error",
     "visual": "state-wallet-send-input-wallet-error",
@@ -879,6 +897,12 @@
     "id": "/wallet:send-confirm-opening",
     "label": "/wallet send-confirm-opening",
     "visual": "state-wallet-send-confirm-opening",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/wallet:send-confirm-syncing",
+    "label": "/wallet send-confirm-syncing",
+    "visual": "state-wallet-send-confirm-syncing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -1326,6 +1350,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/wallet/payment:syncing",
+    "label": "/wallet/payment syncing",
+    "visual": "state-wallet-payment-syncing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/wallet/payment:error",
     "label": "/wallet/payment error",
     "visual": "state-wallet-payment-error",
@@ -1407,6 +1437,18 @@
     "id": "/loans/repay:connecting",
     "label": "/loans/repay connecting",
     "visual": "state-loans-repay-connecting",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/loans/repay:syncing",
+    "label": "/loans/repay syncing",
+    "visual": "state-loans-repay-syncing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/loans/repay:syncing-who-open",
+    "label": "/loans/repay syncing-who-open",
+    "visual": "state-loans-repay-syncing-who-open",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -1689,6 +1731,12 @@
     "id": "/loans/repay:collecting-connecting",
     "label": "/loans/repay collecting-connecting",
     "visual": "state-loans-repay-collecting-connecting",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/loans/repay:collecting-syncing",
+    "label": "/loans/repay collecting-syncing",
+    "visual": "state-loans-repay-collecting-syncing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -2283,6 +2331,12 @@
     "id": "/settings/social-recovery:checking",
     "label": "/settings/social-recovery checking",
     "visual": "state-social-recovery-checking",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/settings/social-recovery:syncing",
+    "label": "/settings/social-recovery syncing",
+    "visual": "state-social-recovery-syncing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -2946,6 +3000,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/welcome:wallet-receive-syncing",
+    "label": "/welcome wallet-receive-syncing",
+    "visual": "state-welcome-wallet-receive-syncing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/welcome:wallet-receive-setup-failed",
     "label": "/welcome wallet-receive-setup-failed",
     "visual": "state-welcome-wallet-receive-setup-failed",
@@ -3048,6 +3108,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/welcome:wallet-send-input-syncing",
+    "label": "/welcome wallet-send-input-syncing",
+    "visual": "state-welcome-wallet-send-input-syncing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/welcome:wallet-send-input-wallet-error",
     "label": "/welcome wallet-send-input-wallet-error",
     "visual": "state-welcome-wallet-send-input-wallet-error",
@@ -3057,6 +3123,12 @@
     "id": "/welcome:wallet-send-confirm-opening",
     "label": "/welcome wallet-send-confirm-opening",
     "visual": "state-welcome-wallet-send-confirm-opening",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-send-confirm-syncing",
+    "label": "/welcome wallet-send-confirm-syncing",
+    "visual": "state-welcome-wallet-send-confirm-syncing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -3492,6 +3564,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/welcome:loan-pay-syncing",
+    "label": "/welcome loan-pay-syncing",
+    "visual": "state-welcome-loan-pay-syncing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/welcome:loan-heart-closed",
     "label": "/welcome loan-heart-closed",
     "visual": "state-welcome-loan-heart-closed",
@@ -3519,6 +3597,12 @@
     "id": "/welcome:loan-pay-full",
     "label": "/welcome loan-pay-full",
     "visual": "state-welcome-loan-pay-full",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:loan-pay-full-syncing",
+    "label": "/welcome loan-pay-full-syncing",
+    "visual": "state-welcome-loan-pay-full-syncing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -4422,6 +4506,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/welcome:composer-wallet-pay-syncing",
+    "label": "/welcome composer-wallet-pay-syncing",
+    "visual": "state-welcome-composer-wallet-pay-syncing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/welcome:composer-wallet-pay-confirm",
     "label": "/welcome composer-wallet-pay-confirm",
     "visual": "state-welcome-composer-wallet-pay-confirm",
@@ -4593,6 +4683,12 @@
     "id": "/welcome:wallet-pay-preparing",
     "label": "/welcome wallet-pay-preparing",
     "visual": "state-welcome-wallet-pay-preparing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:wallet-pay-syncing",
+    "label": "/welcome wallet-pay-syncing",
+    "visual": "state-welcome-wallet-pay-syncing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -4791,6 +4887,12 @@
     "id": "/habit-tracker:donate-invoice",
     "label": "/habit-tracker donate-invoice",
     "visual": "state-habit-tracker-donate-invoice",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/habit-tracker:donate-invoice-syncing",
+    "label": "/habit-tracker donate-invoice-syncing",
+    "visual": "state-habit-tracker-donate-invoice-syncing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -5388,6 +5490,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/members/[accountId]:posts-open-loan-pay-syncing",
+    "label": "/members/[accountId] posts-open-loan-pay-syncing",
+    "visual": "state-members-posts-open-loan-pay-syncing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/members/[accountId]:posts-open-loan-heart-closed",
     "label": "/members/[accountId] posts-open-loan-heart-closed",
     "visual": "state-members-posts-open-loan-heart-closed",
@@ -5415,6 +5523,12 @@
     "id": "/members/[accountId]:posts-open-loan-pay-full",
     "label": "/members/[accountId] posts-open-loan-pay-full",
     "visual": "state-members-posts-open-loan-pay-full",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/members/[accountId]:posts-open-loan-pay-full-syncing",
+    "label": "/members/[accountId] posts-open-loan-pay-full-syncing",
+    "visual": "state-members-posts-open-loan-pay-full-syncing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -7596,6 +7710,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/messages:thread-wallet-pay-syncing",
+    "label": "/messages thread-wallet-pay-syncing",
+    "visual": "state-messages-thread-wallet-pay-syncing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/messages:thread-wallet-pay-confirm",
     "label": "/messages thread-wallet-pay-confirm",
     "visual": "state-messages-thread-wallet-pay-confirm",
@@ -8424,6 +8544,12 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/messages/[id]:loan-pay-syncing",
+    "label": "/messages/[id] loan-pay-syncing",
+    "visual": "state-messages-id-loan-pay-syncing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/messages/[id]:loan-heart-closed",
     "label": "/messages/[id] loan-heart-closed",
     "visual": "state-messages-id-loan-heart-closed",
@@ -8451,6 +8577,12 @@
     "id": "/messages/[id]:loan-pay-full",
     "label": "/messages/[id] loan-pay-full",
     "visual": "state-messages-id-loan-pay-full",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/messages/[id]:loan-pay-full-syncing",
+    "label": "/messages/[id] loan-pay-full-syncing",
+    "visual": "state-messages-id-loan-pay-full-syncing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -8829,6 +8961,12 @@
     "id": "/welcome:reaction-wallet-pay-preparing",
     "label": "/welcome reaction-wallet-pay-preparing",
     "visual": "state-welcome-reaction-wallet-pay-preparing",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/welcome:reaction-wallet-pay-syncing",
+    "label": "/welcome reaction-wallet-pay-syncing",
+    "visual": "state-welcome-reaction-wallet-pay-syncing",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {

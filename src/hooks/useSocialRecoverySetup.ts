@@ -15,10 +15,11 @@ export type SocialRecoverySetupStep =
 /**
  * Why the setup stopped: the open wallet is not the account's verified wallet
  * (`mismatch`), the wallet could not be opened or its words not split
- * (`wallet`), the upload failed (`save`), or the api refused the upload
- * because the wallet changed (`changed`).
+ * (`wallet`), the connected wallet still syncs after the wait for it
+ * (`syncing`, no failure: the check still waits for it), the upload failed (`save`), or the api refused the
+ * upload because the wallet changed (`changed`).
  */
-export type SocialRecoverySetupError = 'mismatch' | 'wallet' | 'save' | 'changed';
+export type SocialRecoverySetupError = 'mismatch' | 'wallet' | 'syncing' | 'save' | 'changed';
 
 /** What **Secure my account** shows. */
 export interface SocialRecoverySetupState {
@@ -94,6 +95,7 @@ const SETUP_VISUAL_FIXTURE_MNEMONIC =
  */
 const RECOVERY_VISUAL_PINS: ReadonlyMap<string, Landing> = new Map<string, Landing>([
   ['sr-checking', { step: 'checking', error: null }],
+  ['sr-syncing', { step: 'checking', error: 'syncing' }],
   ['sr-share-1', { step: 'share1', error: null }],
   ['sr-share-2', { step: 'share2', error: null }],
   ['sr-done', { step: 'done', error: null }],
@@ -138,7 +140,9 @@ function stopped(
  * words again. After person 2, 21.gifts' share is uploaded
  * ({@link putRecoveryShare}) with the key checked before, and the returned
  * account replaces the stored one. A missing phrase, a wallet that does not
- * open, and a split or code that fails give `wallet`; a 409 gives `changed`;
+ * open, and a split or code that fails give `wallet`; a connected wallet that
+ * still syncs after that wait gives `syncing`, and the check goes on by itself
+ * the moment that wallet is ready or has failed; a 409 gives `changed`;
  * any other upload failure gives `save`. Leaving the page, or stepping back
  * to the intro, drops the words and shares; an answer after that is dropped
  * too, except that a stored share still updates the account of the same
@@ -208,14 +212,21 @@ export function useSocialRecoverySetup(): UseSocialRecoverySetupResult {
     }
     setState({ ...INTRO, step: 'checking' });
     void (async () => {
-      let identity: string;
-      try {
-        identity = await ensureWalletConnected();
-      } catch {
-        if (runRef.current === run) {
-          setState(stopped('checking', 'wallet'));
+      let identity: string | null = null;
+      while (identity === null) {
+        try {
+          identity = await ensureWalletConnected();
+        } catch (error) {
+          if (runRef.current !== run) {
+            return;
+          }
+          const syncs = error instanceof Error && error.message === 'wallet-syncing';
+          setState(stopped('checking', syncs ? 'syncing' : 'wallet'));
+          if (!syncs) {
+            return;
+          }
+          // Joins the open again: it answers the moment the wallet is ready or has failed.
         }
-        return;
       }
       if (runRef.current !== run) {
         return;

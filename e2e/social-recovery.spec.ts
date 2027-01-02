@@ -1833,6 +1833,18 @@ test.describe('Secure my account', () => {
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(0);
   });
+
+  test('a wallet that still syncs is a status without Try again, not an alert', async ({
+    page,
+  }) => {
+    await signInOwner(page, VERIFIED);
+    await page.goto('/settings/social-recovery?visual=sr-syncing');
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Your wallet is still syncing.' }),
+    ).toBeVisible();
+    await expect(page.locator('p[role="alert"]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  });
 });
 
 test.describe('the Social Recovery prompt on the forum home', () => {

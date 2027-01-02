@@ -268,6 +268,18 @@ test('wallet pay: preparing pin shows Checking your wallet…', async ({ page })
   );
 });
 
+test('wallet pay: syncing pin says the wallet still syncs, without Try again', async ({ page }) => {
+  await signInAda(page);
+  await stubPayableReply(page, SPARK_INVOICE);
+  await openPaySheet(page, 'wallet-pay-syncing');
+  const sheet = page.locator('[data-pay-sheet]');
+  await expect(sheet.getByRole('status')).toHaveText(
+    'Your wallet is still syncing. This can take a few minutes. Your money is safe.',
+  );
+  await expect(sheet.getByRole('alert')).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+});
+
 test('wallet pay: confirm pin shows no row for the fee of ₿0, only the full-width Send ₿21 · $0.02', async ({
   page,
 }) => {

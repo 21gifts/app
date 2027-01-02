@@ -1379,6 +1379,10 @@ async function waitForShopPopupInsideMap(page: Page): Promise<void> {
 /** The map library is large: in an emulated browser under load the map needs longer than 20 s. */
 const HOME_MAP_TIMEOUT = 60_000;
 
+/** What a screen says once the connected wallet has synced for more than 30 seconds. */
+const WALLET_SYNCING =
+  'Your wallet is still syncing. This can take a few minutes. Your money is safe.';
+
 async function settleShopMarkers(page: Page): Promise<void> {
   await page.evaluate(() => {
     const holder = document.documentElement;
@@ -4709,6 +4713,44 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-wallet-balance-refreshing');
   });
 
+  test('wallet balance-syncing', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('21gifts.session', 'sess-e2e');
+    });
+    await page.route(/\/me$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...E2E_ACCOUNT,
+          name: 'Ada',
+          username: 'ada',
+          lightningAddress: null,
+          rulesAgreedAt: 1,
+          setup: null,
+          missing: [],
+          walletRequired: true,
+          walletBackupSeenAt: 1,
+          passkeyCredentialId: 'cred-seed',
+        }),
+      });
+    });
+    await page.route(/\/pos\/charge$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ charge: null, history: [] }),
+      });
+    });
+    await page.goto('/wallet?visual=balance-syncing');
+    const balance = page.getByRole('region', { name: 'Balance' });
+    await expect(balance.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await expect(balance.getByRole('alert')).toHaveCount(0);
+    await expect(balance.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(balance.getByText('₿')).toHaveCount(0);
+    await shotScreen(page, 'state-wallet-balance-syncing');
+  });
+
   test('wallet balance-ready', async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem('21gifts.session', 'sess-e2e');
@@ -5377,6 +5419,16 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-wallet-payment-downloading');
   });
 
+  test('state-wallet-payment-syncing', async ({ page }) => {
+    await stubWalletSetupAccount(page, { sparkWalletVerified: true });
+    await fulfillRateDay(page);
+    await page.goto(
+      '/wallet/payment?id=f43f0362-edf9-4387-8edb-e18af9bb4dbc&visual=balance-syncing',
+    );
+    await expect(page.getByText(WALLET_SYNCING).first()).toBeVisible();
+    await shotScreen(page, 'state-wallet-payment-syncing');
+  });
+
   test('state-wallet-payment-error', async ({ page }) => {
     await stubWalletSetupAccount(page, { sparkWalletVerified: true });
     await fulfillRateDay(page);
@@ -6035,6 +6087,18 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-wallet-send-input-opening');
   });
 
+  test('wallet send-input-syncing', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-input-syncing');
+    await expectPinnedSend(page);
+    const send = page.getByRole('region', { name: 'Send Bitcoin' });
+    await expect(send.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await expect(send.locator('.animate-spin')).toBeVisible();
+    await expect(send.getByRole('button', { name: 'Paste' })).toBeDisabled();
+    await expect(send.getByRole('button', { name: 'Enter manually' })).toBeDisabled();
+    await shotScreen(page, 'state-wallet-send-input-syncing');
+  });
+
   test('wallet send-input-wallet-error', async ({ page }) => {
     await seedWalletSend(page);
     await page.goto('/wallet?visual=send-input-wallet-error');
@@ -6061,6 +6125,20 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-wallet-send-confirm-opening');
   });
 
+  test('wallet send-confirm-syncing', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=send-confirm-syncing');
+    await expectPinnedSend(page);
+    const send = page.getByRole('region', { name: 'Send Bitcoin' });
+    await expect(send.getByText("₿2'100", { exact: true })).toBeVisible();
+    await expect(send.getByText('$2.10', { exact: true })).toBeVisible();
+    await expect(send.getByText('To bob@example.com')).toBeVisible();
+    await expect(send.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    await shotScreen(page, 'state-wallet-send-confirm-syncing');
+  });
+
   test('wallet send-confirm-wallet-error', async ({ page }) => {
     await seedWalletSend(page);
     await page.goto('/wallet?visual=send-confirm-wallet-error');
@@ -6083,6 +6161,16 @@ test.describe('screen baselines', () => {
     await expect(page.getByText('ada@21.gifts')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Set an amount' })).toBeVisible();
     await shotScreen(page, 'state-wallet-receive-opening');
+  });
+
+  test('wallet receive-syncing', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/wallet?visual=setup-syncing');
+    await page.getByRole('button', { name: 'Receive' }).click();
+    await expect(page.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await expect(page.getByText('ada@21.gifts')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Set an amount' })).toBeVisible();
+    await shotScreen(page, 'state-wallet-receive-syncing');
   });
 
   test('wallet receive-setup-failed', async ({ page }) => {
@@ -6737,6 +6825,16 @@ test.describe('screen baselines', () => {
     await shotScreen(page, 'state-welcome-wallet-send-input-opening');
   });
 
+  test('welcome wallet-send-input-syncing', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-input-syncing');
+    await openWelcomeSend(page);
+    const send = page.getByRole('region', { name: 'Send Bitcoin' });
+    await expect(send.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await expect(send.getByRole('button', { name: 'Paste' })).toBeDisabled();
+    await shotScreen(page, 'state-welcome-wallet-send-input-syncing');
+  });
+
   test('welcome wallet-send-input-wallet-error', async ({ page }) => {
     await seedWalletSend(page);
     await page.goto('/welcome?visual=send-input-wallet-error');
@@ -6758,6 +6856,17 @@ test.describe('screen baselines', () => {
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     await shotScreen(page, 'state-welcome-wallet-send-confirm-opening');
+  });
+
+  test('welcome wallet-send-confirm-syncing', async ({ page }) => {
+    await seedWalletSend(page);
+    await page.goto('/welcome?visual=send-confirm-syncing');
+    await openWelcomeSend(page, '$2.10');
+    const send = page.getByRole('region', { name: 'Send Bitcoin' });
+    await expect(send.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    await shotScreen(page, 'state-welcome-wallet-send-confirm-syncing');
   });
 
   test('welcome wallet-send-confirm-wallet-error', async ({ page }) => {
@@ -7354,6 +7463,28 @@ test.describe('loans repay screens', () => {
     await shotScreen(page, 'state-loans-repay-connecting');
   });
 
+  test('state /loans/repay syncing', async ({ page }) => {
+    await loanShot(page, {
+      loans: [loanA],
+      ledgers: { 'loan-a': ledgerA },
+      visual: 'repay-syncing',
+      text: WALLET_SYNCING,
+    });
+    await shotScreen(page, 'state-loans-repay-syncing');
+  });
+
+  test('state /loans/repay syncing-who-open', async ({ page }) => {
+    await loanShot(page, {
+      loans: [loanA],
+      ledgers: { 'loan-a': ledgerA },
+      visual: 'repay-syncing',
+      text: WALLET_SYNCING,
+      pressWho: true,
+    });
+    await expect(page.getByText('Diego')).toBeVisible();
+    await shotScreen(page, 'state-loans-repay-syncing-who-open');
+  });
+
   test('state /loans/repay connecting-who-open', async ({ page }) => {
     await loanShot(page, {
       loans: [loanA],
@@ -7897,6 +8028,15 @@ test.describe('loans repay screens', () => {
       text: 'Checking your wallet…',
     });
     await shotScreen(page, 'state-loans-repay-collecting-connecting');
+  });
+
+  test('state /loans/repay collecting-syncing', async ({ page }) => {
+    await loanShot(page, {
+      loans: [collectingLoan],
+      visual: 'repay-syncing',
+      text: WALLET_SYNCING,
+    });
+    await shotScreen(page, 'state-loans-repay-collecting-syncing');
   });
 
   test('state /loans/repay collecting-setup-failed', async ({ page }) => {
@@ -9715,6 +9855,16 @@ test.describe('onboarding screens', () => {
     await expect(page.getByText('ada@21.gifts')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Welcome, Ada' })).toBeHidden();
     await shotScreen(page, 'state-welcome-wallet-receive-opening');
+  });
+
+  test('welcome wallet-receive-syncing', async ({ page }) => {
+    await seedWelcomeWallet(page);
+    await page.goto('/welcome?visual=setup-syncing');
+    await page.getByRole('button', { name: 'Receive' }).click();
+    await expect(page.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await expect(page.getByText('ada@21.gifts')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Welcome, Ada' })).toBeHidden();
+    await shotScreen(page, 'state-welcome-wallet-receive-syncing');
   });
 
   test('welcome wallet-receive-setup-failed', async ({ page }) => {
@@ -11894,6 +12044,12 @@ test.describe('onboarding screens', () => {
     const sheet = await openReactionWalletPay(page, 'wallet-pay-preparing');
     await expect(sheet.getByRole('status')).toHaveText('Checking your wallet…');
     await shotScreen(page, 'state-welcome-reaction-wallet-pay-preparing');
+  });
+
+  test('state /welcome reaction-wallet-pay-syncing', async ({ page }) => {
+    const sheet = await openReactionWalletPay(page, 'wallet-pay-syncing');
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await shotScreen(page, 'state-welcome-reaction-wallet-pay-syncing');
   });
 
   test('state /welcome reaction-wallet-pay-confirm', async ({ page }) => {
@@ -17663,6 +17819,30 @@ test.describe('onboarding screens', () => {
     await shotScreen(page, 'state-members-posts-open-loan-pay');
   });
 
+  test('state /members posts-open-loan-pay-syncing', async ({ page }) => {
+    const memberId = await seedCarolLoan(page);
+    await page.goto(`/members/${memberId}?visual=wallet-pay-syncing`);
+    await page.getByRole('button', { name: '1 post' }).click();
+    await page.getByRole('button', { name: 'Lend' }).click();
+    // The reply block eases open first: type where the fields come to rest.
+    await expect(page.getByLabel('Your reaction')).toBeEnabled();
+    await motionSettled(page);
+    await page.getByLabel('Amount to lend').fill('210');
+    await page.getByLabel('Your reaction').fill('Count me in!');
+    const form = page.getByLabel('Your reaction').locator('xpath=ancestor::form');
+    // The line under the amount eases in: click once it has come to rest.
+    await motionSettled(page);
+    await form.getByRole('button', { name: 'Post' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Lend to Carol' });
+    await expect(sheet).toBeVisible();
+    await paySheetAtRest(page);
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await form.evaluate((node) => {
+      node.scrollIntoView({ block: 'start', inline: 'nearest' });
+    });
+    await shotScreen(page, 'state-members-posts-open-loan-pay-syncing');
+  });
+
   test('state /members posts-open-loan-heart-closed', async ({ page }) => {
     const memberId = await seedCarolLoan(page);
     await rejectClosedCreditInvoices(page);
@@ -17755,6 +17935,30 @@ test.describe('onboarding screens', () => {
       node.scrollIntoView({ block: 'start', inline: 'nearest' });
     });
     await shotScreen(page, 'state-members-posts-open-loan-pay-full');
+  });
+
+  test('state /members posts-open-loan-pay-full-syncing', async ({ page }) => {
+    const memberId = await seedCarolLoan(page, 21000);
+    await page.goto(`/members/${memberId}?visual=wallet-pay-syncing`);
+    await page.getByRole('button', { name: '1 post' }).click();
+    await page.getByRole('button', { name: 'React', exact: true }).click();
+    // The reply block eases open first: type once the form has come to rest.
+    await expect(page.getByLabel('Your reaction')).toBeEnabled();
+    await motionSettled(page);
+    await page.getByLabel('Amount', { exact: true }).fill('210');
+    await page.getByLabel('Your reaction').fill('Thank you, Carol!');
+    const form = page.getByLabel('Your reaction').locator('xpath=ancestor::form');
+    // The line under the amount eases in: click once it has come to rest.
+    await motionSettled(page);
+    await form.getByRole('button', { name: 'Post' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Send to Carol' });
+    await expect(sheet).toBeVisible();
+    await paySheetAtRest(page);
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await form.evaluate((node) => {
+      node.scrollIntoView({ block: 'start', inline: 'nearest' });
+    });
+    await shotScreen(page, 'state-members-posts-open-loan-pay-full-syncing');
   });
 
   test('state /members posts-open-loan-lent', async ({ page }) => {
@@ -23759,6 +23963,29 @@ test.describe('onboarding screens', () => {
     await shotScreen(page, 'state-messages-id-loan-pay');
   });
 
+  test('state /messages/[id] loan-pay-syncing', async ({ page }) => {
+    const id = await seedMariaLoanNote(page);
+    await page.goto(`/messages/${id}?visual=wallet-pay-syncing`);
+    await page.getByRole('button', { name: 'Lend' }).click();
+    await expect(page.getByLabel('Amount to lend')).toBeFocused();
+    // The reply block eases open first: type once the form has come to rest.
+    await motionSettled(page);
+    await page.getByLabel('Amount to lend').fill('210');
+    await page.getByLabel('Your reaction').fill('Count me in!');
+    const form = page.getByLabel('Your reaction').locator('xpath=ancestor::form');
+    // The line under the amount eases in: click once it has come to rest.
+    await motionSettled(page);
+    await form.getByRole('button', { name: 'Post' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Lend to Maria' });
+    await expect(sheet).toBeVisible();
+    await paySheetAtRest(page);
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await form.evaluate((node) => {
+      node.scrollIntoView({ block: 'start', inline: 'nearest' });
+    });
+    await shotScreen(page, 'state-messages-id-loan-pay-syncing');
+  });
+
   test('state /messages/[id] loan-heart-closed', async ({ page }) => {
     const id = await seedMariaLoanNote(page);
     await rejectClosedCreditInvoices(page);
@@ -23842,6 +24069,26 @@ test.describe('onboarding screens', () => {
       node.scrollIntoView({ block: 'start', inline: 'nearest' });
     });
     await shotScreen(page, 'state-messages-id-loan-pay-full');
+  });
+
+  test('state /messages/[id] loan-pay-full-syncing', async ({ page }) => {
+    const id = await seedMariaLoanNote(page, 21000);
+    await page.goto(`/messages/${id}?visual=wallet-pay-syncing`);
+    await expect(page.getByText('Fully funded', { exact: true })).toBeVisible();
+    await page.getByLabel('Amount', { exact: true }).fill('210');
+    await page.getByLabel('Your reaction').fill('Thank you, Maria!');
+    const form = page.getByLabel('Your reaction').locator('xpath=ancestor::form');
+    // The line under the amount eases in: click once it has come to rest.
+    await motionSettled(page);
+    await form.getByRole('button', { name: 'Post' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Send to Maria' });
+    await expect(sheet).toBeVisible();
+    await paySheetAtRest(page);
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await form.evaluate((node) => {
+      node.scrollIntoView({ block: 'start', inline: 'nearest' });
+    });
+    await shotScreen(page, 'state-messages-id-loan-pay-full-syncing');
   });
 
   test('state /messages/[id] loan-lent', async ({ page }) => {
@@ -31406,6 +31653,30 @@ test.describe('welcome forum variants', () => {
     await shotScreen(page, 'state-welcome-loan-pay');
   });
 
+  test('state /welcome loan-pay-syncing', async ({ page }) => {
+    await seedLoanCard(page);
+    await page.goto('/welcome?visual=wallet-pay-syncing');
+    await chooseForumView(page, 'All');
+    await page.getByRole('button', { name: 'Lend' }).click();
+    // The reply block eases open first: type where the fields come to rest.
+    await expect(page.getByLabel('Your reaction')).toBeEnabled();
+    await motionSettled(page);
+    await page.getByLabel('Amount to lend').fill('210');
+    await page.getByLabel('Your reaction').fill('Count me in!');
+    const form = page.getByLabel('Your reaction').locator('xpath=ancestor::form');
+    // The line under the amount eases in: click once it has come to rest.
+    await motionSettled(page);
+    await form.getByRole('button', { name: 'Post' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Lend to Maria' });
+    await expect(sheet).toBeVisible();
+    await paySheetAtRest(page);
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await form.evaluate((node) => {
+      node.scrollIntoView({ block: 'start', inline: 'nearest' });
+    });
+    await shotScreen(page, 'state-welcome-loan-pay-syncing');
+  });
+
   test('state /welcome loan-heart-closed', async ({ page }) => {
     await seedLoanCard(page);
     await rejectClosedCreditInvoices(page);
@@ -31494,6 +31765,30 @@ test.describe('welcome forum variants', () => {
       node.scrollIntoView({ block: 'start', inline: 'nearest' });
     });
     await shotScreen(page, 'state-welcome-loan-pay-full');
+  });
+
+  test('state /welcome loan-pay-full-syncing', async ({ page }) => {
+    await seedLoanCard(page, 21000);
+    await page.goto('/welcome?visual=wallet-pay-syncing');
+    await chooseForumView(page, 'All');
+    await page.getByRole('button', { name: 'React', exact: true }).click();
+    // The reply block eases open first: type once the form has come to rest.
+    await expect(page.getByLabel('Your reaction')).toBeEnabled();
+    await motionSettled(page);
+    await page.getByLabel('Amount', { exact: true }).fill('210');
+    await page.getByLabel('Your reaction').fill('Thank you, Maria!');
+    const form = page.getByLabel('Your reaction').locator('xpath=ancestor::form');
+    // The line under the amount eases in: click once it has come to rest.
+    await motionSettled(page);
+    await form.getByRole('button', { name: 'Post' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Send to Maria' });
+    await expect(sheet).toBeVisible();
+    await paySheetAtRest(page);
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await form.evaluate((node) => {
+      node.scrollIntoView({ block: 'start', inline: 'nearest' });
+    });
+    await shotScreen(page, 'state-welcome-loan-pay-full-syncing');
   });
 
   async function openWelcomeLoans(page: Page, body: ReturnType<typeof myLoans>): Promise<void> {
@@ -34305,6 +34600,12 @@ test.describe('welcome forum variants', () => {
     await shotScreen(page, 'state-welcome-composer-wallet-pay-preparing');
   });
 
+  test('welcome composer-wallet-pay-syncing', async ({ page }) => {
+    const sheet = await openComposerWalletPay(page, 'wallet-pay-syncing');
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await shotScreen(page, 'state-welcome-composer-wallet-pay-syncing');
+  });
+
   test('welcome composer-wallet-pay-confirm', async ({ page }) => {
     const sheet = await openComposerWalletPay(page, 'wallet-pay-confirm');
     await expect(sheet.getByRole('button', { name: /^Pay ₿1 and post/ })).toHaveText(
@@ -35108,6 +35409,12 @@ test.describe('welcome forum variants', () => {
     const sheet = await openWalletPaySheet(page, 'wallet-pay-preparing');
     await expect(sheet.getByRole('status')).toHaveText('Checking your wallet…');
     await shotScreen(page, 'state-welcome-wallet-pay-preparing');
+  });
+
+  test('welcome wallet-pay-syncing', async ({ page }) => {
+    const sheet = await openWalletPaySheet(page, 'wallet-pay-syncing');
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await shotScreen(page, 'state-welcome-wallet-pay-syncing');
   });
 
   test('welcome wallet-pay-confirm', async ({ page }) => {
@@ -41917,6 +42224,12 @@ test.describe('inbox screens', () => {
     await shotScreen(page, 'state-messages-thread-wallet-pay-preparing');
   });
 
+  test('messages thread-wallet-pay-syncing', async ({ page }) => {
+    const sheet = await openInboxWalletPay(page, 'wallet-pay-syncing');
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await shotScreen(page, 'state-messages-thread-wallet-pay-syncing');
+  });
+
   test('messages thread-wallet-pay-confirm', async ({ page }) => {
     const sheet = await openInboxWalletPay(page, 'wallet-pay-confirm');
     await expect(
@@ -46312,6 +46625,32 @@ test.describe('habit tracker baselines', () => {
     await shotScreen(page, 'state-habit-tracker-donate-invoice');
   });
 
+  test('screen /habit-tracker donate-invoice-syncing', async ({ page }) => {
+    await seedHabitAda(page);
+    await page.route('**/habits', async (route) => {
+      const body =
+        route.request().method() === 'POST' ? { pr: 'lnbc1', amountSats: 21 } : HABIT_PUBLIC;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(body),
+      });
+    });
+    await fulfillRateDay(page);
+    await page.goto('/habit-tracker?visual=wallet-pay-syncing');
+    await page.getByRole('button', { name: 'Send Bitcoin' }).click();
+    // The amount box mounts a moment after the click; then wait until it has eased open.
+    await expect(page.locator('[data-pay-amount]')).toBeVisible();
+    await motionSettled(page);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Send to Bea' });
+    await expect(sheet).toBeVisible();
+    await paySheetAtRest(page);
+    await expect(sheet.getByRole('status')).toHaveText(WALLET_SYNCING);
+    expect(await insideFrameBody(sheet)).toBe(true);
+    await shotScreen(page, 'state-habit-tracker-donate-invoice-syncing');
+  });
+
   test('screen /habit-tracker donate-habit-amount', async ({ page }) => {
     await seedHabitAda(page);
     await stubHabitList(page, HABIT_PUBLIC);
@@ -48100,6 +48439,15 @@ test.describe('social recovery setup states', () => {
     await expect(page.getByRole('status')).toHaveText('Checking your wallet…');
     await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(0);
     await shotScreen(page, 'state-social-recovery-checking');
+  });
+
+  test('social recovery syncing', async ({ page }) => {
+    await seedOwner(page);
+    await openSetup(page, 'sr-syncing');
+    await expect(page.getByRole('status')).toHaveText(WALLET_SYNCING);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(0);
+    await shotScreen(page, 'state-social-recovery-syncing');
   });
 
   test('social recovery share-1', async ({ page }) => {

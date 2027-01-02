@@ -290,6 +290,16 @@ describe('WalletSend input', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
+  it('says the wallet still syncs under the spinner, without an alert or Try again', () => {
+    renderSend(sendWith({ step: 'input', error: null }, { busy: true, walletWait: 'syncing' }));
+    expect(screen.getByRole('status').textContent).toBe(
+      'Your wallet is still syncing. This can take a few minutes. Your money is safe.',
+    );
+    expect(document.querySelector('.animate-spin')).not.toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
   it('keeps the camera area and shows Opening your wallet… under the spinner while a read waits for the wallet', () => {
     const send = sendWith({ step: 'input', error: null }, { busy: true, walletWait: 'opening' });
     renderSend(send);
@@ -922,6 +932,23 @@ describe('WalletSend confirm and sent', () => {
     fireEvent.click(cancel);
     expect(send.cancel).not.toHaveBeenCalled();
     expect(screen.getAllByRole('button')).toHaveLength(2);
+  });
+
+  it('says on the quote step that the wallet still syncs, with Send disabled', () => {
+    renderSend(
+      sendWith(
+        { step: 'quote', recipient: 'bob@pay.example', amountSats: 2_100 },
+        { busy: true, walletWait: 'syncing' },
+      ),
+    );
+    expect(screen.getByRole('status').textContent).toBe(
+      'Your wallet is still syncing. This can take a few minutes. Your money is safe.',
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
   });
 
   it('shows the quote step with amount, recipient, and Opening your wallet… where the fee goes', () => {

@@ -788,6 +788,22 @@ test('wallet balance-downloading pin says the wallet code is still downloading',
   await expect(region.getByRole('button')).toHaveCount(0);
 });
 
+test('wallet balance-syncing pin says the connected wallet still syncs, as a status without an amount', async ({
+  page,
+}) => {
+  await signInWalletEligible(page);
+  await page.goto('/wallet?visual=balance-syncing');
+  const region = page.getByRole('region', { name: 'Balance' });
+  await expect(region.getByRole('status')).toHaveText(
+    'Your wallet is still syncing. This can take a few minutes. Your money is safe.',
+  );
+  await expect(region.getByRole('alert')).toHaveCount(0);
+  await expect(region.getByRole('button')).toHaveCount(0);
+  await expect(region.getByText('₿')).toHaveCount(0);
+  await expect(page.locator('[data-balance-skeleton]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Payments' })).toHaveCount(0);
+});
+
 test('wallet balance-refreshing pin shows the kept balance marked as updating, and no payment list', async ({
   page,
 }) => {

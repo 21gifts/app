@@ -108,6 +108,14 @@ describe('WalletPay', () => {
     expect(screen.getByRole('status').textContent).toBe('Checking your wallet…');
     expect(screen.queryByRole('button')).toBeNull();
     cleanup();
+    hookWith('syncing');
+    renderPay();
+    expect(screen.getByRole('status').textContent).toBe(
+      'Your wallet is still syncing. This can take a few minutes. Your money is safe.',
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    cleanup();
     hookWith('paying');
     renderPay();
     expect(screen.getByRole('status').textContent).toBe('Paying from your wallet…');

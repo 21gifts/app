@@ -134,6 +134,7 @@ function connectionOf(balances: number[] = [0]): FakeConnection {
       reads += 1;
       return { balanceSats, identityPubkey: OLD_KEY };
     }),
+    syncWallet: vi.fn(),
     getUserSettings: vi.fn(async () => ({
       sparkPrivateModeEnabled: true,
       sparkMasterIdentityPublicKey: null,

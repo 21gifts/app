@@ -120,15 +120,18 @@ describe('useWalletSetup', () => {
     expect(result.current.due).toBe(expected);
   });
 
-  it('pins due with setup-pending in a Playwright build only', () => {
-    window.history.replaceState({}, '', '/wallet?visual=setup-pending');
-    useAuthStore.setState({ account: account({ sparkWalletVerified: true }) });
-    expect(renderHook(() => useWalletSetup()).result.current.due).toBe(false);
-    setPlaywrightBuild();
-    const { result } = renderHook(() => useWalletSetup());
-    expect(result.current.due).toBe(true);
-    expect(result.current.failed).toBe(false);
-  });
+  it.each(['setup-pending', 'setup-syncing'])(
+    'pins due with %s in a Playwright build only',
+    (pin) => {
+      window.history.replaceState({}, '', `/wallet?visual=${pin}`);
+      useAuthStore.setState({ account: account({ sparkWalletVerified: true }) });
+      expect(renderHook(() => useWalletSetup()).result.current.due).toBe(false);
+      setPlaywrightBuild();
+      const { result } = renderHook(() => useWalletSetup());
+      expect(result.current.due).toBe(true);
+      expect(result.current.failed).toBe(false);
+    },
+  );
 
   it('reports a pinned note even without a due setup', () => {
     setPlaywrightBuild();

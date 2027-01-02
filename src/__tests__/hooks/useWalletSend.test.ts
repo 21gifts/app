@@ -759,8 +759,10 @@ describe('useWalletSend visual pins', () => {
     'send-unavailable',
     'send-unreadable',
     'send-input-opening',
+    'send-input-syncing',
     'send-input-wallet-error',
     'send-confirm-opening',
+    'send-confirm-syncing',
     'send-confirm-opens',
     'send-confirm-wallet-error',
   ])('ignores the %s pin outside a Playwright build', (visual) => {
@@ -774,11 +776,17 @@ describe('useWalletSend visual pins', () => {
 
   it.each([
     ['send-input-opening', { step: 'input', error: null }, 'opening'],
+    ['send-input-syncing', { step: 'input', error: null }, 'syncing'],
     ['send-input-wallet-error', { step: 'input', error: null }, 'error'],
     [
       'send-confirm-opening',
       { step: 'quote', recipient: fixture.recipient, amountSats: fixture.amountSats },
       'opening',
+    ],
+    [
+      'send-confirm-syncing',
+      { step: 'quote', recipient: fixture.recipient, amountSats: fixture.amountSats },
+      'syncing',
     ],
     [
       'send-confirm-wallet-error',
@@ -1302,6 +1310,11 @@ describe('useWalletSend wallet status', () => {
     expect(result.current.text).toBe('lnbc1');
     expect(result.current.busy).toBe(true);
     expect(result.current.walletWait).toBe('opening');
+    act(() => useWalletStore.getState().setSyncing());
+    expect(result.current.walletWait).toBe('syncing');
+    expect(result.current.text).toBe('lnbc1');
+    expect(parseWalletInput).not.toHaveBeenCalled();
+    act(() => useWalletStore.setState({ syncing: false }));
     setStatus('error');
     expect(result.current.walletWait).toBe('error');
     expect(result.current.text).toBe('lnbc1');

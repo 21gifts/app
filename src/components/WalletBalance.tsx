@@ -25,13 +25,17 @@ export interface WalletBalanceProps {
   setupFailed?: boolean;
   /** In `connecting`, true while the wallet code is still being downloaded. */
   downloading?: boolean;
+  /** In `connecting`, true while the connected wallet still collects its payments. */
+  syncing?: boolean;
 }
 
 /**
  * Wallet balance block for connecting, ready, and error states. There is no
  * locked state: a signed-in member's wallet is open in this tab. Connecting
  * reads **Downloading wallet…** while the wallet code is still being
- * downloaded, and **Opening your wallet…** after that. With a kept balance
+ * downloaded, and **Opening your wallet…** after that. A connected wallet
+ * whose first sync takes long says that it is still syncing and that the money
+ * is safe (`wallet.syncing`), also as a status without **Try again**. With a kept balance
  * connecting shows that figure like the ready one, with a small spinner and
  * **Updating…** (`role="status"`) under it; the line takes no space, so the
  * figure stays in place when the synced balance replaces it. The ready
@@ -50,6 +54,7 @@ export function WalletBalance({
   onRetry,
   setupFailed = false,
   downloading = false,
+  syncing = false,
 }: WalletBalanceProps): ReactElement | null {
   const { t } = useTranslations();
   const { numberFormat } = useNumberFormat();
@@ -68,8 +73,8 @@ export function WalletBalance({
     body = (
       <>
         <Loader2 aria-hidden="true" className="h-8 w-8 animate-spin text-app-subtle" />
-        <p role="status" className="text-sm text-app-muted">
-          {t(downloading ? 'wallet.downloading' : 'wallet.connecting')}
+        <p role="status" className="text-center text-sm text-app-muted">
+          {t(syncing ? 'wallet.syncing' : downloading ? 'wallet.downloading' : 'wallet.connecting')}
         </p>
       </>
     );

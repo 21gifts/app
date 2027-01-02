@@ -22,6 +22,7 @@ vi.mock('@/hooks/useWallet', () => ({
     keptBalanceSats: null,
     retry: vi.fn(),
     downloading: false,
+    syncing: false,
     setupFailed: false,
     retrying: false,
   }),

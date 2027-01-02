@@ -54,8 +54,20 @@ interface WalletState {
    * False once it is loaded, and after a failed open or a reset.
    */
   downloading: boolean;
+  /**
+   * True while the wallet is `connecting`, its connection is there, and its
+   * first sync has gone on past the connect limit without a kept balance to
+   * show. Every other status change clears it.
+   */
+  syncing: boolean;
   /** Marks the wallet as connecting and clears balance fields. */
   setConnecting(): void;
+  /**
+   * Shows a connected wallet that still syncs and has no kept balance:
+   * `connecting` with `syncing`, also after an earlier failed open. Never
+   * shows a balance.
+   */
+  setSyncing(): void;
   /**
    * Shows the kept balance while the wallet still syncs: `connecting` with
    * `keptBalanceSats`, also after an earlier failed open. Every other status
@@ -111,6 +123,7 @@ export const useWalletStore = create<WalletState>((set) => ({
   setupFailedSession: null,
   retrying: false,
   downloading: false,
+  syncing: false,
   setConnecting: () => {
     set({
       status: 'connecting',
@@ -118,6 +131,18 @@ export const useWalletStore = create<WalletState>((set) => ({
       keptBalanceSats: null,
       identityPubkey: null,
       retrying: false,
+      syncing: false,
+    });
+  },
+  setSyncing: () => {
+    set({
+      status: 'connecting',
+      balanceSats: null,
+      keptBalanceSats: null,
+      identityPubkey: null,
+      retrying: false,
+      downloading: false,
+      syncing: true,
     });
   },
   setKept: (keptBalanceSats) => {
@@ -128,6 +153,7 @@ export const useWalletStore = create<WalletState>((set) => ({
       identityPubkey: null,
       retrying: false,
       downloading: false,
+      syncing: false,
     });
   },
   setReady: (balanceSats, identityPubkey) => {
@@ -139,6 +165,7 @@ export const useWalletStore = create<WalletState>((set) => ({
       syncCount: state.syncCount + 1,
       retrying: false,
       downloading: false,
+      syncing: false,
     }));
   },
   setError: () => {
@@ -148,6 +175,7 @@ export const useWalletStore = create<WalletState>((set) => ({
       keptBalanceSats: null,
       identityPubkey: null,
       downloading: false,
+      syncing: false,
     });
   },
   setRetrying: (retrying) => {
@@ -164,6 +192,7 @@ export const useWalletStore = create<WalletState>((set) => ({
       identityPubkey: null,
       retrying: false,
       downloading: false,
+      syncing: false,
     });
   },
   setSetupFailedSession: (session) => {

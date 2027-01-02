@@ -8,6 +8,7 @@ import { QrCode } from '@/components/QrCode';
 import { WalletSetupNote } from '@/components/WalletSetupNote';
 import { Button, ButtonLink } from '@/components/ui';
 import { useCopied } from '@/hooks/useCopied';
+import { useWallet } from '@/hooks/useWallet';
 import { useWalletSetup } from '@/hooks/useWalletSetup';
 import { giftsLightningAddress, openCryptoPayQrValue } from '@/lib/gifts-address';
 import { requestMoveFunds } from '@/lib/move-funds';
@@ -20,7 +21,8 @@ import { useAuthStore } from '@/stores/auth-store';
  * set an amount. Without a username it links to the address row of `/settings`
  * (`/settings#address`) instead. The view
  * opens also while the wallet's one-time setup still runs: until the address
- * is registered, **Opening your wallet…** stands where the address goes, and
+ * is registered, **Opening your wallet…** (or, once a first sync takes long,
+ * that the wallet still syncs) stands where the address goes, and
  * a setup that gave up shows the inline setup note with **Try again**.
  * Under **Set an amount**, a member whose account once had an outside wallet
  * (`hadExternalWallet`) also gets the text button **Move Bitcoin from another
@@ -32,6 +34,7 @@ export function WalletReceive(): ReactElement {
   const { t } = useTranslations();
   const account = useAuthStore((state) => state.account);
   const setup = useWalletSetup();
+  const { syncing } = useWallet();
   const [showQr, setShowQr] = useState(false);
   const { copied, copy: copyAddress } = useCopied();
   useEffect(() => {
@@ -53,7 +56,7 @@ export function WalletReceive(): ReactElement {
         <div className="flex flex-col items-center gap-2 py-6">
           <Loader2 aria-hidden="true" className="h-6 w-6 animate-spin text-app-subtle" />
           <p role="status" className="text-center text-sm text-app-muted">
-            {t('wallet.connecting')}
+            {t(syncing ? 'wallet.syncing' : 'wallet.connecting')}
           </p>
         </div>
       ) : address !== null ? (

@@ -78,6 +78,7 @@ function wallet(status: UseWalletResult['status'], balanceSats: number | null): 
     retry: vi.fn(),
     setupFailed: false,
     downloading: false,
+    syncing: false,
     retrying: false,
     keptBalanceSats: null,
   });

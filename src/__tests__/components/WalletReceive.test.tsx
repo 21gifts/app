@@ -7,6 +7,10 @@ import { requestMoveFunds } from '@/lib/move-funds';
 import { useAuthStore } from '@/stores/auth-store';
 import { renderWithLocale } from '@/__tests__/render-with-locale';
 
+const wallet = vi.hoisted(() => ({ syncing: false }));
+
+vi.mock('@/hooks/useWallet', () => ({ useWallet: () => wallet }));
+
 const setup = vi.hoisted(() => ({ due: false, failed: false, retry: vi.fn() }));
 
 vi.mock('@/hooks/useWalletSetup', () => ({
@@ -34,6 +38,7 @@ function renderReceive(): void {
 
 beforeEach(() => {
   setAccount('ada');
+  wallet.syncing = false;
   setup.due = false;
   setup.failed = false;
   setup.retry.mockReset();
@@ -64,6 +69,18 @@ describe('WalletReceive', () => {
     expect(screen.queryByRole('img', { name: /QR/i })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Set an amount' })).toBeTruthy();
+  });
+
+  it('says the wallet still syncs in place of the address while the setup waits for it', () => {
+    setup.due = true;
+    wallet.syncing = true;
+    renderReceive();
+    expect(screen.getByRole('status').textContent).toBe(
+      'Your wallet is still syncing. This can take a few minutes. Your money is safe.',
+    );
+    expect(document.querySelector('.animate-spin')).not.toBeNull();
+    expect(screen.queryByText('ada@21.gifts')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
   it('shows the setup note with Try again in place of the address after the setup gave up', () => {

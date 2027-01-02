@@ -552,6 +552,13 @@ export interface WalletConnection {
    */
   getInfo(options?: { ensureSynced?: boolean }): Promise<WalletInfo>;
   /**
+   * Starts a sync now. Only the `synced` event says that one succeeded: this
+   * may resolve before the event, and after a sync that failed without it.
+   *
+   * @returns Resolves once the sync has ended.
+   */
+  syncWallet(): Promise<void>;
+  /**
    * Reads the two SDK user settings that keep the wallet private while giving
    * the platform's viewer identity read-only visibility.
    *
@@ -1198,6 +1205,9 @@ export async function loadWalletSdk(): Promise<WalletSdk> {
             balanceSats: info.balanceSats,
             identityPubkey: info.identityPubkey,
           };
+        },
+        async syncWallet(): Promise<void> {
+          await handle.syncWallet({});
         },
         async getUserSettings(): Promise<{
           sparkPrivateModeEnabled: boolean;

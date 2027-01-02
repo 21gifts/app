@@ -95,7 +95,8 @@ export const SKELETON_CLASS =
  * (or the name's initial in a circle), display name, and `@username`, which
  * truncate, together one link to `/profile`, and in the right corner the wallet balance (₿, the default fiat
  * small under it, right-aligned, never wrapping) as a link to `/wallet`; a
- * skeleton of the same size while the wallet connects, or the kept balance with
+ * skeleton of the same size while the wallet connects or still syncs (read out
+ * as such), or the kept balance with
  * a small spinner left of it (read out as **Updating…**) when this browser has
  * one, and nothing on error
  * or without a wallet. A currently payable loan adds its due row under it;
@@ -178,7 +179,7 @@ export function MenuAccountHeader({
     balance = (
       <div
         role="status"
-        aria-label={t('wallet.connecting')}
+        aria-label={t(wallet.syncing ? 'wallet.syncing' : 'wallet.connecting')}
         className="flex shrink-0 flex-col items-end px-1"
       >
         <span className="flex h-6 items-center">

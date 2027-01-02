@@ -194,8 +194,8 @@ async function closeQuietly(connection: WalletConnection): Promise<void> {
 /**
  * Opens a wallet from its words beside the member's own wallet (the SDK keeps
  * each wallet's state apart by its key) and reads its balance once synced.
- * Both share the member's own wallet deadline,
- * {@link WALLET_CONNECT_TIMEOUT_MS}. A connection that opens after the
+ * Both must finish within {@link WALLET_CONNECT_TIMEOUT_MS}; the member's own
+ * wallet has that time only to connect and may sync longer. A connection that opens after the
  * deadline, or whose read fails, is closed again.
  *
  * @param sdk - The started SDK.

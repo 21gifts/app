@@ -73,6 +73,7 @@ function walletWith(
     balanceSats,
     retry: vi.fn(),
     downloading: false,
+    syncing: false,
     setupFailed: false,
     retrying: false,
     keptBalanceSats: null,
@@ -502,6 +503,17 @@ describe('MenuAccountHeader', () => {
     renderWithLocale(<MenuAccountHeader onNavigate={vi.fn()} tight={false} open />);
     await settle();
     expect(screen.queryByText(/\$/)).toBeNull();
+  });
+
+  it('names the balance skeleton after the sync while a connected wallet still syncs', () => {
+    signIn();
+    vi.mocked(useWallet).mockReturnValue({ ...walletWith('connecting'), syncing: true });
+    renderWithLocale(<MenuAccountHeader onNavigate={vi.fn()} tight={false} open />);
+    const pending = screen.getByRole('status', {
+      name: 'Your wallet is still syncing. This can take a few minutes. Your money is safe.',
+    });
+    expect(pending.querySelectorAll('.animate-pulse')).toHaveLength(2);
+    expect(pending.textContent).toBe('');
   });
 
   it.each([

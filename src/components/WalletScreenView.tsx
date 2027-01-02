@@ -201,6 +201,7 @@ export function WalletScreenView({
               onRetry={wallet.retry}
               setupFailed={wallet.setupFailed}
               downloading={wallet.downloading}
+              syncing={wallet.syncing}
             />
           </div>
         )}

@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Account } from '@/lib/api-types';
 import { clearSessionPhrase, rememberSessionPhrase, SESSION_PHRASE_EVENT } from '@/lib/tab-phrase';
 import type { WalletConnection, WalletSdk } from '@/lib/wallet/wallet-sdk';
-import { disconnectWallet, type WalletSdkLoader } from '@/lib/wallet/wallet-service';
+import {
+  disconnectWallet,
+  WALLET_CONNECT_TIMEOUT_MS,
+  type WalletSdkLoader,
+} from '@/lib/wallet/wallet-service';
 import {
   listenForWalletSetup,
   needsWalletSetup,
@@ -165,6 +169,8 @@ beforeEach(() => {
 afterEach(async () => {
   await disconnectWallet();
   clearSessionPhrase();
+  // A `synced` event records the wallet here, and the next test would open it with a kept balance.
+  window.localStorage.clear();
   vi.useRealTimers();
   vi.restoreAllMocks();
   if (ORIGINAL_BREEZ === undefined) delete process.env.NEXT_PUBLIC_BREEZ_API_KEY;
@@ -335,6 +341,51 @@ describe('runWalletSetup', () => {
     expect(useWalletStore.getState().setupFailedSession).toBe(SESSION);
   });
 
+  it('waits for a wallet that still syncs in the same try, never as a failed one', async () => {
+    rememberSessionPhrase(MNEMONIC);
+    const { loadSdk, connection } = fakeSdk();
+    let listener!: (event: { type: string }) => void;
+    connection.addEventListener.mockImplementation(async (heard: typeof listener) => {
+      listener = heard;
+      return 'listener';
+    });
+    connection.getInfo.mockImplementationOnce(() => new Promise<never>(() => undefined));
+    const run = runWalletSetup(loadSdk);
+    // Three waits of 30 s and all retry pauses: far more than four failed tries.
+    await vi.advanceTimersByTimeAsync(3 * WALLET_CONNECT_TIMEOUT_MS + 25_000);
+    expect(useWalletStore.getState()).toMatchObject({
+      status: 'connecting',
+      syncing: true,
+      setupFailedSession: null,
+    });
+    expect(mocks.putWallet).not.toHaveBeenCalled();
+    listener({ type: 'synced' });
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(run).resolves.toBe('done');
+    expect(loadSdk).toHaveBeenCalledTimes(1);
+    expect(mocks.putWallet).toHaveBeenCalledTimes(1);
+    expect(useWalletStore.getState().setupFailedSession).toBeNull();
+  });
+
+  it('stops waiting for a syncing wallet once the session changed', async () => {
+    rememberSessionPhrase(MNEMONIC);
+    const { loadSdk, connection } = fakeSdk();
+    connection.getInfo.mockImplementation(() => new Promise<never>(() => undefined));
+    let outcome: string | null = null;
+    void runWalletSetup(loadSdk).then((ended) => {
+      outcome = ended;
+    });
+    await vi.advanceTimersByTimeAsync(WALLET_CONNECT_TIMEOUT_MS);
+    expect(useWalletStore.getState().syncing).toBe(true);
+    expect(outcome).toBeNull();
+    useAuthStore.setState({ session: 'other' });
+    // At once: no timer runs.
+    await flush();
+    expect(outcome).toBe('superseded');
+    expect(mocks.putWallet).not.toHaveBeenCalled();
+    expect(useWalletStore.getState().setupFailedSession).toBeNull();
+  });
+
   it('is superseded during a retry pause without recording a failure', async () => {
     rememberSessionPhrase(MNEMONIC);
     mocks.putWallet.mockRejectedValue(new Error('down'));
@@ -399,6 +450,31 @@ describe('runWalletSetup', () => {
     await expect(runWalletSetup(changing.loadSdk)).resolves.toBe('superseded');
     expect(mocks.putWallet).not.toHaveBeenCalled();
   });
+
+  // The steps cover every moment between the wallet turning ready and the claim.
+  it.each([0, 1, 2, 3, 4, 5, 6, 7])(
+    'claims nothing after a session change %i steps after the wallet turned ready',
+    async (steps) => {
+      rememberSessionPhrase(MNEMONIC);
+      let claimsAtChange = -1;
+      const unsubscribe = useWalletStore.subscribe((state) => {
+        if (state.status !== 'ready') {
+          return;
+        }
+        unsubscribe();
+        void (async () => {
+          for (let step = 0; step < steps; step += 1) {
+            await Promise.resolve();
+          }
+          claimsAtChange = mocks.putWallet.mock.calls.length;
+          changeSession();
+        })();
+      });
+      await expect(runWalletSetup(fakeSdk().loadSdk)).resolves.toBe('superseded');
+      expect(claimsAtChange).not.toBe(-1);
+      expect(mocks.putWallet).toHaveBeenCalledTimes(claimsAtChange);
+    },
+  );
 
   it('is superseded after claiming', async () => {
     rememberSessionPhrase(MNEMONIC);

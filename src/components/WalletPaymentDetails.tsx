@@ -463,7 +463,7 @@ function PaymentView(props: { payment: WalletPayment }): ReactElement {
  * returns. While that read is out the amount stays bitcoin, so a stored
  * figure is not flashed as a spot price. After the read, a missing figure
  * shows the current spot, as does every payment that is not a shop charge.
- * That spot is not written onto the payment. While the wallet is still connecting, could not be opened,
+ * That spot is not written onto the payment. While the wallet is still connecting or syncing, could not be opened,
  * or its one-time setup gave up, it shows that state (`WalletBalance`) and
  * loads the payment once the wallet is ready (a session whose wallet is not
  * open sees the login card in place, from `OnboardingGate`); without a wallet here it says the payment
@@ -507,6 +507,7 @@ export function WalletPaymentDetails(): ReactElement {
           onRetry={wallet.retry}
           setupFailed={wallet.setupFailed}
           downloading={wallet.downloading}
+          syncing={wallet.syncing}
         />
       ) : null}
     </Card>

@@ -44,6 +44,7 @@ function wallet(
     keptBalanceSats,
     retry: vi.fn(),
     downloading: false,
+    syncing: false,
     setupFailed: false,
     retrying,
   });
@@ -90,6 +91,14 @@ describe('HeaderBalance', () => {
       }
     },
   );
+
+  it('keeps the skeleton, without an amount, while a connected wallet still syncs', () => {
+    wallet('connecting', null);
+    vi.mocked(useWallet).mockReturnValue({ ...useWallet(), syncing: true });
+    const { container } = renderWithLocale(<HeaderBalance />);
+    expect(container.querySelector('[data-balance-skeleton]')).not.toBeNull();
+    expect(container.textContent).toBe('');
+  });
 
   it('gives the skeleton the box of the balance link, so the header does not move', () => {
     wallet('connecting', null);

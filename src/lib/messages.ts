@@ -931,6 +931,8 @@ const en = {
   'wallet.balanceHeading': 'Balance',
   'wallet.connecting': 'Opening your wallet…',
   'wallet.downloading': 'Downloading wallet…',
+  'wallet.syncing':
+    'Your wallet is still syncing. This can take a few minutes. Your money is safe.',
   'wallet.refreshing': 'Updating…',
   'wallet.balanceError': 'Your wallet could not be opened. Please try again.',
   'wallet.historyHeading': 'Payments',
@@ -2858,6 +2860,8 @@ const de = {
   'wallet.balanceHeading': 'Guthaben',
   'wallet.connecting': 'Wallet wird geöffnet…',
   'wallet.downloading': 'Wallet wird heruntergeladen…',
+  'wallet.syncing':
+    'Ihre Wallet wird noch synchronisiert. Das kann einige Minuten dauern. Ihr Geld ist sicher.',
   'wallet.refreshing': 'Wird aktualisiert…',
   'wallet.balanceError': 'Ihre Wallet konnte nicht geöffnet werden. Bitte versuchen Sie es erneut.',
   'wallet.historyHeading': 'Zahlungen',
@@ -4818,6 +4822,8 @@ const es = {
   'wallet.balanceHeading': 'Saldo',
   'wallet.connecting': 'Abriendo tu wallet…',
   'wallet.downloading': 'Descargando la wallet…',
+  'wallet.syncing':
+    'Tu wallet todavía se está sincronizando. Esto puede tardar unos minutos. Tu dinero está a salvo.',
   'wallet.refreshing': 'Actualizando…',
   'wallet.balanceError': 'No se pudo abrir tu wallet. Inténtalo de nuevo.',
   'wallet.historyHeading': 'Pagos',
@@ -6748,6 +6754,8 @@ const fil = {
   'wallet.balanceHeading': 'Balanse',
   'wallet.connecting': 'Binubuksan ang wallet mo…',
   'wallet.downloading': 'Dina-download ang wallet…',
+  'wallet.syncing':
+    'Nagsi-sync pa ang wallet mo. Maaaring tumagal ito nang ilang minuto. Ligtas ang pera mo.',
   'wallet.refreshing': 'Ina-update…',
   'wallet.balanceError': 'Hindi mabuksan ang wallet mo. Pakisubukan ulit.',
   'wallet.historyHeading': 'Mga bayad',

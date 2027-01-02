@@ -20,6 +20,7 @@ import { useAuthStore } from '@/stores/auth-store';
 const ERROR_COPY: Record<SocialRecoverySetupError, MessageKey> = {
   mismatch: 'secure.walletMismatch',
   wallet: 'wallet.balanceError',
+  syncing: 'wallet.syncing',
   save: 'secure.saveError',
   changed: 'secure.walletChanged',
 };
@@ -46,7 +47,9 @@ const STEP_HEADING = 'text-center text-xl font-semibold tracking-tight text-app-
  * 21.gifts backup…**, and the done step whose **Done** returns to `/security`
  * without a second copy of it in the history ({@link returnToView}). An error
  * replaces the step with its alert and **Try again**, except a wallet that is
- * not the account's, where only the arrow leaves. The one top-left arrow
+ * not the account's, where only the arrow leaves. A connected wallet that
+ * still syncs is a status in place of that alert, without **Try again**: the
+ * setup goes on by itself once the wallet is ready. The one top-left arrow
  * steps from person 2 to person 1 to the intro, otherwise it returns to the
  * previous view.
  *
@@ -65,10 +68,16 @@ export function SocialRecoveryScreen(): ReactElement | null {
   if (setup.error !== null) {
     body = (
       <>
-        <p role="alert" className="text-center text-sm text-app-danger">
-          {t(ERROR_COPY[setup.error])}
-        </p>
-        {setup.error === 'mismatch' ? null : (
+        {setup.error === 'syncing' ? (
+          <p role="status" className={BODY}>
+            {t(ERROR_COPY.syncing)}
+          </p>
+        ) : (
+          <p role="alert" className="text-center text-sm text-app-danger">
+            {t(ERROR_COPY[setup.error])}
+          </p>
+        )}
+        {setup.error === 'mismatch' || setup.error === 'syncing' ? null : (
           <Button type="button" onClick={setup.retry}>
             {t('login.retry')}
           </Button>
