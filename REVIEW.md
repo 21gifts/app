@@ -55,7 +55,7 @@ Reject it as well when code the diff adds or changes:
 
 A clock that only redraws a countdown, a debounce, a deadline of one request and an animation carry no event and are no
 finding. The app still brings many events by timer today, and the 21.gifts API offers it an event stream only for the
-payments of the public Fond. Both are
+payments of the public Fond and for the payment shown at a pay link. Both are
 defects and justify no further one. Code the diff does not touch is no finding against it. The points are those of
 CONTRIBUTING.md
 [“Hard rule: every event reaches the user in under one second, event-based”](CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).
