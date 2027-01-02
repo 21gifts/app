@@ -286,6 +286,32 @@ describe('useWalletSend sendTo', () => {
     });
   });
 
+  it('goes straight to the confirmation of an open till charge of that member', async () => {
+    vi.mocked(fetchShopChargeInvoice).mockResolvedValue({
+      kind: 'invoice',
+      sparkInvoice: 'spark1charge',
+      amountSats: 2_100,
+      amountCurrency: 'USD',
+      amount: '2.10',
+      amountUsd: '2.10',
+      amountChf: null,
+      amountEur: null,
+      amountPhp: null,
+    });
+    vi.mocked(payFromWallet).mockResolvedValue(confirmWith(async () => ({ kind: 'paid' })));
+    const { result } = renderHook(() => useWalletSend());
+    await act(async () => {
+      result.current.sendTo('shop@21.gifts');
+    });
+    expect(parseWalletInput).not.toHaveBeenCalled();
+    expect(payFromWallet).toHaveBeenCalledWith({ type: 'input', input: 'spark1charge' });
+    expect(result.current.state).toMatchObject({
+      step: 'confirm',
+      recipient: 'shop@21.gifts',
+      amountSats: 2_100,
+    });
+  });
+
   it('does nothing while a read runs or a step is open', async () => {
     vi.mocked(parseWalletInput).mockReturnValue(new Promise(() => undefined));
     const { result } = renderHook(() => useWalletSend());

@@ -221,7 +221,7 @@
 
 - **Purpose:** Same-origin proxy of api `GET /fx/spot`: the current price of 1 BTC in USD, CHF, EUR, and PHP with `asOf` and `source`. A code the api could not price is left out of `rates`. Without any quote the body is `{ "asOf": null, "source": null, "rates": {} }`; the route has no error status of its own.
 - **Errors:** The proxy forwards the upstream status, or 502 if this proxy cannot reach the api.
-- **Used by:** `fetchFxSpot` through `useSpotRate`, on every screen that enters or converts an amount live (the amount field, `/pos`, gift and reaction amounts, the wallet, the payment fiat suffixes, the `/stats` wallet totals and point tooltips, and the `/stats/wallet` volume and Tondo fund balance), and through `useFondSpotRate` on `/fonds/[username]`.
+- **Used by:** `fetchFxSpot` through `useSpotRate`, on every screen that enters or converts an amount live (the amount field, `/pos`, gift and reaction amounts, the wallet, the payment fiat suffixes, the `/stats` wallet totals and point tooltips, and the `/stats/wallet` volume and Tondo fund balance). `/fonds/[username]` takes the price from `GET /fonds/[username]/payments/events` instead.
 - **Auth:** Public. No bearer.
 
 ## Endpoint: GET /shops/activity
@@ -1316,6 +1316,6 @@
 
 - **Purpose:** Same-origin public proxy of the api's event stream `GET /fond/payments/events` (server-sent events) for the Fond page. It first checks the handle like `GET /fonds/[username]/payments`, then passes every event on as it comes: `payments` when a payment of the Fond is new or changed, and once per connection `compared` with `{ ok }` when the api has compared the Fond's wallet with its source. These two carry no payment; the page reads everything it has loaded of the list again. `price` carries the price of 1 BTC as the body of `GET /fx/spot`, once when the connection opens and with each new price; the page shows it without a read.
 - **Auth:** Public, no session.
-- **Returns:** Upstream 200 `text/event-stream` with `Cache-Control: no-store, no-transform`, open until the visitor leaves, or the route's own 404 `{ error: "Not found" }` for another handle or the api's summary 404.
+- **Returns:** Upstream 200 `text/event-stream` with `Cache-Control: no-store, no-transform` and the api's `X-Accel-Buffering: no`, open until the visitor leaves, or the route's own 404 `{ error: "Not found" }` for another handle or the api's summary 404.
 - **Errors:** Upstream 503 `{ error }` passes through, from the summary or because the api takes no further connection; 502 when the api is unreachable or its summary body is invalid; the route's 404 for another handle.
-- **Used by:** `useFondPaymentEvents` in `FondPaymentList` on `/fonds/[username]`, which opens the connection again until one works, after pauses of at most a minute.
+- **Used by:** `useFondPaymentEvents` in `FondPaymentList` on `/fonds/[username]`, which opens a refused connection again after pauses of at most a minute, for as long as the page is open, or at once when the visitor presses **Check again**.

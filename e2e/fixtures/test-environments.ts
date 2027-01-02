@@ -209,7 +209,11 @@ export function leftOut(origin: string, method: string, url: string): string | n
   if (library !== undefined) return `left out: ${library}, from another host`;
   if (target.origin === origin && method === 'POST' && target.pathname === '/monitoring')
     return 'left out: a report of an error or a trace';
-  if (target.origin === origin && /^\/fonds\/[^/]+\/payments\/events$/.test(target.pathname))
+  if (
+    target.origin === origin &&
+    method === 'GET' &&
+    /^\/fonds\/[^/]+\/payments\/events$/.test(target.pathname)
+  )
     return 'left out: an event stream, which stays open';
   return null;
 }

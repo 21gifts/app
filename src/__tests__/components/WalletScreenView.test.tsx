@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WalletScreenView } from '@/components/WalletScreenView';
 import { useSpotRate } from '@/hooks/useSpotRate';
@@ -782,10 +782,10 @@ function rerenderEntry(
 }
 
 describe('WalletScreenView Send', () => {
-  it('opens Send for ?send=<username> and reads that member address at once', () => {
+  it('opens Send for ?send=<username> and reads that member address at once', async () => {
     window.history.replaceState(null, '', '/wallet?send=tondo-fond');
     const send = idleSend();
-    renderEntry('ready', send);
+    await act(async () => void renderEntry('ready', send));
     expect(send.sendTo).toHaveBeenCalledWith('tondo-fond@21.gifts');
     expect(screen.getByRole('region', { name: 'Send Bitcoin' })).toBeTruthy();
     expect(window.location.search).toBe('');

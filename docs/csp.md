@@ -128,9 +128,9 @@ JavaScript API, because the local run had no valid map key.
 
 The [hard rule on events](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)
 requires an open connection from the app to the api. The Fond page has the first
-one: server-sent events of the Fond's payments from the app's own origin
-(`/fonds/<username>/payments/events`), which `connect-src 'self'` covers like
-every other api call. A connection to another origin must get its own source and
+one: server-sent events of the Fond's payments and of the price of 1 BTC from
+the app's own origin (`/fonds/<username>/payments/events`), which
+`connect-src 'self'` covers like every other api call. A connection to another origin must get its own source and
 row here. `e2e/csp.spec.ts` waits for `networkidle`. An HTTP response that stays
 open keeps that state from being reached; an open WebSocket does not. A page
 with such a stream waits for what the stream brings instead.

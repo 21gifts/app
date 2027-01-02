@@ -4790,12 +4790,21 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (method === 'GET' && pathName === '/fond/payments/events') {
-    // Stays open; the comparison with the source is done at once and finds nothing new.
+    // Stays open. It brings the price of 1 BTC (the one of SPOT_RATES in e2e/fx-spot.ts); the
+    // comparison with the source is done at once and finds nothing new.
     res.writeHead(200, {
       'cache-control': 'no-store',
       'content-type': 'text/event-stream; charset=utf-8',
+      'x-accel-buffering': 'no',
     });
-    res.write('retry: 1000\n\nevent: compared\ndata: {"ok":true}\n\n');
+    const price = {
+      asOf: '2026-06-01T00:00:00.000Z',
+      source: 'e2e',
+      rates: { USD: '100000.00', CHF: '80000.00', EUR: '90000.00', PHP: '5600000.00' },
+    };
+    res.write(
+      `retry: 1000\n\nevent: price\ndata: ${JSON.stringify(price)}\n\nevent: compared\ndata: {"ok":true}\n\n`,
+    );
     return;
   }
 

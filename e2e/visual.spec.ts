@@ -12,7 +12,7 @@ import {
   stubCurrentIphone,
 } from './no-prf';
 import { pageFrameProblems } from '../src/lib/page-frame';
-import { fulfillSpot, spotRatesFromStats, type SpotRates } from './fx-spot';
+import { fulfillSpot, SPOT_RATES, spotEvent, spotRatesFromStats, type SpotRates } from './fx-spot';
 import { MAP_LIBRARY, fulfillMapLibrary } from './map-library';
 import { motionSettled } from './motion';
 import { fulfillStablecoinUnavailable, stubPlainPayLink, stubShopPayment } from './shop-payment';
@@ -49062,7 +49062,6 @@ async function showFondPayments(page: Page): Promise<void> {
 
 test.describe('fonds screen', () => {
   test('screen /fonds/[username] default', async ({ page }) => {
-    await fulfillSpot(page);
     await page.goto('/fonds/tondo-fond');
     await fondPaymentsChecked(page);
     await expect(page.getByRole('heading', { name: 'tondo-fond' })).toBeVisible();
@@ -49079,7 +49078,6 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] deposit-onchain', async ({ page }) => {
-    await fulfillSpot(page);
     await page.goto('/fonds/tondo-fond');
     await fondPaymentsChecked(page);
     await expect(page.getByRole('heading', { name: 'tondo-fond' })).toBeVisible();
@@ -49097,7 +49095,6 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] deposit-lightning-only', async ({ page }) => {
-    await fulfillSpot(page);
     await page.route('**/fonds/tondo-fond/summary', async (route) => {
       await route.fulfill({
         status: 200,
@@ -49124,7 +49121,6 @@ test.describe('fonds screen', () => {
   test('state /fonds/[username] deposit-lightning-copied', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.clock.install();
-    await fulfillSpot(page);
     await page.goto('/fonds/tondo-fond');
     await fondPaymentsChecked(page);
     await expect(page.getByText('tondo-fond@21.gifts')).toBeVisible();
@@ -49138,7 +49134,6 @@ test.describe('fonds screen', () => {
   test('state /fonds/[username] deposit-onchain-copied', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.clock.install();
-    await fulfillSpot(page);
     await page.goto('/fonds/tondo-fond');
     await fondPaymentsChecked(page);
     await expect(page.getByRole('heading', { name: 'tondo-fond' })).toBeVisible();
@@ -49155,7 +49150,6 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] payments-empty', async ({ page }) => {
-    await fulfillSpot(page);
     await page.route('**/fonds/tondo-fond/payments', async (route) => {
       await route.fulfill({
         status: 200,
@@ -49171,7 +49165,6 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] payments-empty-cursor', async ({ page }) => {
-    await fulfillSpot(page);
     await page.route('**/fonds/tondo-fond/payments*', async (route) => {
       const before = new URL(route.request().url()).searchParams.get('before');
       if (before !== null) {
@@ -49194,7 +49187,6 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] payments-empty-cursor-loading', async ({ page }) => {
-    await fulfillSpot(page);
     await page.route('**/fonds/tondo-fond/payments*', async (route) => {
       const before = new URL(route.request().url()).searchParams.get('before');
       if (before !== null) {
@@ -49220,7 +49212,6 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] payments-loading', async ({ page }) => {
-    await fulfillSpot(page);
     await page.route('**/fonds/tondo-fond/payments', async () => {
       // never fulfill
     });
@@ -49232,7 +49223,6 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] payments-error', async ({ page }) => {
-    await fulfillSpot(page);
     await page.route('**/fonds/tondo-fond/payments', async (route) => {
       await route.fulfill({
         status: 503,
@@ -49251,10 +49241,23 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] payments-checking', async ({ page }) => {
-    await fulfillSpot(page);
-    await page.route('**/fonds/tondo-fond/payments/events', async () => {
-      // never answer: the comparison with the source stays in flight for the picture
-    });
+    // A fulfilled route ends its stream, so the page gets an open connection that brings the price
+    // and never the end of the comparison.
+    await page.addInitScript(
+      (price) => {
+        class OpenStream extends EventTarget {
+          static readonly CLOSED = 2;
+          readonly readyState = 1;
+          constructor() {
+            super();
+            setTimeout(() => this.dispatchEvent(new MessageEvent('price', { data: price })), 0);
+          }
+          close(): void {}
+        }
+        Object.assign(window, { EventSource: OpenStream });
+      },
+      JSON.stringify({ asOf: '2026-06-01T00:00:00.000Z', source: 'e2e', rates: SPOT_RATES }),
+    );
     await page.goto('/fonds/tondo-fond');
     const payments = page.getByRole('region', { name: 'Payments' });
     await expect(payments.getByText('Checking for new payments…')).toBeVisible();
@@ -49264,9 +49267,12 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] payments-check-failed', async ({ page }) => {
-    await fulfillSpot(page);
     await page.route('**/fonds/tondo-fond/payments/events', async (route) => {
-      await route.fulfill({ status: 503, json: { error: 'Fond payments are unavailable' } });
+      // The long pause keeps the browser from connecting again while the picture is taken.
+      await route.fulfill({
+        contentType: 'text/event-stream',
+        body: `retry: 3600000\n\n${spotEvent()}event: compared\ndata: {"ok":false}\n\n`,
+      });
     });
     await page.goto('/fonds/tondo-fond');
     const payments = page.getByRole('region', { name: 'Payments' });
@@ -49280,7 +49286,6 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] payments-load-more-expanded', async ({ page }) => {
-    await fulfillSpot(page);
     await page.goto('/fonds/tondo-fond');
     await fondPaymentsChecked(page);
     await page.getByRole('button', { name: 'Show more' }).click();
@@ -49291,7 +49296,6 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] payments-load-more-continues', async ({ page }) => {
-    await fulfillSpot(page);
     await page.route('**/fonds/tondo-fond/payments*', async (route) => {
       const before = new URL(route.request().url()).searchParams.get('before');
       if (before === null) {
@@ -49329,7 +49333,6 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] payments-load-more-loading', async ({ page }) => {
-    await fulfillSpot(page);
     await page.route('**/fonds/tondo-fond/payments*', async (route) => {
       const before = new URL(route.request().url()).searchParams.get('before');
       if (before === null) {
@@ -49351,7 +49354,6 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] payments-load-more-error', async ({ page }) => {
-    await fulfillSpot(page);
     await page.route('**/fonds/tondo-fond/payments*', async (route) => {
       const before = new URL(route.request().url()).searchParams.get('before');
       if (before === null) {
@@ -49380,7 +49382,6 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] payments-empty-cursor-error', async ({ page }) => {
-    await fulfillSpot(page);
     await page.route('**/fonds/tondo-fond/payments*', async (route) => {
       const before = new URL(route.request().url()).searchParams.get('before');
       if (before === null) {
@@ -49412,7 +49413,6 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] deposit-send', async ({ page }) => {
-    await fulfillSpot(page);
     await page.addInitScript(() => {
       localStorage.setItem('21gifts.session', 'sess-e2e');
     });
@@ -49443,7 +49443,6 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] role-hint', async ({ page }) => {
-    await fulfillSpot(page);
     await page.goto('/fonds/tondo-fond');
     await fondPaymentsChecked(page);
     await expect(page.getByRole('heading', { name: 'tondo-fond' })).toBeVisible();
@@ -49456,7 +49455,6 @@ test.describe('fonds screen', () => {
   });
 
   test('state /fonds/[username] balance-null', async ({ page }) => {
-    await fulfillSpot(page);
     await page.route('**/fonds/tondo-fond/summary', async (route) => {
       await route.fulfill({
         status: 200,

@@ -48,6 +48,9 @@ export function spotRatesFromStats(stats: { spendOverTime?: readonly StatsDay[] 
   return rates;
 }
 
+/** When the prices of the fixtures were taken. */
+const AS_OF = '2026-06-01T00:00:00.000Z';
+
 /** Answers `GET /fx/spot` with these prices; an empty object is the api's no-quote answer. */
 export async function fulfillSpot(page: Page, rates: SpotRates = SPOT_RATES): Promise<void> {
   await page.route('**/fx/spot', async (route) => {
@@ -57,8 +60,13 @@ export async function fulfillSpot(page: Page, rates: SpotRates = SPOT_RATES): Pr
       body: JSON.stringify(
         Object.keys(rates).length === 0
           ? { asOf: null, source: null, rates }
-          : { asOf: '2026-06-01T00:00:00.000Z', source: 'e2e', rates },
+          : { asOf: AS_OF, source: 'e2e', rates },
       ),
     });
   });
+}
+
+/** The `price` event of the Fond's event stream with these prices. */
+export function spotEvent(rates: SpotRates = SPOT_RATES, asOf = AS_OF): string {
+  return `event: price\ndata: ${JSON.stringify({ asOf, source: 'e2e', rates })}\n\n`;
 }
