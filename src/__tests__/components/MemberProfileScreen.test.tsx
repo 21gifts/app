@@ -231,6 +231,7 @@ function fundedCredit(): ForumMessage {
     goalSats: 21000,
     goalRepayable: true,
     goalTermDays: 30,
+    goalFundedAt: '2026-09-26T10:00:00.000Z',
   };
 }
 

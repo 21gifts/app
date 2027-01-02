@@ -166,7 +166,7 @@ export function isCollecting(
 export interface LoansSummary {
   /** Number of loans in the body. */
   count: number;
-  /** Loans with `fundedAt !== null`. */
+  /** Loans with the api's `fundedAt`. */
   fundedCount: number;
   /** Mirrors `sundayRest`. */
   sundayRest: boolean;

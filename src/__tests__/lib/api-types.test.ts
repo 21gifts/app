@@ -1342,6 +1342,22 @@ describe('forumMessageSchema', () => {
     ).toThrow();
   });
 
+  it('keeps an optional ISO goalFundedAt and omits it on a collecting credit', () => {
+    const collecting = forumMessageSchema.parse({ ...base, goalRepayable: true });
+    expect(collecting.goalFundedAt).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(collecting, 'goalFundedAt')).toBe(false);
+    expect(
+      forumMessageSchema.parse({
+        ...base,
+        goalRepayable: true,
+        goalFundedAt: '2026-10-03T10:00:00.000Z',
+      }).goalFundedAt,
+    ).toBe('2026-10-03T10:00:00.000Z');
+    expect(() =>
+      forumMessageSchema.parse({ ...base, goalRepayable: true, goalFundedAt: 'funded' }),
+    ).toThrow();
+  });
+
   it('rejects goalRepayable false', () => {
     expect(() => forumMessageSchema.parse({ ...base, goalRepayable: false })).toThrow();
   });

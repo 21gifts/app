@@ -300,6 +300,7 @@ test('an own funded credit links to the repayment screen', async ({ page }) => {
             goalSats: loanA.goalSats,
             goalRepayable: true,
             goalTermDays: loanA.termDays,
+            goalFundedAt: loanA.fundedAt,
             payable: true,
             hasPhoto: false,
             role: 'basis',

@@ -13636,6 +13636,7 @@ test.describe('onboarding screens', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
+              goalFundedAt: '2026-08-03T10:00:00.000Z',
               goalClosedAt: '2026-08-03T10:00:00.000Z',
               payable: true,
               hasPhoto: false,
@@ -17561,7 +17562,13 @@ test.describe('onboarding screens', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
-              ...(closed ? { goalClosedAt: '2026-08-03T10:00:00.000Z' } : {}),
+              ...(sats >= 21000 ? { goalFundedAt: '2026-08-03T10:00:00.000Z' } : {}),
+              ...(closed
+                ? {
+                    goalFundedAt: '2026-08-03T10:00:00.000Z',
+                    goalClosedAt: '2026-08-03T10:00:00.000Z',
+                  }
+                : {}),
               ...(cannotReceive ? { payable: false, authorCanReceive: false } : { payable: true }),
               hasPhoto: false,
               hasVideo: false,
@@ -18029,6 +18036,7 @@ test.describe('onboarding screens', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
+              goalFundedAt: '2026-08-03T10:00:00.000Z',
               payable: true,
               hasPhoto: false,
               hasVideo: false,
@@ -18117,6 +18125,7 @@ test.describe('onboarding screens', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
+              goalFundedAt: '2026-08-03T10:00:00.000Z',
               goalClosedAt: '2026-08-03T10:00:00.000Z',
               payable: true,
               hasPhoto: false,
@@ -22779,6 +22788,7 @@ test.describe('onboarding screens', () => {
           goalSats: 21,
           goalRepayable: true,
           goalTermDays: 2,
+          goalFundedAt: '2026-09-26T12:00:00.000Z',
           payable: true,
           hasPhoto: false,
           role: 'basis',
@@ -22881,6 +22891,7 @@ test.describe('onboarding screens', () => {
           goalSats: 21,
           goalRepayable: true,
           goalTermDays: 2,
+          goalFundedAt: '2026-09-26T12:00:00.000Z',
           payable: true,
           hasPhoto: false,
           role: 'basis',
@@ -23664,7 +23675,13 @@ test.describe('onboarding screens', () => {
       goalSats: 21000,
       goalRepayable: true,
       goalTermDays: 30,
-      ...(closed ? { goalClosedAt: '2026-08-29T10:00:00.000Z' } : {}),
+      ...(sats >= 21000 ? { goalFundedAt: '2026-08-29T10:00:00.000Z' } : {}),
+      ...(closed
+        ? {
+            goalFundedAt: '2026-08-29T10:00:00.000Z',
+            goalClosedAt: '2026-08-29T10:00:00.000Z',
+          }
+        : {}),
       ...(cannotReceive ? { payable: false, authorCanReceive: false } : { payable: true }),
       hasPhoto: false,
       role: 'basis',
@@ -26750,7 +26767,12 @@ test.describe('onboarding screens', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
-              ...(closed ? { goalClosedAt: '2026-08-03T10:00:00.000Z' } : {}),
+              ...(closed
+                ? {
+                    goalFundedAt: '2026-08-03T10:00:00.000Z',
+                    goalClosedAt: '2026-08-03T10:00:00.000Z',
+                  }
+                : {}),
               payable: true,
               hasPhoto: false,
               hasVideo: false,
@@ -31176,6 +31198,7 @@ test.describe('welcome forum variants', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
+              goalFundedAt: '2026-08-29T10:00:00.000Z',
               payable: true,
               hasPhoto: false,
               role: 'basis',
@@ -31253,6 +31276,7 @@ test.describe('welcome forum variants', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
+              goalFundedAt: '2026-08-29T10:00:00.000Z',
               goalClosedAt: '2026-08-29T10:00:00.000Z',
               payable: true,
               hasPhoto: false,
@@ -31297,7 +31321,13 @@ test.describe('welcome forum variants', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
-              ...(closed ? { goalClosedAt: '2026-08-29T10:00:00.000Z' } : {}),
+              ...(sats >= 21000 ? { goalFundedAt: '2026-08-29T10:00:00.000Z' } : {}),
+              ...(closed
+                ? {
+                    goalFundedAt: '2026-08-29T10:00:00.000Z',
+                    goalClosedAt: '2026-08-29T10:00:00.000Z',
+                  }
+                : {}),
               ...(cannotReceive ? { payable: false, authorCanReceive: false } : { payable: true }),
               hasPhoto: false,
               role: 'basis',
@@ -36536,7 +36566,12 @@ test.describe('shops screens', () => {
               goalSats: 21000,
               goalRepayable: true,
               goalTermDays: 30,
-              ...(closed ? { goalClosedAt: '2026-08-29T10:00:00.000Z' } : {}),
+              ...(closed
+                ? {
+                    goalFundedAt: '2026-08-29T10:00:00.000Z',
+                    goalClosedAt: '2026-08-29T10:00:00.000Z',
+                  }
+                : {}),
               payable: true,
               hasPhoto: false,
               role: 'basis',

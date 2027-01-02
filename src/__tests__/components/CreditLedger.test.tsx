@@ -922,7 +922,15 @@ describe('CreditLedger', () => {
       );
     });
     vi.stubGlobal('fetch', fetchMock);
-    renderWithLocale(<ForumGoalBar sats={21} goalSats={21} goalRepayable messageId="m1" />);
+    renderWithLocale(
+      <ForumGoalBar
+        sats={21}
+        goalSats={21}
+        goalRepayable
+        goalFundedAt="2026-09-26T10:00:00.000Z"
+        messageId="m1"
+      />,
+    );
     expect(await screen.findByText('Fully funded · being repaid')).toBeTruthy();
     expect(screen.getByRole('img', { name: '47% paid back' })).toBeTruthy();
     expect(
