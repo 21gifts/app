@@ -2487,7 +2487,9 @@ describe('PayLinkScreen shop payment', () => {
     expect(fetchedUrls()).not.toContain(DETAIL);
     view.rerender(<PayLinkScreen lightning={ADA} />);
     expect(await screen.findByText('Waiting for payment…')).toBeTruthy();
-    expect(releaseDetails).toHaveLength(1);
+    await waitFor(() => {
+      expect(releaseDetails).toHaveLength(1);
+    });
     view.rerender(<PayLinkScreen lightning={bob} />);
     expect(await screen.findByRole('heading', { name: 'Bob' })).toBeTruthy();
     await act(async () => {
