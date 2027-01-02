@@ -507,6 +507,8 @@ app/
 │   │   ├── payment-link.ts      # Generic lightning: link + smartphone detection (public pay link, move-funds)
 │   │   ├── project-donate.ts    # Donation address: platform account username @ app host
 │   │   ├── utc-day.ts           # UTC YYYY-MM-DD calendar check
+│   │   ├── bolt11.ts            # Expiry and description hash of a mainnet BOLT11, and SHA-256 as hex
+│   │   ├── spark-address.ts     # Whether a text is a plain Spark mainnet address (no invoice in it)
 │   │   ├── visual-pin.ts        # The one ?visual= screenshot pin reader (Playwright builds only)
 │   │   ├── account-activity.ts  # Align given/received series for the profile chart
 │   │   ├── forum-time.ts        # local display timestamps for forum rows
@@ -527,6 +529,7 @@ app/
 │   ├── stores/                  # zustand stores
 │   │   ├── auth-store.ts        # Session, account, and the held-back session
 │   │   ├── wallet-store.ts      # In-app wallet status, balance, and identity key
+│   │   ├── ocp-payment-store.ts # Shop payments the wallet started, in localStorage with their transfer IDs
 │   │   └── recovery-store.ts    # The /recover view only (words, PRF bytes, and connections stay in recovery-flow.ts)
 │   ├── types/
 
