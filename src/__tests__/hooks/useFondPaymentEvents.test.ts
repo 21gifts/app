@@ -10,6 +10,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -152,21 +153,119 @@ describe('useFondPaymentEvents', () => {
     await FakeEventSource.latest.emit('error');
   };
 
-  it('comes back by itself after an outage of any length', async () => {
-    vi.useFakeTimers();
-    const refresh = vi.fn(async () => undefined);
-    const { result } = renderHook(() => useFondPaymentEvents('tondo-fond', refresh));
-    for (let refusal = 1; refusal <= 60; refusal += 1) {
+  /** Refuses ten connections in a row, as many as the hook opens by itself. */
+  const refuseAll = async (): Promise<void> => {
+    for (let refusal = 0; refusal < 10; refusal += 1) {
       await giveUp();
-      expect(result.current.freshness).toBe('failed');
       await act(async () => vi.advanceTimersByTimeAsync(60_000));
-      expect(FakeEventSource.opened).toHaveLength(1 + refusal);
+    }
+  };
+
+  it('opens no further connection by itself after ten refusals in a row', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useFondPaymentEvents('tondo-fond', async () => undefined));
+    await refuseAll();
+    expect(FakeEventSource.opened).toHaveLength(10);
+    await act(async () => vi.advanceTimersByTimeAsync(60 * 60_000));
+    expect(FakeEventSource.opened).toHaveLength(10);
+    expect(result.current.freshness).toBe('failed');
+    act(() => result.current.check());
+    expect(FakeEventSource.opened).toHaveLength(11);
+    await FakeEventSource.latest.emit('open');
+    await FakeEventSource.latest.emit('compared', { ok: true });
+    expect(result.current.freshness).toBe('current');
+  });
+
+  it('counts only refusals in a row', async () => {
+    vi.useFakeTimers();
+    renderHook(() => useFondPaymentEvents('tondo-fond', async () => undefined));
+    for (let refusal = 0; refusal < 9; refusal += 1) {
+      await giveUp();
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
     }
     await FakeEventSource.latest.emit('open');
-    expect(result.current.freshness).toBe('checking');
+    await refuseAll();
+    expect(FakeEventSource.opened).toHaveLength(19);
+  });
+
+  it('connects again when the page comes to the front or the device is online, and only then', async () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    const { unmount } = renderHook(() =>
+      useFondPaymentEvents('tondo-fond', async () => undefined),
+    );
+    const turn = (state: DocumentVisibilityState): void => {
+      visibility.mockReturnValue(state);
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    };
+    turn('visible');
+    expect(FakeEventSource.opened).toHaveLength(1);
+    await refuseAll();
+    turn('hidden');
+    expect(FakeEventSource.opened).toHaveLength(10);
+    turn('visible');
+    turn('visible');
+    expect(FakeEventSource.opened).toHaveLength(11);
+    await refuseAll();
+    expect(FakeEventSource.opened).toHaveLength(20);
+    act(() => void window.dispatchEvent(new Event('online')));
+    expect(FakeEventSource.opened).toHaveLength(21);
+    await refuseAll();
+    unmount();
+    act(() => void window.dispatchEvent(new Event('online')));
+    turn('visible');
+    expect(FakeEventSource.opened).toHaveLength(30);
+  });
+
+  /** Starts the hook with reads that fail until the test says otherwise. */
+  const withFailingReads = (): {
+    read: ReturnType<typeof vi.fn>;
+    freshness: () => string;
+    unmount: () => void;
+  } => {
+    vi.useFakeTimers();
+    const read = vi.fn(() => Promise.reject(new Error('503')));
+    const { result, unmount } = renderHook(() => useFondPaymentEvents('tondo-fond', read));
+    return { read, freshness: () => result.current.freshness, unmount };
+  };
+
+  it('repeats a failed read, each time later, up to a minute, until one works', async () => {
+    const { read, freshness } = withFailingReads();
     await FakeEventSource.latest.emit('compared', { ok: true });
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(result.current.freshness).toBe('current');
+    let count = 1;
+    for (const pause of [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]) {
+      expect(freshness()).toBe('failed');
+      await act(async () => vi.advanceTimersByTimeAsync(pause - 1));
+      expect(read).toHaveBeenCalledTimes(count);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      count += 1;
+      expect(read).toHaveBeenCalledTimes(count);
+    }
+    read.mockResolvedValue(undefined);
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(freshness()).toBe('current');
+    await act(async () => vi.advanceTimersByTimeAsync(60 * 60_000));
+    expect(read).toHaveBeenCalledTimes(count + 1);
+    expect(FakeEventSource.opened).toHaveLength(1);
+  });
+
+  it('repeats no failed read after a newer event, on a broken connection, or when closed', async () => {
+    const { read, unmount } = withFailingReads();
+    await FakeEventSource.latest.emit('payments');
+    read.mockResolvedValue(undefined);
+    await FakeEventSource.latest.emit('payments');
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(read).toHaveBeenCalledTimes(2);
+    read.mockRejectedValue(new Error('503'));
+    await FakeEventSource.latest.emit('payments');
+    await FakeEventSource.latest.emit('error');
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(read).toHaveBeenCalledTimes(3);
+    await FakeEventSource.latest.emit('open');
+    await FakeEventSource.latest.emit('payments');
+    unmount();
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(read).toHaveBeenCalledTimes(4);
   });
 
   it('starts with the short pause again after a request', async () => {

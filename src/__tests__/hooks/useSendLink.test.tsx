@@ -1,16 +1,47 @@
-import { cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SEND_LINK_PARAM, useSendLink } from '@/hooks/useSendLink';
-import type { UseWalletSendResult } from '@/hooks/useWalletSend';
+import { useWalletSend, type UseWalletSendResult } from '@/hooks/useWalletSend';
+import { fetchShopChargeInvoice } from '@/lib/pos';
+import { parseWalletInput } from '@/lib/wallet/wallet-service';
+import { setWalletUsable } from '@/__tests__/wallet-pay-fixture';
+import { useAuthStore } from '@/stores/auth-store';
+
+vi.mock('@/lib/wallet/wallet-service', () => ({
+  connectWallet: vi.fn(),
+  parseWalletInput: vi.fn(),
+  payFromWallet: vi.fn(),
+}));
+
+vi.mock('@/lib/pos', () => ({
+  fetchShopChargeInvoice: vi.fn(),
+  fetchMemberSparkInvoice: vi.fn(),
+}));
+
+vi.mock('@/components/FiatPreferenceProvider', () => ({
+  useFiatPreference: (): { fiat: 'USD'; setFiat: () => void } => ({
+    fiat: 'USD',
+    setFiat: () => undefined,
+  }),
+}));
 
 /**
- * Minimal send flow: only `sendTo` is read by the hook.
+ * Opens a page that uses the hook and waits until its effects have run.
  *
- * @param sendTo - The spy for `sendTo`.
- * @returns A send flow with that spy.
+ * @param openSend - The spy for the Send opener.
+ * @param sendTo - The spy for `sendTo`, or `undefined` for a page without a send flow.
+ * @returns Renders the page again.
  */
-function sendWith(sendTo: (value: string) => void): UseWalletSendResult {
-  return { sendTo } as unknown as UseWalletSendResult;
+async function openPage(
+  openSend: () => void,
+  sendTo: ((value: string) => void) | undefined,
+): Promise<() => Promise<void>> {
+  // Only `sendTo` is read by the hook.
+  const send =
+    sendTo === undefined ? undefined : ({ sendTo } as unknown as UseWalletSendResult);
+  const { rerender } = await act(async () => renderHook(() => useSendLink(openSend, send)));
+  return () => act(async () => rerender());
 }
 
 afterEach(() => {
@@ -23,13 +54,11 @@ describe('useSendLink', () => {
     expect(SEND_LINK_PARAM).toBe('send');
   });
 
-  it('opens Send, reads the member address at once, and removes only `send`', () => {
+  it('opens Send, reads the member address at once, and removes only `send`', async () => {
     window.history.replaceState(null, '', '/wallet?send=tondo-fond&tab=1#top');
     const openSend = vi.fn();
     const sendTo = vi.fn();
-    renderHook(() => {
-      useSendLink(openSend, sendWith(sendTo));
-    });
+    await openPage(openSend, sendTo);
     expect(openSend).toHaveBeenCalledTimes(1);
     // jsdom runs on localhost, which addresses name as 21.gifts.
     expect(sendTo).toHaveBeenCalledWith('tondo-fond@21.gifts');
@@ -37,26 +66,59 @@ describe('useSendLink', () => {
     expect(`${pathname}${search}${hash}`).toBe('/wallet?tab=1#top');
   });
 
-  it('lower-cases the handle and leaves a bare path when nothing else was in the query', () => {
+  it('lower-cases the handle and leaves a bare path when nothing else was in the query', async () => {
     window.history.replaceState(null, '', '/wallet?send=Tondo-Fond');
     const sendTo = vi.fn();
-    renderHook(() => {
-      useSendLink(vi.fn(), sendWith(sendTo));
-    });
+    await openPage(vi.fn(), sendTo);
     expect(sendTo).toHaveBeenCalledWith('tondo-fond@21.gifts');
     expect(`${window.location.pathname}${window.location.search}`).toBe('/wallet');
   });
 
-  it('runs once: a later render of the same entry opens nothing again', () => {
+  it('runs once: a later render of the same entry opens nothing again', async () => {
     window.history.replaceState(null, '', '/wallet?send=tondo-fond');
     const openSend = vi.fn();
     const sendTo = vi.fn();
-    const { rerender } = renderHook(() => {
-      useSendLink(openSend, sendWith(sendTo));
-    });
-    rerender();
+    const renderAgain = await openPage(openSend, sendTo);
+    await renderAgain();
     expect(openSend).toHaveBeenCalledTimes(1);
     expect(sendTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('reaches the amount step of the real send flow when Strict Mode runs the effects twice', async () => {
+    useAuthStore.setState({ session: 'sess', account: null });
+    setWalletUsable();
+    window.history.replaceState(null, '', '/wallet?send=tondo-fond');
+    vi.mocked(fetchShopChargeInvoice).mockResolvedValue({ kind: 'none' });
+    vi.mocked(parseWalletInput).mockResolvedValue({
+      kind: 'target',
+      target: {
+        type: 'lnurl',
+        request: {},
+        minSats: 10,
+        maxSats: 1_000,
+        commentMaxLength: 0,
+        recipient: 'tondo-fond@21.gifts',
+      },
+    });
+    const openSend = vi.fn();
+    const { result } = await act(async () =>
+      renderHook(
+        () => {
+          const send = useWalletSend();
+          useSendLink(openSend, send);
+          return send;
+        },
+        { wrapper: StrictMode },
+      ),
+    );
+    expect(openSend).toHaveBeenCalledTimes(1);
+    expect(fetchShopChargeInvoice).toHaveBeenCalledTimes(1);
+    expect(result.current.busy).toBe(false);
+    expect(result.current.state).toMatchObject({
+      step: 'amount',
+      target: { recipient: 'tondo-fond@21.gifts' },
+    });
+    expect(window.location.search).toBe('');
   });
 
   it.each([
@@ -70,7 +132,7 @@ describe('useSendLink', () => {
     ],
     ['a payment request with the `lightning:` scheme', 'lightning:lnbc21n1p54u09d'],
     ['an empty value', ''],
-  ])('removes and ignores %s', (_label, value) => {
+  ])('removes and ignores %s', async (_label, value) => {
     window.history.replaceState(
       null,
       '',
@@ -78,43 +140,35 @@ describe('useSendLink', () => {
     );
     const openSend = vi.fn();
     const sendTo = vi.fn();
-    renderHook(() => {
-      useSendLink(openSend, sendWith(sendTo));
-    });
+    await openPage(openSend, sendTo);
     expect(openSend).not.toHaveBeenCalled();
     expect(sendTo).not.toHaveBeenCalled();
     expect(window.location.search).toBe('');
   });
 
-  it('reads a username that starts like a payment request only as a member address', () => {
+  it('reads a username that starts like a payment request only as a member address', async () => {
     window.history.replaceState(null, '', '/wallet?send=lnbc1example');
     const sendTo = vi.fn();
-    renderHook(() => {
-      useSendLink(vi.fn(), sendWith(sendTo));
-    });
+    await openPage(vi.fn(), sendTo);
     expect(sendTo).toHaveBeenCalledTimes(1);
     expect(sendTo).toHaveBeenCalledWith('lnbc1example@21.gifts');
     expect(sendTo).not.toHaveBeenCalledWith('lnbc1example');
   });
 
-  it('does nothing without the parameter', () => {
+  it('does nothing without the parameter', async () => {
     window.history.replaceState(null, '', '/wallet?receive=1');
     const openSend = vi.fn();
     const sendTo = vi.fn();
-    renderHook(() => {
-      useSendLink(openSend, sendWith(sendTo));
-    });
+    await openPage(openSend, sendTo);
     expect(openSend).not.toHaveBeenCalled();
     expect(sendTo).not.toHaveBeenCalled();
     expect(window.location.search).toBe('?receive=1');
   });
 
-  it('leaves the parameter for later on a page without a send flow', () => {
+  it('leaves the parameter for later on a page without a send flow', async () => {
     window.history.replaceState(null, '', '/wallet?send=tondo-fond');
     const openSend = vi.fn();
-    renderHook(() => {
-      useSendLink(openSend, undefined);
-    });
+    await openPage(openSend, undefined);
     expect(openSend).not.toHaveBeenCalled();
     expect(window.location.search).toBe('?send=tondo-fond');
   });

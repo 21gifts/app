@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { stubCamera } from './camera';
-import { fulfillSpot } from './fx-spot';
+import { spotEvent } from './fx-spot';
 
 const FOND_USERNAME = 'tondo-fond';
 
@@ -109,7 +109,6 @@ async function signIn(page: Page, username: string): Promise<void> {
 test('Function: SendFromWalletButton — signed out, the Fond page shows no Send from your wallet', async ({
   page,
 }) => {
-  await fulfillSpot(page);
   await page.goto(`/fonds/${FOND_USERNAME}?visual=balance-ready`);
   await expect(page.getByText('tondo-fond@21.gifts')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Send from your wallet' })).toHaveCount(0);
@@ -118,7 +117,6 @@ test('Function: SendFromWalletButton — signed out, the Fond page shows no Send
 test('Function: SendFromWalletButton — signed in without a ready wallet, the Fond page stays as it is', async ({
   page,
 }) => {
-  await fulfillSpot(page);
   await signIn(page, 'ada');
   // No wallet key in a Playwright build: the wallet is not available, so no Send.
   await page.goto(`/fonds/${FOND_USERNAME}`);
@@ -129,7 +127,6 @@ test('Function: SendFromWalletButton — signed in without a ready wallet, the F
 test('Function: SendFromWalletButton — the Fond account itself gets no Send from your wallet', async ({
   page,
 }) => {
-  await fulfillSpot(page);
   await signIn(page, FOND_USERNAME);
   await page.goto(`/fonds/${FOND_USERNAME}?visual=balance-ready`);
   await expect(page.getByText('tondo-fond@21.gifts')).toBeVisible();
@@ -139,7 +136,6 @@ test('Function: SendFromWalletButton — the Fond account itself gets no Send fr
 test('Function: useSendLink — signed in with a ready wallet, Send from your wallet opens the Send flow for the Fond', async ({
   page,
 }) => {
-  await fulfillSpot(page);
   await signIn(page, 'ada');
   await stubCamera(page, { kind: 'blank' });
   await page.route(`**/pay/${FOND_USERNAME}`, async (route) => {
@@ -174,7 +170,6 @@ test('e2e:check dynamic path token for /fonds/[username]', async ({ page, reques
 });
 
 test('Function: FondPage — public page shows the Fond totals', async ({ page }) => {
-  await fulfillSpot(page);
   const response = await page.goto(`/fonds/${FOND_USERNAME}`);
   expect(response?.status()).toBe(200);
   await expect(page.getByRole('heading', { name: 'tondo-fond' })).toBeVisible();
@@ -208,7 +203,6 @@ test('Function: FondPage — public page shows the Fond totals', async ({ page }
 });
 
 test('Function: FondPaymentList — empty payments show the empty line', async ({ page }) => {
-  await fulfillSpot(page);
   await page.route(`**/fonds/${FOND_USERNAME}/payments`, async (route) => {
     await route.fulfill({
       status: 200,
@@ -221,7 +215,6 @@ test('Function: FondPaymentList — empty payments show the empty line', async (
 });
 
 test('Function: FondPaymentList — Show more appends the next page', async ({ page }) => {
-  await fulfillSpot(page);
   await page.goto(`/fonds/${FOND_USERNAME}`);
   await expect(page.getByRole('button', { name: 'Show more' })).toBeVisible();
   await page.getByRole('button', { name: 'Show more' }).click();
@@ -230,7 +223,6 @@ test('Function: FondPaymentList — Show more appends the next page', async ({ p
 });
 
 test('Function: FondSummaryLoader — balance null says not reported yet', async ({ page }) => {
-  await fulfillSpot(page);
   await page.route(`**/fonds/${FOND_USERNAME}/summary`, async (route) => {
     await route.fulfill({
       status: 200,
@@ -261,7 +253,6 @@ test('Function: FondDeposit — Lightning on load, On-chain shows the BIP21 QR a
   context,
 }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await fulfillSpot(page);
   await page.goto(`/fonds/${FOND_USERNAME}`);
   const group = page.getByRole('group', { name: 'Deposit method' });
   await expect(group.getByRole('button', { name: 'Instant payment' })).toHaveAttribute(
@@ -297,7 +288,6 @@ test('Function: FondDeposit — Lightning on load, On-chain shows the BIP21 QR a
 test('Function: FondDeposit — without an on-chain address there is no selector', async ({
   page,
 }) => {
-  await fulfillSpot(page);
   await page.route(`**/fonds/${FOND_USERNAME}/summary`, async (route) => {
     const { onchainAddress: _omitted, ...withoutAddress } = SUMMARY;
     await route.fulfill({
@@ -316,7 +306,6 @@ test('Function: FondDeposit — without an on-chain address there is no selector
 test('Function: isMainnetBitcoinAddress — a malformed summary address is never shown', async ({
   page,
 }) => {
-  await fulfillSpot(page);
   await page.route(`**/fonds/${FOND_USERNAME}/summary`, async (route) => {
     await route.fulfill({
       status: 200,
@@ -362,7 +351,6 @@ test('Function: fetchFondPayments — the first page loads and another handle an
   request,
 }) => {
   expect((await request.get('/fonds/other-fond/payments')).status()).toBe(404);
-  await fulfillSpot(page);
   await page.goto(`/fonds/${FOND_USERNAME}`);
   await expect(page.getByText('Private').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Show more' })).toBeVisible();
@@ -372,7 +360,6 @@ test('Function: FondPaymentsError — a refused next page with 400 reloads the l
   page,
 }) => {
   let firstPageRequests = 0;
-  await fulfillSpot(page);
   await page.route(`**/fonds/${FOND_USERNAME}/payments*`, async (route) => {
     const before = new URL(route.request().url()).searchParams.get('before');
     if (before !== null) {
@@ -404,7 +391,6 @@ test('Function: FondPaymentsError — a refused next page with 400 reloads the l
 test('Function: formatStoredFiat — a stored USD figure shows exactly as stored', async ({
   page,
 }) => {
-  await fulfillSpot(page);
   await page.route(`**/fonds/${FOND_USERNAME}/payments`, async (route) => {
     await route.fulfill({
       status: 200,
@@ -474,7 +460,6 @@ test('Function: refuseOtherFond — another handle gets neither payments nor the
 test('Function: useFondPaymentEvents — a reported payment and its totals appear without a reload', async ({
   page,
 }) => {
-  await fulfillSpot(page);
   let isPaid = false;
   await page.route(`**/fonds/${FOND_USERNAME}/payments`, async (route) => {
     const paid = { ...PAYMENTS.payments[0], id: 'new-payment', amountSats: 42_000 };
@@ -504,83 +489,40 @@ test('Function: useFondPaymentEvents — a reported payment and its totals appea
   await expect(page.getByText("₿252'000")).toBeVisible();
 });
 
-test('Function: useFondSpotRate — the price of the totals and the rows follows the events of the payments', async ({
+test('Function: useFondSpotRate — the totals and the rows show each price the event connection brings, and no other read asks for one', async ({
   page,
 }) => {
-  let usd = '100000.00';
-  await page.route('**/fx/spot', async (route) => {
-    await route.fulfill({
-      json: { asOf: SUMMARY.balanceSyncedAt, source: 'e2e', rates: { USD: usd } },
-    });
-  });
-  let report = (): void => undefined;
-  const reported = new Promise<void>((resolve) => (report = resolve));
-  await page.route(`**/fonds/${FOND_USERNAME}/payments/events`, async (route) => {
-    await reported;
-    await route.fulfill({
-      contentType: 'text/event-stream',
-      body: 'event: payments\ndata: {}\n\n',
-    });
-  });
-  await page.goto(`/fonds/${FOND_USERNAME}`);
-  const row = page.getByText(/^\+₿21'000/);
-  await expect(row).toHaveText("+₿21'000 · $21.00");
-  usd = '200000.00';
-  report();
-  await expect(row).toHaveText("+₿21'000 · $42.00");
-  await expect(page.getByText('$420.00')).toBeVisible();
-});
-
-test('Function: useFondSpotRate — a new price alone reaches the open page without a read', async ({
-  page,
-}) => {
-  await fulfillSpot(page);
-  let report = (): void => undefined;
-  const reported = new Promise<void>((resolve) => (report = resolve));
-  await page.route(`**/fonds/${FOND_USERNAME}/payments/events`, async (route) => {
-    await reported;
-    const price = { asOf: new Date().toISOString(), source: 'e2e', rates: { USD: '200000.00' } };
-    await route.fulfill({
-      contentType: 'text/event-stream',
-      body: `event: price\ndata: ${JSON.stringify(price)}\n\n`,
-    });
-  });
-  await page.goto(`/fonds/${FOND_USERNAME}`);
-  const row = page.getByText(/^\+₿21'000/);
-  await expect(row).toHaveText("+₿21'000 · $21.00");
   const reads: string[] = [];
   page.on('request', (request) => reads.push(new URL(request.url()).pathname));
+  let report = (): void => undefined;
+  const reported = new Promise<void>((resolve) => (report = resolve));
+  let connections = 0;
+  await page.route(`**/fonds/${FOND_USERNAME}/payments/events`, async (route) => {
+    connections += 1;
+    // The first connection ends after its price; the browser then opens the next one by itself.
+    if (connections > 1) await reported;
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: `retry: 100\n\n${
+        connections > 1 ? spotEvent({ USD: '200000.00' }, '2026-06-01T00:05:00.000Z') : spotEvent()
+      }`,
+    });
+  });
+  await page.goto(`/fonds/${FOND_USERNAME}`);
+  const row = page.getByText(/^\+₿21'000/);
+  await expect(row).toHaveText("+₿21'000 · $21.00");
+  await page.getByRole('button', { name: 'Show more' }).click();
+  await expect(page.getByText("₿1'000")).toBeVisible();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   report();
   await expect(row).toHaveText("+₿21'000 · $42.00");
   await expect(page.getByText('$420.00')).toBeVisible();
   expect(reads).not.toContain('/fx/spot');
 });
 
-test('Function: useFondSpotRate — Show more and a return to the page read the price again', async ({
-  page,
-}) => {
-  let usd = '100000.00';
-  await page.route('**/fx/spot', async (route) => {
-    await route.fulfill({
-      json: { asOf: SUMMARY.balanceSyncedAt, source: 'e2e', rates: { USD: usd } },
-    });
-  });
-  await page.goto(`/fonds/${FOND_USERNAME}`);
-  const payments = page.getByRole('region', { name: 'Payments' });
-  await expect(page.getByText('$210.00')).toBeVisible();
-  await expect(payments.getByText('Checking for new payments…')).toHaveCount(0);
-  usd = '200000.00';
-  await payments.getByRole('button', { name: 'Show more' }).click();
-  await expect(page.getByText('$420.00')).toBeVisible();
-  usd = '300000.00';
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(page.getByText('$630.00')).toBeVisible();
-});
-
 test('Function: useFondPaymentEvents — a failed comparison says so and Check again repeats it', async ({
   page,
 }) => {
-  await fulfillSpot(page);
   let isReachable = false;
   await page.route(`**/fonds/${FOND_USERNAME}/payments/events`, async (route) => {
     if (isReachable) await route.continue();

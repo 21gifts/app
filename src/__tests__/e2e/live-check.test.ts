@@ -20,6 +20,7 @@ import {
   TimedOut,
   USER_AGENT,
 } from '../../../e2e/fixtures/environment-client';
+import { isApiRequest } from '../../../e2e/fixtures/environment-pace';
 import EnvironmentReporter from '../../../e2e/fixtures/environment-reporter';
 import {
   allowedListErrors,
@@ -232,9 +233,22 @@ describe('a request of a page', () => {
       ['POST', 'https://b.test/monitoring'],
       ['GET', 'https://a.test/fonds/x/payments'],
       ['GET', 'https://b.test/fonds/x/payments/events'],
+      ['POST', 'https://a.test/fonds/x/payments/events'],
       ['GET', 'nonsense'],
     ] as const)
       expect(reason(method, url), `${method} ${url}`).toBeNull();
+  });
+
+  it('counts for the pace when it reads a list or a figure from the api', () => {
+    for (const [path, counts] of [
+      ['/fonds/x/summary', true],
+      ['/fonds/x/payments', true],
+      ['/fonds/x/payments?before=c', true],
+      ['/fonds/x/payments/events', false],
+      ['/fonds/x', false],
+      ['/fx/spot', true],
+    ] as const)
+      expect(isApiRequest(`https://a.test${path}`), path).toBe(counts);
   });
 });
 
