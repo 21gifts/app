@@ -1318,4 +1318,4 @@
 - **Auth:** Public, no session.
 - **Returns:** Upstream 200 `text/event-stream` with `Cache-Control: no-store, no-transform` and the api's `X-Accel-Buffering: no`, open until the visitor leaves, or the route's own 404 `{ error: "Not found" }` for another handle or the api's summary 404.
 - **Errors:** Upstream 503 `{ error }` passes through, from the summary or because the api takes no further connection; 502 when the api is unreachable or its summary body is invalid; the route's 404 for another handle.
-- **Used by:** `useFondPaymentEvents` in `FondPaymentList` on `/fonds/[username]`, which opens a refused connection again after pauses of at most a minute, and after ten refusals in a row only when the page comes to the front, the device is online again, or the visitor presses **Check again**.
+- **Used by:** `useFondPaymentEvents` in `FondPaymentList` on `/fonds/[username]`, which opens a refused connection again after pauses of at most a minute, for as long as the page is open, or at once when the visitor presses **Check again**.

@@ -7,9 +7,6 @@ import { fxSpotSchema, type FxSpot } from '@/lib/api-types';
 const FIRST_PAUSE_MS = 1_000;
 const LONGEST_PAUSE_MS = 60_000;
 
-/** Refused connections in a row after which the page stops opening new ones by itself. */
-const MOST_REFUSALS = 10;
-
 /**
  * How current the shown payments are: the api compares them with their source
  * (`checking`), they match it (`current`), or that could not be done (`failed`).
@@ -66,9 +63,8 @@ function freshnessOf(state: ConnectionState): FondPaymentsFreshness {
  * pauses that grow to a minute, until one works or the connection changes.
  *
  * The browser reconnects by itself after a break; a connection it gives up
- * (another status than 200) is opened again here, after the same pauses. Ten
- * refusals in a row end that: the next connection is opened when the page comes
- * to the front or the device is online again, or with `check`.
+ * (another status than 200) is opened again here, after the same pauses and for
+ * as long as the page is open, or at once with `check`.
  *
  * The same connection brings the price of 1 BTC, on opening and with each new
  * one. It says nothing about the payments, so it reads none and leaves the
@@ -97,7 +93,7 @@ export function useFondPaymentEvents(
   useEffect(() => {
     let source: EventSource;
     let openTimer: ReturnType<typeof setTimeout> | undefined;
-    let refusals = 0;
+    let openPause = FIRST_PAUSE_MS;
     let readTimer: ReturnType<typeof setTimeout> | undefined;
     let readPause = FIRST_PAUSE_MS;
     let state = { ...NOTHING_REPORTED };
@@ -135,7 +131,7 @@ export function useFondPaymentEvents(
       const connection = new EventSource(`/fonds/${encodeURIComponent(username)}/payments/events`);
       source = connection;
       connection.addEventListener('open', () => {
-        refusals = 0;
+        openPause = FIRST_PAUSE_MS;
         restart(false);
       });
       connection.addEventListener('payments', read);
@@ -151,34 +147,19 @@ export function useFondPaymentEvents(
       connection.addEventListener('error', () => {
         restart(true);
         if (connection.readyState === EventSource.CLOSED) {
-          refusals += 1;
-          if (refusals < MOST_REFUSALS) {
-            openTimer = setTimeout(
-              open,
-              Math.min(FIRST_PAUSE_MS * 2 ** (refusals - 1), LONGEST_PAUSE_MS),
-            );
-          }
+          openTimer = setTimeout(open, openPause);
+          openPause = Math.min(openPause * 2, LONGEST_PAUSE_MS);
         }
       });
     };
-    const resume = (): void => {
-      if (refusals >= MOST_REFUSALS && document.visibilityState === 'visible') {
-        refusals = 0;
-        open();
-      }
-    };
     restart(false);
     open();
-    document.addEventListener('visibilitychange', resume);
-    window.addEventListener('online', resume);
     return () => {
       // A read that ends later no longer counts.
       state = { ...NOTHING_REPORTED };
       source.close();
       clearTimeout(openTimer);
       clearTimeout(readTimer);
-      document.removeEventListener('visibilitychange', resume);
-      window.removeEventListener('online', resume);
     };
   }, [attempt, username]);
 

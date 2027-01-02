@@ -153,66 +153,18 @@ describe('useFondPaymentEvents', () => {
     await FakeEventSource.latest.emit('error');
   };
 
-  /** Refuses ten connections in a row, as many as the hook opens by itself. */
-  const refuseAll = async (): Promise<void> => {
-    for (let refusal = 0; refusal < 10; refusal += 1) {
-      await giveUp();
-      await act(async () => vi.advanceTimersByTimeAsync(60_000));
-    }
-  };
-
-  it('opens no further connection by itself after ten refusals in a row', async () => {
+  it('connects again by itself however long the connection was refused', async () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useFondPaymentEvents('tondo-fond', async () => undefined));
-    await refuseAll();
-    expect(FakeEventSource.opened).toHaveLength(10);
-    await act(async () => vi.advanceTimersByTimeAsync(60 * 60_000));
-    expect(FakeEventSource.opened).toHaveLength(10);
-    expect(result.current.freshness).toBe('failed');
-    act(() => result.current.check());
-    expect(FakeEventSource.opened).toHaveLength(11);
+    for (let refusal = 1; refusal <= 60; refusal += 1) {
+      await giveUp();
+      expect(result.current.freshness).toBe('failed');
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(FakeEventSource.opened).toHaveLength(refusal + 1);
+    }
     await FakeEventSource.latest.emit('open');
     await FakeEventSource.latest.emit('compared', { ok: true });
     expect(result.current.freshness).toBe('current');
-  });
-
-  it('counts only refusals in a row', async () => {
-    vi.useFakeTimers();
-    renderHook(() => useFondPaymentEvents('tondo-fond', async () => undefined));
-    for (let refusal = 0; refusal < 9; refusal += 1) {
-      await giveUp();
-      await act(async () => vi.advanceTimersByTimeAsync(60_000));
-    }
-    await FakeEventSource.latest.emit('open');
-    await refuseAll();
-    expect(FakeEventSource.opened).toHaveLength(19);
-  });
-
-  it('connects again when the page comes to the front or the device is online, and only then', async () => {
-    vi.useFakeTimers();
-    const visibility = vi.spyOn(document, 'visibilityState', 'get');
-    const { unmount } = renderHook(() => useFondPaymentEvents('tondo-fond', async () => undefined));
-    const turn = (state: DocumentVisibilityState): void => {
-      visibility.mockReturnValue(state);
-      act(() => void document.dispatchEvent(new Event('visibilitychange')));
-    };
-    turn('visible');
-    expect(FakeEventSource.opened).toHaveLength(1);
-    await refuseAll();
-    turn('hidden');
-    expect(FakeEventSource.opened).toHaveLength(10);
-    turn('visible');
-    turn('visible');
-    expect(FakeEventSource.opened).toHaveLength(11);
-    await refuseAll();
-    expect(FakeEventSource.opened).toHaveLength(20);
-    act(() => void window.dispatchEvent(new Event('online')));
-    expect(FakeEventSource.opened).toHaveLength(21);
-    await refuseAll();
-    unmount();
-    act(() => void window.dispatchEvent(new Event('online')));
-    turn('visible');
-    expect(FakeEventSource.opened).toHaveLength(30);
   });
 
   /** Starts the hook with reads that fail until the test says otherwise. */
