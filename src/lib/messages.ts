@@ -602,7 +602,11 @@ const en = {
   'pay.stablecoinScan':
     'To pay with {names}, scan the sticker with a wallet that supports OpenCryptoPay version 2.',
   'pay.lightningUnavailable': 'A Bitcoin invoice is not available for this payment right now.',
+  'pay.invoiceBusy': 'A payment may already be on its way. Wait a moment, then try again.',
+  'pay.invoiceLimited': 'Too many attempts. Wait a moment, then try again.',
+  'pay.tooLate': 'Not enough time is left for this payment. A new one is needed.',
   'pay.waiting': 'Waiting for payment…',
+  'pay.checking': 'Checking the payment…',
   'pay.ended': 'Ended',
   'forum.attach': 'Add a photo or video',
   'camera.takePhoto': 'Take a photo',
@@ -2536,7 +2540,13 @@ const de = {
   'pay.stablecoinScan':
     'Um mit {names} zu zahlen, scannen Sie den Sticker mit einer Wallet, die OpenCryptoPay Version 2 unterstützt.',
   'pay.lightningUnavailable': 'Für diese Zahlung ist gerade keine Bitcoin-Rechnung verfügbar.',
+  'pay.invoiceBusy':
+    'Möglicherweise ist bereits eine Zahlung unterwegs. Warten Sie einen Moment und versuchen Sie es dann erneut.',
+  'pay.invoiceLimited':
+    'Zu viele Versuche. Warten Sie einen Moment und versuchen Sie es dann erneut.',
+  'pay.tooLate': 'Für diese Zahlung bleibt nicht genug Zeit. Es braucht eine neue.',
   'pay.waiting': 'Zahlung wird erwartet…',
+  'pay.checking': 'Die Zahlung wird geprüft…',
   'pay.ended': 'Beendet',
   'forum.attach': 'Foto oder Video hinzufügen',
   'camera.takePhoto': 'Foto aufnehmen',
@@ -4529,7 +4539,12 @@ const es = {
   'pay.stablecoinScan':
     'Para pagar con {names}, escanea el adhesivo con una billetera compatible con la versión 2 de OpenCryptoPay.',
   'pay.lightningUnavailable': 'Ahora mismo no hay una factura Bitcoin disponible para este pago.',
+  'pay.invoiceBusy':
+    'Puede que ya haya un pago en camino. Espera un momento y vuelve a intentarlo.',
+  'pay.invoiceLimited': 'Demasiados intentos. Espera un momento y vuelve a intentarlo.',
+  'pay.tooLate': 'No queda tiempo suficiente para este pago. Hace falta uno nuevo.',
   'pay.waiting': 'Esperando el pago…',
+  'pay.checking': 'Comprobando el pago…',
   'pay.ended': 'Finalizado',
   'forum.attach': 'Añadir una foto o un vídeo',
   'camera.takePhoto': 'Tomar una foto',
@@ -6485,7 +6500,13 @@ const fil = {
   'pay.stablecoinScan':
     'Para magbayad gamit ang {names}, i-scan ang sticker gamit ang wallet na sumusuporta sa OpenCryptoPay version 2.',
   'pay.lightningUnavailable': 'Walang available na Bitcoin invoice para sa bayad na ito sa ngayon.',
+  'pay.invoiceBusy':
+    'Maaaring may bayad nang papunta. Maghintay sandali, pagkatapos ay subukan ulit.',
+  'pay.invoiceLimited':
+    'Masyadong maraming pagsubok. Maghintay sandali, pagkatapos ay subukan ulit.',
+  'pay.tooLate': 'Kulang na ang oras para sa bayad na ito. Kailangan ng bago.',
   'pay.waiting': 'Naghihintay ng bayad…',
+  'pay.checking': 'Tinitingnan ang bayad…',
   'pay.ended': 'Hindi na aktibo',
   'forum.attach': 'Magdagdag ng litrato o bidyo',
   'camera.takePhoto': 'Kumuha ng litrato',

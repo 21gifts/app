@@ -109,6 +109,7 @@ export async function stubShop(context: BrowserContext, own = false): Promise<Sh
     scan: () => ({
       body: {
         version: 2,
+        id: '42',
         tag: 'payRequest',
         callback: `${api}/cb/42`,
         minSendable: SHOP_SATS * 1000,

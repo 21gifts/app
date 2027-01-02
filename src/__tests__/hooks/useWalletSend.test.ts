@@ -3210,6 +3210,7 @@ describe('useWalletSend shop payment', () => {
 
   function payRequest(patch: Partial<OcpPayRequest> = {}): OcpPayRequest {
     return {
+      id: 'shop',
       callback: 'https://21.gifts/lnurlp/cb/shop',
       quoteId: 'scan',
       quoteExpiresAt: '2999-01-01T00:00:00.000Z',
@@ -3218,7 +3219,7 @@ describe('useWalletSend shop payment', () => {
       priceAmount: '0.000021',
       methods: [],
       displayName: 'Example Store',
-      metadata: null,
+      metadata: '[]',
       ...patch,
     };
   }

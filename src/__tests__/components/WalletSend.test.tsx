@@ -985,6 +985,7 @@ describe('WalletSend shop payment', () => {
       ownShop: 'shop',
     },
     request: {
+      id: 'shop',
       callback: 'https://21.gifts/lnurlp/cb/shop',
       quoteId: 'q1',
       quoteExpiresAt: '2999-01-01T00:00:00.000Z',
@@ -993,7 +994,7 @@ describe('WalletSend shop payment', () => {
       priceAmount: '0.00007',
       methods: [],
       displayName: 'Example Store',
-      metadata: null,
+      metadata: '[["text/plain","Example Store"]]',
     },
     chargeFigure: { code: 'PHP', amount: '400.00' },
   };

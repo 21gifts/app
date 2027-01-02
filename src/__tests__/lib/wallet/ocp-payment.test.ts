@@ -59,6 +59,7 @@ function method(name: string, patch: Partial<OcpMethod> = {}): OcpMethod {
 
 function request(patch: Partial<OcpPayRequest> = {}): OcpPayRequest {
   return {
+    id: 'ada',
     callback: 'https://pay.example/cb',
     quoteId: 'scan',
     quoteExpiresAt: '2999-01-01T00:00:00.000Z',

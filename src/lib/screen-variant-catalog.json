@@ -372,12 +372,6 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
-    "id": "/pl:shop-version-1",
-    "label": "/pl shop-version-1",
-    "visual": "state-pl-shop-version-1",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
     "id": "/pl:shop-lightning-unavailable",
     "label": "/pl shop-lightning-unavailable",
     "visual": "state-pl-shop-lightning-unavailable",
@@ -396,9 +390,33 @@
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
+    "id": "/pl:shop-invoice-busy",
+    "label": "/pl shop-invoice-busy",
+    "visual": "state-pl-shop-invoice-busy",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/pl:shop-invoice-limited",
+    "label": "/pl shop-invoice-limited",
+    "visual": "state-pl-shop-invoice-limited",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/pl:shop-too-late",
+    "label": "/pl shop-too-late",
+    "visual": "state-pl-shop-too-late",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
     "id": "/pl:shop-invoice-loading",
     "label": "/pl shop-invoice-loading",
     "visual": "state-pl-shop-invoice-loading",
+    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  },
+  {
+    "id": "/pl:shop-checking",
+    "label": "/pl shop-checking",
+    "visual": "state-pl-shop-checking",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {
@@ -441,12 +459,6 @@
     "id": "/pl:start-failed",
     "label": "/pl start-failed",
     "visual": "state-pl-start-failed",
-    "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
-  },
-  {
-    "id": "/pl:start-waiting",
-    "label": "/pl start-waiting",
-    "visual": "state-pl-start-waiting",
     "combos": ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
   },
   {

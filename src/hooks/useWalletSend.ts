@@ -498,6 +498,7 @@ function visualState(name: string | null): WalletSendState | null {
         ownShop: 'shop',
       },
       request: {
+        id: 'shop',
         callback: 'https://21.gifts/lnurlp/cb/shop',
         quoteId: 'quote',
         quoteExpiresAt: '2999-01-01T00:00:00.000Z',
@@ -506,7 +507,7 @@ function visualState(name: string | null): WalletSendState | null {
         priceAmount: '0.00007',
         methods: [],
         displayName: ocpMerchant,
-        metadata: null,
+        metadata: '[]',
       },
       chargeFigure: { code: 'USD', amount: '7.00' },
     },
