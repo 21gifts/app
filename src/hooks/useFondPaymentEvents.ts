@@ -2,10 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fxSpotSchema, type FxSpot } from '@/lib/api-types';
-
-/** First pause before a connection the browser gave up is opened again; it doubles up to the longest one. */
-const REOPEN_MS = 1_000;
-const LONGEST_REOPEN_MS = 60_000;
+import { openEventStream } from '@/lib/event-stream';
 
 /**
  * How current the shown payments are: the api compares them with their source
@@ -59,9 +56,7 @@ function freshnessOf(state: ConnectionState): FondPaymentsFreshness {
  * once. `refresh` runs for each reported change and when that comparison ends,
  * so a new connection also brings what was missed while the old one was broken.
  * The result of a read counts only for the connection it started on, and only
- * until a newer read has one. The browser reconnects by itself after a break; a
- * connection it gives up (another status than 200) is opened again here until one
- * works, after pauses that grow to a minute.
+ * until a newer read has one. A broken connection comes back by itself (`openEventStream`).
  *
  * The same connection brings the price of 1 BTC, on opening and with each new
  * one. It says nothing about the payments, so it reads none and leaves the
@@ -88,9 +83,6 @@ export function useFondPaymentEvents(
   }, [refresh, onPrice]);
 
   useEffect(() => {
-    let source: EventSource;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let pause = REOPEN_MS;
     let state = { ...NOTHING_REPORTED };
     const restart = (broken: boolean): void => {
       state = { ...NOTHING_REPORTED, broken };
@@ -111,38 +103,28 @@ export function useFondPaymentEvents(
         () => end('failed'),
       );
     };
-    const open = (): void => {
-      const connection = new EventSource(`/fonds/${encodeURIComponent(username)}/payments/events`);
-      source = connection;
-      connection.addEventListener('open', () => {
-        pause = REOPEN_MS;
-        restart(false);
-      });
-      connection.addEventListener('payments', read);
-      connection.addEventListener('compared', (event) => {
-        const { ok } = JSON.parse(event.data as string) as { ok: boolean };
-        state.broken = !ok;
-        state.comparedFrom = state.reads + 1;
-        read();
-      });
-      connection.addEventListener('price', (event) => {
-        latestOnPrice.current?.(fxSpotSchema.parse(JSON.parse(event.data as string)));
-      });
-      connection.addEventListener('error', () => {
-        restart(true);
-        if (connection.readyState === EventSource.CLOSED) {
-          timer = setTimeout(open, pause);
-          pause = Math.min(pause * 2, LONGEST_REOPEN_MS);
-        }
-      });
-    };
     restart(false);
-    open();
+    const close = openEventStream(
+      `/fonds/${encodeURIComponent(username)}/payments/events`,
+      (connection) => {
+        connection.addEventListener('open', () => restart(false));
+        connection.addEventListener('payments', read);
+        connection.addEventListener('compared', (event) => {
+          const { ok } = JSON.parse(event.data as string) as { ok: boolean };
+          state.broken = !ok;
+          state.comparedFrom = state.reads + 1;
+          read();
+        });
+        connection.addEventListener('price', (event) => {
+          latestOnPrice.current?.(fxSpotSchema.parse(JSON.parse(event.data as string)));
+        });
+        connection.addEventListener('error', () => restart(true));
+      },
+    );
     return () => {
       // A read that ends later no longer counts.
       state = { ...NOTHING_REPORTED };
-      source.close();
-      clearTimeout(timer);
+      close();
     };
   }, [attempt, username]);
 

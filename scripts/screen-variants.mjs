@@ -501,10 +501,24 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/pl',
+    id: 'charge-passed',
+    image: 'pl-charge-passed.png',
+    visual: 'state-pl-charge-passed',
+    needle: 'Checking the payment…',
+  },
+  {
+    route: '/pl',
     id: 'shop',
     image: 'pl-shop.png',
     visual: 'state-pl-shop',
-    needle: 'scan the sticker with an OpenCryptoPay wallet',
+    needle: 'To pay with Spark, USDT, or USDC, scan the sticker',
+  },
+  {
+    route: '/pl',
+    id: 'shop-lightning-unavailable',
+    image: 'pl-shop-lightning-unavailable.png',
+    visual: 'state-pl-shop-lightning-unavailable',
+    needle: 'A Bitcoin invoice is not available for this payment right now.',
   },
   {
     route: '/pl',
@@ -522,10 +536,38 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/pl',
+    id: 'shop-invoice-busy',
+    image: 'pl-shop-invoice-busy.png',
+    visual: 'state-pl-shop-invoice-busy',
+    needle: 'A payment may already be on its way. Wait a moment, then try again.',
+  },
+  {
+    route: '/pl',
+    id: 'shop-invoice-limited',
+    image: 'pl-shop-invoice-limited.png',
+    visual: 'state-pl-shop-invoice-limited',
+    needle: 'Too many attempts. Wait a moment, then try again.',
+  },
+  {
+    route: '/pl',
+    id: 'shop-too-late',
+    image: 'pl-shop-too-late.png',
+    visual: 'state-pl-shop-too-late',
+    needle: 'Not enough time is left for this payment. A new one is needed.',
+  },
+  {
+    route: '/pl',
     id: 'shop-invoice-loading',
     image: 'pl-shop-invoice-loading.png',
     visual: 'state-pl-shop-invoice-loading',
     needle: 'Waiting for payment…',
+  },
+  {
+    route: '/pl',
+    id: 'shop-checking',
+    image: 'pl-shop-checking.png',
+    visual: 'state-pl-shop-checking',
+    needle: 'Checking the payment…',
   },
   {
     route: '/pl',
@@ -557,6 +599,13 @@ export const SCREEN_VARIANTS = [
   },
   {
     route: '/pl',
+    id: 'on-its-way-checking',
+    image: 'pl-on-its-way-checking.png',
+    visual: 'state-pl-on-its-way-checking',
+    needle: 'Checking the payment…',
+  },
+  {
+    route: '/pl',
     id: 'paid',
     image: 'pl-paid.png',
     visual: 'state-pl-paid',
@@ -575,13 +624,6 @@ export const SCREEN_VARIANTS = [
     image: 'pl-start-failed.png',
     visual: 'state-pl-start-failed',
     needle: 'This payment could not be started. Try again.',
-  },
-  {
-    route: '/pl',
-    id: 'start-waiting',
-    image: 'pl-start-waiting.png',
-    visual: 'state-pl-start-waiting',
-    needle: "shotScreen(page, 'state-pl-start-waiting')",
   },
   {
     route: '/pl',

@@ -4,8 +4,9 @@
  * that use them is 2026-09-24T12:00:00Z.
  */
 import type { Page, Route } from '@playwright/test';
+import { shopInvoice } from '../src/__tests__/shop-invoice';
 
-/** `POST /pay/:username/payment` without stablecoin rows: the page mints as before. */
+/** `POST /pay/:username/payment` without a shop payment: the page mints the entered amount. */
 export async function fulfillStablecoinUnavailable(route: Route): Promise<void> {
   await route.fulfill({
     status: 503,
@@ -20,27 +21,52 @@ export async function fulfillStablecoinUnavailable(route: Route): Promise<void> 
 /** Sats of the till's charge on `GET /pay/ada`. */
 const TILL_SATS = 238_093;
 
-/** The stablecoin entries of the till's quote (`TILL_SATS`) in `transferAmounts`. */
-const STABLECOIN_AMOUNTS = [
-  {
-    method: 'Polygon',
-    minFee: 36,
-    assets: [
-      { asset: 'USDT', amount: '238.21' },
-      { asset: 'USDC', amount: '238.2' },
-    ],
-    available: true,
-  },
-  {
-    method: 'Arbitrum',
-    minFee: 12,
-    assets: [{ asset: 'USDT', amount: '238.19' }],
-    available: true,
-  },
+/** The string the shop's invoices commit to. */
+const METADATA = '[["text/plain","Ada Lovelace"]]';
+
+/** End of the shop payment's window, of its quote, and of its invoice. */
+const WINDOW_END = '2026-09-24T12:05:00.000Z';
+
+/** With less time than this left the callback gives out no details (`SHOP_V2_MIN_VALIDITY_MS`). */
+const DETAIL_MIN_VALIDITY_MS = 30_000;
+
+/** The chains of a pay request; each takes USDT and USDC. */
+const STABLECOIN_CHAINS = [
+  'Ethereum',
+  'Arbitrum',
+  'Optimism',
+  'Polygon',
+  'Base',
+  'BinanceSmartChain',
 ];
 
-/** The stub's price of one bitcoin in USD, the suite's spot rate (`100000.00`). */
-const USD_PER_BTC = 100_000;
+/** `methods` of a pay request: names and assets, without an amount. */
+function payMethods(options: { lightning: boolean; lightningOnly: boolean }): object[] {
+  const entry = (method: string, assets: string[], available = true): object => ({
+    method,
+    available,
+    assets: assets.map((asset) => ({ asset })),
+  });
+  return [
+    entry('Lightning', ['BTC'], options.lightning),
+    ...(options.lightningOnly
+      ? []
+      : [
+          entry('Spark', ['BTC']),
+          ...STABLECOIN_CHAINS.map((chain) => entry(chain, ['USDT', 'USDC'])),
+        ]),
+  ];
+}
+
+/** An OpenCryptoPay error answer; the callback is on another origin, so it carries CORS. */
+async function fulfillOcpError(route: Route, status: number, code: string): Promise<void> {
+  await route.fulfill({
+    status,
+    contentType: 'application/json',
+    headers: { 'access-control-allow-origin': '*' },
+    body: JSON.stringify({ version: 2, status: 'ERROR', code, reason: code }),
+  });
+}
 
 /**
  * A whole-sat amount in BTC as the api writes it: eight decimals, then trailing zeros and a
@@ -51,35 +77,89 @@ function btcAmount(sats: number): string {
 }
 
 /**
- * The stablecoin entries of a payer's amount: every method and asset of `STABLECOIN_AMOUNTS`
- * for the sats' USD value at `USD_PER_BTC`, with six decimals at most and no trailing zero
- * (`12500` → `12.5`, `21` → `0.021`).
+ * The BOLT11 of the stubbed shop payment: for `sats`, committing to the pay link's metadata.
+ *
+ * @param sats - Whole sats: the till's 238'093, or what the payer entered.
  */
-function stablecoinAmounts(sats: number): typeof STABLECOIN_AMOUNTS {
-  const usd = ((sats * USD_PER_BTC) / 100_000_000).toFixed(6).replace(/\.?0+$/, '');
-  return STABLECOIN_AMOUNTS.map((entry) => ({
-    ...entry,
-    assets: entry.assets.map((asset) => ({ ...asset, amount: usd })),
-  }));
+export function shopPaymentInvoice(sats: number): string {
+  return shopInvoice(sats, METADATA);
 }
 
-/** The BOLT11 of a shop payment for `sats`, its amount in nano-bitcoin as BOLT11 writes it. */
-function shopInvoice(sats: number): string {
-  return `lnbc${sats * 10}n1shop`;
+/** The pay link of `ada`, whatever its query (`?version=2` with `timeout=0`, or 10 when held). */
+function isAdaPayLink(url: URL): boolean {
+  return url.pathname === '/.well-known/lnurlp/ada';
 }
 
-/** One answer of `GET /lnurlp/wait/:payment`. */
-export interface ShopWaitAnswer {
+/** One state of the payment, as `GET /lnurlp/events/:username` tells it. */
+export interface ShopPaymentTurn {
   status: string;
   paymentStatus: string;
-  /**
-   * When the status changes to this entry, on the page's clock. Until then the api holds a
-   * read whose `since` is the previous entry's status; without it the change is already there.
-   */
+  /** Whether the api still compares the state with its sources (`false` when left out). */
+  comparing?: boolean;
+  /** When the payment gets this state, on the page's clock. */
   at?: string;
 }
 
-/** How often a held wait read looks at the page's clock again, in real time. */
+/** Header of a stubbed event answer that another state follows. */
+const MORE_TURNS = 'x-stub-more-turns';
+
+/**
+ * Lets the page's connection for payment events stand from one stubbed answer to the next.
+ *
+ * A route can only answer a request as a whole, and the browser takes the end of that answer for
+ * a break of the connection, after which the page offers nothing. So these connections fetch one
+ * answer after the other and hand on its events; any other status than 200 ends them, as in the
+ * browser.
+ *
+ * @param page - The page; its next document has the connections.
+ */
+async function keepPaymentEventsOpen(page: Page): Promise<void> {
+  await page.addInitScript((moreTurns) => {
+    const connect = (url: string): object => {
+      const ended = new AbortController();
+      const stream: EventTarget & { url: string; readyState: number; close: () => void } =
+        Object.assign(new EventTarget(), {
+          url,
+          readyState: 1,
+          close: () => {
+            stream.readyState = 2;
+            ended.abort();
+          },
+        });
+      const listen = async (): Promise<void> => {
+        for (let isMore = true; isMore;) {
+          const answer = await fetch(url, { signal: ended.signal });
+          if (answer.status !== 200) {
+            throw new Error(`${answer.status}`);
+          }
+          isMore = answer.headers.has(moreTurns);
+          for (const message of (await answer.text()).split('\n\n')) {
+            const type = /^event: (.*)$/m.exec(message)?.[1];
+            const data = /^data: (.*)$/m.exec(message)?.[1];
+            if (type !== undefined) {
+              stream.dispatchEvent(new MessageEvent(type, { data }));
+            }
+          }
+        }
+      };
+      listen().catch(() => {
+        if (!ended.signal.aborted) {
+          stream.readyState = 2;
+          stream.dispatchEvent(new Event('error'));
+        }
+      });
+      return stream;
+    };
+    window.EventSource = new Proxy(window.EventSource, {
+      construct: (browser, args: [string]) =>
+        String(args[0]).includes('/lnurlp/events/')
+          ? connect(String(args[0]))
+          : (Reflect.construct(browser, args) as object),
+    });
+  }, MORE_TURNS);
+}
+
+/** How often a connection that waits for a state looks at the page's clock again, in real time. */
 const HELD_READ_CHECK_MS = 50;
 
 /**
@@ -109,8 +189,11 @@ async function pageReaches(page: Page, at: number): Promise<boolean> {
  */
 export type ShopPostAnswer = 'opened' | 'hang' | 400 | 409 | 502 | 503;
 
-/** One scripted answer of the pay link: an open amount, the plain request, or 503. */
-export type ShopPayLinkAnswer = 'payment' | 'plain' | 'error';
+/**
+ * One scripted answer of the pay link: the open amount, no pending payment, 503, or a read the
+ * api still holds because the till's payment is opening.
+ */
+export type ShopPayLinkAnswer = 'payment' | 'none' | 'error' | 'hang';
 
 /** Never settles, as a request the server holds or never answers. */
 function never(): Promise<void> {
@@ -128,9 +211,6 @@ function postErrorBody(status: Exclude<ShopPostAnswer, 'opened' | 'hang'>): obje
   return status === 400 ? { error: 'Enter a whole number of sats' } : {};
 }
 
-/** Lifetime of a stubbed quote; the first one expires at 12:01:30 on the suite clock. */
-const QUOTE_LIFETIME_MS = 90_000;
-
 /** The page's own clock (`page.clock`), which the route handlers cannot read directly. */
 async function pageNow(page: Page): Promise<number> {
   return page.evaluate(() => Date.now());
@@ -144,65 +224,66 @@ async function pageNow(page: Page): Promise<number> {
  * - `POST /pay/ada/payment` answers `posts` in turn (the last one repeated):
  *   `opened` is `{ payment: 'p1', expiresAt }`; 409 `payment_open` is the
  *   default with `charge`, and it opens the till for the next `GET /pay/ada`.
- * - The pay link is the OpenCryptoPay pay request (with stablecoin lines, or
- *   Lightning only) for the till's 238'093 sats, or, once an `opened` answer
- *   came, for the `amountSats` of that post, as the api builds it: the
- *   Lightning entry and `requestedAmount` are those sats in BTC,
- *   `minSendable` and `maxSendable` those sats times 1000, and every
- *   stablecoin line their USD value at 100'000 USD per bitcoin (12'500 sats
- *   are `12.5`). Its quote stays the same until its expiration on the
- *   page's clock, then one new quote id with the same `quote.payment` lasts
- *   another 90 s. After a 503 `stablecoin_unavailable` or another non-409 4xx
- *   it is the plain Lightning request, and the mint answers today's invoice.
- * - The callback answers `{ pr }` only for `method=Lightning&asset=BTC` and the
- *   current or previous quote whose expiration has not passed, 404 for any
- *   other quote, and 400 otherwise. `pr` names the pay link's sats
- *   (`lnbc2380930n1shop` for the till, `lnbc210n1shop` for 21 sats).
- * - `GET /lnurlp/wait/p1` answers the current entry of `waits`; a `since` equal
- *   to its `paymentStatus` moves to the next entry, held until the page's clock
- *   reaches that entry's `at`.
+ * - The pay link is the OpenCryptoPay pay request for the till's 238'093 sats,
+ *   or, once an `opened` answer came, for the `amountSats` of that post. It
+ *   names Lightning, Spark, and USDT and USDC on six chains without amounts
+ *   (`lightningOnly`: Lightning alone), and its quote `q1` ends with the
+ *   payment's window at 12:05. After a 503 `stablecoin_unavailable` or another
+ *   non-409 4xx it is 404 `NO_PENDING_PAYMENT`, and the mint answers.
+ * - The callback answers the Lightning transaction details only for
+ *   `version=2&quote=q1&method=Lightning&asset=BTC` until 30 s before 12:05, and
+ *   an error with its `code` otherwise (`PAYMENT_NOT_PENDING` in those last 30 s,
+ *   `QUOTE_EXPIRED` after them). Its invoice is `shopPaymentInvoice` for the pay
+ *   link's sats and ends at 12:05.
+ * - `chargeFiat` is the pair typed at the till, such as PHP `12.00`: the charge
+ *   carries it, and the pay link's price is that figure instead of bitcoin.
+ * - `lightningUnavailable` marks Lightning as not available.
+ * - `GET /lnurlp/events/ada` tells the state of p1 for the charge or the payment it
+ *   is asked for: the first of `turns` at once, and each further one once the
+ *   page's clock reaches its `at`, over a connection that stands. Without `turns`
+ *   the one state is `status`, `paymentStatus`, and `comparing`. It tells nothing
+ *   for a till whose pay link is scripted without a payment, unless a state is given.
+ * - `browserEvents` leaves that connection to the browser, which takes the end of
+ *   each answer for a break.
  * - `payLinks` scripts the pay-link reads in turn (the last one repeated):
- *   `payment` is the OpenCryptoPay request above, `plain` the plain Lightning
- *   request, and `error` a 503; without it the reads follow the rules above.
- * - `payLinkFails` answers every pay-link read with 503, and `detailFails`
- *   every Lightning detail; `detailHangs` never answers the Lightning detail.
- *   `openedWithoutWindow` opens the payment without `expiresAt`, so the page
- *   has no window time to show.
- * - `lightningAsNumber` writes the Lightning entry's BTC amount as a JSON
- *   number in plain notation, like `requestedAmount` (`0.00000021` for 21
- *   sats, which `JSON.parse` reads as `2.1e-7`).
- * - `GET /lnurlp/wait/p1` with a `since` equal to the last entry's
- *   `paymentStatus` is held and never answered, as the api holds it while the
- *   status is unchanged.
- * - Otherwise a mint answers 500, because a shop payment, or a repeat whose
- *   outcome stayed unknown, is never minted.
+ *   `payment` is the pay request above, `none` is `NO_PENDING_PAYMENT`, `error`
+ *   a 503, and `hang` a read that is never answered; without it the reads
+ *   follow the rules above.
+ * - `detailFails` answers every Lightning detail with that error code;
+ *   `detailHangs` never answers it.
+ * - Otherwise a mint answers 500, because a shop payment, a till charge, or a
+ *   start whose outcome stayed unknown is never minted.
  */
 export async function stubShopPayment(
   page: Page,
   options: {
     paymentStatus?: string;
     status?: string;
+    comparing?: boolean;
+    browserEvents?: boolean;
     charge?: boolean;
+    chargeFiat?: { code: string; amount: string };
     payLinkPayment?: string;
     posts?: ShopPostAnswer[];
     lightningOnly?: boolean;
-    waits?: ShopWaitAnswer[];
-    payLinkFails?: boolean;
+    turns?: ShopPaymentTurn[];
     payLinks?: ShopPayLinkAnswer[];
-    detailFails?: boolean;
+    detailFails?: 'INTERNAL_ERROR' | 'TEMPORARILY_UNAVAILABLE' | 'RATE_LIMITED';
     detailHangs?: boolean;
-    openedWithoutWindow?: boolean;
-    lightningAsNumber?: boolean;
+    lightningUnavailable?: boolean;
   },
 ): Promise<void> {
+  if (options.browserEvents !== true) {
+    await keepPaymentEventsOpen(page);
+  }
   const posts = options.posts ?? [options.charge === true ? 409 : 'opened'];
   let post = 0;
   let till = options.charge === true;
   // The sats of the most recent `opened` post: from then on the pay link is that payer's amount.
   let openedSats: number | null = null;
   // A 503 `stablecoin_unavailable` or another non-409 4xx opens no shop payment: the pay
-  // link stays the plain Lightning request and the page mints as today.
-  let plain = false;
+  // link names none and the page mints the entered amount.
+  let refused = false;
   await page.route(
     (url) => new URL(url).pathname.startsWith('/pay/'),
     async (route) => {
@@ -220,11 +301,7 @@ export async function stubShopPayment(
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
-            body: JSON.stringify(
-              options.openedWithoutWindow === true
-                ? { payment: 'p1' }
-                : { payment: 'p1', expiresAt: '2026-09-24T12:05:00.000Z' },
-            ),
+            body: JSON.stringify({ payment: 'p1', expiresAt: WINDOW_END }),
           });
           return;
         }
@@ -232,7 +309,7 @@ export async function stubShopPayment(
           till = true;
         }
         if (answer === 400 || answer === 503) {
-          plain = true;
+          refused = true;
         }
         await route.fulfill({
           status: answer,
@@ -242,8 +319,8 @@ export async function stubShopPayment(
         return;
       }
       if (url.includes('/invoice')) {
-        if (!plain) {
-          // A tripwire: a shop payment, or a repeat whose outcome stayed unknown, never mints.
+        if (!refused || till) {
+          // A tripwire: a shop payment or a till charge is never minted.
           await route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
           return;
         }
@@ -251,7 +328,11 @@ export async function stubShopPayment(
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ pr: 'lnbc210n1plain', amountSats: body.amountSats ?? 0 }),
+          body: JSON.stringify({
+            pr: 'lnbc210n1minted',
+            amountSats: body.amountSats ?? 0,
+            charge: null,
+          }),
         });
         return;
       }
@@ -263,82 +344,58 @@ export async function stubShopPayment(
           username: 'ada',
           minSats: till ? TILL_SATS : 1,
           maxSats: till ? TILL_SATS : 100000000,
-          charge: till ? { amountSats: TILL_SATS, expiresAt: '2026-09-24T12:05:00.000Z' } : null,
+          charge: till
+            ? {
+                id: 'chg-1',
+                amountSats: TILL_SATS,
+                expiresAt: WINDOW_END,
+                amountCurrency: options.chargeFiat?.code ?? null,
+                amount: options.chargeFiat?.amount ?? null,
+              }
+            : null,
         }),
       });
     },
   );
-  const issued: { id: string; expiration: number }[] = [];
   let payLinkRead = 0;
-  await page.route('**/.well-known/lnurlp/ada', async (route) => {
-    const scripted =
-      options.payLinks === undefined
-        ? undefined
-        : options.payLinks[Math.min(payLinkRead, options.payLinks.length - 1)];
+  await page.route(isAdaPayLink, async (route) => {
+    const scripted = options.payLinks?.[Math.min(payLinkRead, options.payLinks.length - 1)];
     payLinkRead += 1;
-    if (options.payLinkFails === true || scripted === 'error') {
+    if (scripted === 'hang') {
+      await never();
+      return;
+    }
+    if (scripted === 'error') {
       await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
       return;
     }
-    if (scripted === 'plain' || (scripted === undefined && plain)) {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          tag: 'payRequest',
-          callback: 'https://21.gifts/lnurlp/ada/invoice',
-          minSendable: 1_000,
-          maxSendable: 100_000_000_000,
-          metadata: '[["text/plain","Ada Lovelace"]]',
-        }),
-      });
+    if (scripted === 'none' || (scripted === undefined && refused)) {
+      await fulfillOcpError(route, 404, 'NO_PENDING_PAYMENT');
       return;
     }
-    const now = await pageNow(page);
-    const current = issued.at(-1);
-    if (current === undefined) {
-      const first = Date.parse('2026-09-24T12:01:30.000Z');
-      issued.push({ id: 'q1', expiration: first > now ? first : now + QUOTE_LIFETIME_MS });
-    } else if (current.expiration <= now) {
-      // The quote is replaced once its expiration has passed, and not before.
-      issued.push({ id: `q${issued.length + 1}`, expiration: now + QUOTE_LIFETIME_MS });
-    }
-    const quote = issued.at(-1) ?? { id: 'q1', expiration: 0 };
-    const sats = openedSats ?? TILL_SATS;
-    const stablecoins = openedSats === null ? STABLECOIN_AMOUNTS : stablecoinAmounts(openedSats);
-    const body = JSON.stringify({
-      tag: 'payRequest',
-      callback: 'https://21.gifts/lnurlp/cb/ada',
-      minSendable: sats * 1000,
-      maxSendable: sats * 1000,
-      standard: 'OpenCryptoPay',
-      possibleStandards: ['OpenCryptoPay'],
-      quote: {
-        id: quote.id,
-        expiration: new Date(quote.expiration).toISOString(),
-        payment: options.payLinkPayment ?? 'p1',
-      },
-      requestedAmount: { asset: 'BTC', amount: '<requested>' },
-      transferAmounts: [
-        {
-          method: 'Lightning',
-          minFee: 0,
-          assets: [{ asset: 'BTC', amount: '<lightning>' }],
-          available: true,
-        },
-        ...(options.lightningOnly === true ? [] : stablecoins),
-      ],
-    });
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      // `requestedAmount.amount` is a JSON number in plain notation, never `2.1e-7`.
-      body: body
-        .replace('"<requested>"', btcAmount(sats))
-        .replace(
-          '"<lightning>"',
-          options.lightningAsNumber === true ? btcAmount(sats) : `"${btcAmount(sats)}"`,
-        ),
+      body: JSON.stringify({
+        version: 2,
+        id: 'ada',
+        tag: 'payRequest',
+        callback: 'https://21.gifts/lnurlp/cb/ada',
+        metadata: METADATA,
+        quote: { id: 'q1', expiration: WINDOW_END, payment: options.payLinkPayment ?? 'p1' },
+        requestedAmount:
+          options.chargeFiat !== undefined && openedSats === null
+            ? {
+                asset: options.chargeFiat.code,
+                amount: options.chargeFiat.amount.replace(/\.?0+$/, ''),
+                typedAmount: options.chargeFiat.amount,
+              }
+            : { asset: 'BTC', amount: btcAmount(openedSats ?? TILL_SATS) },
+        methods: payMethods({
+          lightning: options.lightningUnavailable !== true,
+          lightningOnly: options.lightningOnly === true,
+        }),
+      }),
     });
   });
   await page.route(
@@ -348,72 +405,81 @@ export async function stubShopPayment(
         await never();
         return;
       }
-      const query = new URL(route.request().url()).searchParams;
-      const id = query.get('quote');
-      const lightning = query.get('method') === 'Lightning' && query.get('asset') === 'BTC';
-      // The current or the previous quote, while its own expiration has not passed.
-      const now = await pageNow(page);
-      const known = issued.slice(-2).some((quote) => quote.id === id && quote.expiration > now);
-      const status =
-        options.detailFails === true ? 503 : id === null || !lightning ? 400 : known ? 200 : 404;
+      if (options.detailFails !== undefined) {
+        const status = options.detailFails === 'INTERNAL_ERROR' ? 500 : 503;
+        await fulfillOcpError(route, status, options.detailFails);
+        return;
+      }
+      const { search } = new URL(route.request().url());
+      if (search !== '?version=2&quote=q1&method=Lightning&asset=BTC') {
+        await fulfillOcpError(route, 400, 'METHOD_UNAVAILABLE');
+        return;
+      }
+      const left = Date.parse(WINDOW_END) - (await pageNow(page));
+      if (left < DETAIL_MIN_VALIDITY_MS) {
+        await fulfillOcpError(route, 404, left > 0 ? 'PAYMENT_NOT_PENDING' : 'QUOTE_EXPIRED');
+        return;
+      }
+      const sats = openedSats ?? TILL_SATS;
       await route.fulfill({
-        status,
+        status: 200,
         contentType: 'application/json',
         headers: { 'access-control-allow-origin': '*' },
-        body: JSON.stringify(
-          status === 200
-            ? { pr: shopInvoice(openedSats ?? TILL_SATS) }
-            : {
-                status: 'ERROR',
-                reason: status === 404 ? 'Quote expired' : 'That payment is not offered',
-              },
-        ),
+        body: JSON.stringify({
+          version: 2,
+          method: 'Lightning',
+          asset: 'BTC',
+          amount: btcAmount(sats),
+          expiryDate: WINDOW_END,
+          pr: shopPaymentInvoice(sats),
+        }),
       });
     },
   );
-  const waits = options.waits ?? [
-    { status: options.status ?? 'Pending', paymentStatus: options.paymentStatus ?? 'open' },
+  const turns: ShopPaymentTurn[] = options.turns ?? [
+    {
+      status: options.status ?? 'Pending',
+      paymentStatus: options.paymentStatus ?? 'open',
+      comparing: options.comparing === true,
+    },
   ];
-  let wait = 0;
-  await page.route('**/lnurlp/wait/p1**', async (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    if (since !== null && since === waits[wait]?.paymentStatus) {
-      if (wait === waits.length - 1) {
-        // The status is unchanged: the api holds the read, and the page asks only once.
+  const isUntold =
+    options.charge === true &&
+    options.turns === undefined &&
+    options.paymentStatus === undefined &&
+    options.payLinks !== undefined &&
+    options.payLinks[0] !== 'payment';
+  let turn = 0;
+  await page.route(
+    (url) => url.pathname === '/lnurlp/events/ada',
+    async (route) => {
+      const state = turns[turn];
+      if (isUntold || state === undefined) {
+        // The api has nothing to tell and keeps the connection open.
         await never();
         return;
       }
-      const at = waits[wait + 1]?.at;
-      // The api holds the read while the status is unchanged, until the change at `at`.
-      if (at !== undefined && !(await pageReaches(page, Date.parse(at)))) {
+      turn += 1;
+      if (state.at !== undefined && !(await pageReaches(page, Date.parse(state.at)))) {
         return;
       }
-      wait += 1;
-    }
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ ...waits[wait], invoiceExpiresAt: '2026-09-24T12:17:00.000Z' }),
-    });
-  });
-}
-
-/**
- * Pay link `ada` as the plain Lightning pay request (no shop payment), so an
- * open till mints its amount as before.
- */
-export async function stubPlainPayLink(page: Page): Promise<void> {
-  await page.route('**/.well-known/lnurlp/ada', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        tag: 'payRequest',
-        callback: 'https://21.gifts/lnurlp/ada/invoice',
-        minSendable: 238_093_000,
-        maxSendable: 238_093_000,
-        metadata: '[["text/plain","Ada Lovelace"]]',
-      }),
-    });
-  });
+      const data = {
+        payment: 'p1',
+        charge: new URL(route.request().url()).searchParams.get('charge'),
+        amountSats: openedSats ?? TILL_SATS,
+        status: state.status,
+        paymentStatus: state.paymentStatus,
+        comparing: state.comparing === true,
+      };
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        headers: {
+          'cache-control': 'no-store',
+          ...(turn < turns.length ? { [MORE_TURNS]: 'yes' } : {}),
+        },
+        body: `retry: 10\n\nevent: payment\ndata: ${JSON.stringify(data)}\n\n`,
+      });
+    },
+  );
 }
