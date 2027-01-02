@@ -38,10 +38,11 @@ This rule binds every change in this repository. Nothing is exempt from it witho
 **What this means in this repository.** This repository is the web app. It does not meet the rule everywhere today, and
 each place where it does not is a defect under point 8; the handbook marks the main ones with a **Defect** line.
 
-- **The 21.gifts API.** It offers the app no event stream yet; it only holds some payment and message requests open.
+- **The 21.gifts API.** It offers the app one event stream so far, for the payments of the public Fond
+  (`GET /fond/payments/events`, server-sent events); beyond that it only holds some payment and message requests open.
   The app therefore reads new posts, messages, loan states and other changes by timer, or only once when a screen
   opens. That is a defect. The API must push these events to the app through a connection that stays open, as points 2
-  and 5 demand. The kind of connection is not decided yet. An event that is missing has to be added in
+  and 5 demand. The kind of connection for them is not decided yet. An event that is missing has to be added in
   [`21gifts/api`](https://github.com/21gifts/api); neither a timer in the app nor a stream from another service is a
   substitute.
 - **Held requests.** A request the API holds open counts as an event path only when the event itself releases it. A
@@ -425,6 +426,7 @@ app/
 │   │   ├── useAccountTotals.ts  # Profile given/received totals
 │   │   ├── useHydrateSession.ts # Restore or hold back a stored session until its wallet is open
 │   │   ├── useSpotRate.ts       # Current BTC price for live fiat amounts
+│   │   ├── useFondSpotRate.ts   # The same price for the public Fond page, from its event connection, by no timer
 │   │   ├── usePasskeyLogin.ts   # Register / authenticate / claim
 │   │   ├── useUnreadCount.ts    # Menu badge unread
 │   │   ├── useWallet.ts         # /wallet balance status, receive availability, and retry
@@ -846,7 +848,7 @@ Every place that shows a bitcoin amount also shows one fiat figure. A stored str
 
 Signed in, the code is the currency stored for that person. `useFiatPreference` is that code: a profile choice they already stored wins. Signed out, there is no profile currency, so the code is the one implied by the UI language (`defaultFiatForLocale`: German CHF, English USD, Spanish EUR, Filipino PHP).
 
-The figure on a committed amount is the fiat string fixed when that amount was created, as [docs/fiat-amounts.md](docs/fiat-amounts.md) requires. A till charge shows the currency the operator typed to the shop and to the payer. Typing 12.00 shows 12.00 on both sides, never 12.01 or 11.99. The payer's display currency does not replace that figure. A typed amount is that exact string in the currency that was typed. It is never derived again from sats. A missing or null stored field is not written back and is not filled from a daily close. The fiat shown beside the bitcoin is then the current spot (`useSpotRate`, `GET /fx/spot`). That spot is not stored on the amount. The current spot also turns digits a person is still typing into sats, and it is the fiat counter under AmountEntry while bitcoin is still being typed. That counter is not the stored amount. The statistics pages do not reprice a committed amount from a gift day's close. A fee of ₿0 on the wallet send confirm step shows no fiat, and the **Pay {amount} and post** button on the posting fee shows its amount without fiat. A pay sheet's `WalletPay` slot shows no fee row for a fee of ₿0; a fee above ₿0 keeps the fiat fixed for that payment. Replacing a typed or frozen fiat figure with a recomputed one is an undeclared deviation. Reviewers follow `REVIEW.md`.
+The figure on a committed amount is the fiat string fixed when that amount was created, as [docs/fiat-amounts.md](docs/fiat-amounts.md) requires. A till charge shows the currency the operator typed to the shop and to the payer. Typing 12.00 shows 12.00 on both sides, never 12.01 or 11.99. The payer's display currency does not replace that figure. A typed amount is that exact string in the currency that was typed. It is never derived again from sats. A missing or null stored field is not written back and is not filled from a daily close. The fiat shown beside the bitcoin is then the current spot (`useSpotRate`, on the public Fond page `useFondSpotRate`, `GET /fx/spot`). That spot is not stored on the amount. The current spot also turns digits a person is still typing into sats, and it is the fiat counter under AmountEntry while bitcoin is still being typed. That counter is not the stored amount. The statistics pages do not reprice a committed amount from a gift day's close. A fee of ₿0 on the wallet send confirm step shows no fiat, and the **Pay {amount} and post** button on the posting fee shows its amount without fiat. A pay sheet's `WalletPay` slot shows no fee row for a fee of ₿0; a fee above ₿0 keeps the fiat fixed for that payment. Replacing a typed or frozen fiat figure with a recomputed one is an undeclared deviation. Reviewers follow `REVIEW.md`.
 
 ### Payment QR vs wallet links (hard requirement)
 
@@ -1048,10 +1050,8 @@ in a new browser profile against the mock api and takes the largest contentful p
 of the navigation. The first asked handler and the first asked page go once unmeasured before, so no
 value carries the start of the server or of the browser. The time of the network and of the real api
 is not in the values. A page or handler that needs more than a signed-in member and an empty JSON
-body gets its entry in `scripts/response-times/visits.mjs`. An event stream has no whole answer, so this
-measurement does not fit it. That is no reason to leave the stream out
-([hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)): the
-pull request that adds the first one must also teach the scripts how to measure it.
+body gets its entry in `scripts/response-times/visits.mjs`. An event stream has no whole answer: its time
+ends with its first event, which the stand-in sends at once (`events` in the entry).
 
 Both checks take `--due` to print only the names of the due rows. After a new or removed page or
 handler run `node scripts/response-times/update.mjs`, after one of the runs
@@ -1107,7 +1107,8 @@ credential.
   starts with it. Anything else is stopped before it leaves and fails the test:
   another host, a write, an unlisted path, a WebSocket.
 - **Left out on purpose** (`leftOut` in `e2e/fixtures/test-environments.ts`): the
-  map libraries of other hosts and `POST /monitoring`. They are aborted and logged
+  map libraries of other hosts, `POST /monitoring`, and the event stream of the
+  Fond's payments (see **Event streams**). They are aborted and logged
   and fail no test, in the suite as well. `POST /diagnostics` stays refused: a page
   sends it only after an uncaught error, and that fails the test.
 - **`live-topics.json`** lists the areas and groups. Every shared test names its
@@ -1136,14 +1137,14 @@ credential.
   npubs, UUIDs, and short codes are replaced with `[removed]`.
 - **Exit code:** `0` passed, `1` failed, `3` nothing is switched on for the
   environment, so no test ran.
-- **Event streams:** two limits meet them here, and both bind the live check, not the
-  app. The request guard stops every WebSocket, and a server-sent event stream as
-  long as its path is not in `allowed-requests.json`. The wait for `networkidle`
-  may not end while an HTTP response stays open; an open WebSocket does not hold
-  it up. Neither is a reason to leave events out of a public page
+- **Event streams:** the shared tests run without them. The request guard hands on
+  whole answers only, which a stream never has, and `networkidle` does not come
+  while an HTTP response stays open. So a server-sent event stream of a public
+  page belongs in `leftOut`, as that of the Fond's payments does; the page then
+  says that it could not check for news. The specs of the suite outside
+  `e2e/shared/` test the stream itself. The guard stops every WebSocket. None of
+  this is a reason to leave events out of a public page
   ([hard rule on events](#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based)).
-  No page opens a stream of the api today. The pull request that opens the first
-  one there has to adapt what its kind of connection meets.
 
 `e2e/environment-run.spec.ts` proves the run mode and its request guard without a
 running system; `src/__tests__/e2e/live-check.test.ts` checks the versioned files.
@@ -1541,10 +1542,9 @@ Rules:
   fresh), so a spec fails when the policy blocks something the app needs.
   `e2e/csp.spec.ts` fails on any violation a public route reports; a new
   public route belongs in its `PUBLIC_PAGES`. It waits for `networkidle`, which
-  an HTTP response that stays open (server-sent events or a held `fetch`) can
-  keep from being reached and an open WebSocket does not. The pull request that
-  opens the first such HTTP stream on a public page has to check that wait and
-  adapt it where it no longer ends.
+  an HTTP response that stays open (server-sent events or a held `fetch`) keeps
+  from being reached and an open WebSocket does not. A page with such a stream
+  waits for what the stream brings instead, as `/fonds/tondo-fond` does.
 - A CDN or proxy feature that adds a script to the HTML (such as email
   address obfuscation) stays off; that script has no nonce
   ([`docs/csp.md`](docs/csp.md)).
