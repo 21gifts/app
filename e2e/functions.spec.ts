@@ -8271,6 +8271,8 @@ test('Function: useShopPaymentEvents — a reload shows the accepted payment, th
   await stubShopPayment(page, { charge: true });
   await page.goto(`/pl?lightning=${ADA_LNURL}`);
   await expect(page.getByText('Waiting for payment…')).toBeVisible();
+  // The invoice is the last answer of the first load, so no stub is at work when they are replaced.
+  await expect(page.getByRole('button', { name: 'Pay with a Bitcoin wallet app' })).toBeEnabled();
   const connections = recordRequests(page, '/lnurlp/events/ada');
   // The payer paid: the pay link names no payment any more, and the charge is still pending.
   await page.unrouteAll();
@@ -11477,9 +11479,14 @@ test('Function: fetchShopChargeInvoice — GET /pay/shop shows the open charge a
     pr: 'lnbc70u1shopcharge',
     amountSats: 7_000,
     sparkInvoice: 'sparkrt1shopcharge',
+    charge: 'pos-shop',
   });
   const other = await request.post('/pay/shop/invoice', { data: { amountSats: 21 } });
-  expect(await other.json()).toMatchObject({ amountSats: 21, sparkInvoice: null });
+  expect(await other.json()).toMatchObject({
+    amountSats: 21,
+    sparkInvoice: null,
+    charge: 'pos-shop',
+  });
 });
 
 test('Function: fetchMemberSparkInvoice — POST /pay/alice/invoice issues a Spark invoice for the amount entered without a charge', async ({
@@ -11493,6 +11500,7 @@ test('Function: fetchMemberSparkInvoice — POST /pay/alice/invoice issues a Spa
     pr: 'lnbc2100n1alice',
     amountSats: 2_100,
     sparkInvoice: 'sparkrt1alice2100-Thanks',
+    charge: null,
   });
   const plain = await request.post('/pay/alice/invoice', { data: { amountSats: 21 } });
   expect(await plain.json()).toMatchObject({ amountSats: 21, sparkInvoice: 'sparkrt1alice21' });
