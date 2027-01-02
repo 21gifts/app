@@ -18,7 +18,7 @@
 
 - **Purpose:** Proxies the public pay-link card (`name`, `username`, `minSats`, `maxSats`, and `charge`, the shop's pending charge or `null`) from the api.
 - **Errors:** Upstream 404 when the person cannot be paid, 502 when the payee's wallet cannot be resolved.
-- **Used by:** `PayLinkScreen` (when the page loads, before it shows a till's payment whose price is in fiat, and right after a mint), `fetchShopChargeInvoice`.
+- **Used by:** `PayLinkScreen` (when the page loads, once more when the payment it shows is not the one of the till's charge, and right after a mint), `fetchShopChargeInvoice`.
 - **Auth:** none.
 
 ## Endpoint: GET /pay/[username]/charges/[id]
