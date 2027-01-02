@@ -106,16 +106,19 @@ function reachesBackTo(payments: FondPayment[], oldest: FondPayment | null): boo
  * @param props.username - Fond handle whose payments are listed.
  * @param props.rateDay - Current spot, or `null` while there is none.
  * @param props.onRefresh - Reads what else changes with the payments; rejects when that fails.
+ * @param props.onAsk - Reads the spot when the visitor asks for payments (**Show more**, **Try again**).
  * @returns The payments section with loading, empty, error, rows, and paging.
  */
 export function FondPaymentList({
   username,
   rateDay = null,
   onRefresh,
+  onAsk,
 }: {
   username: string;
   rateDay?: FiatRateDay | null;
   onRefresh?: () => Promise<void>;
+  onAsk?: () => void;
 }): ReactElement {
   const { t, locale } = useTranslations();
   const { numberFormat } = useNumberFormat();
@@ -214,6 +217,7 @@ export function FondPaymentList({
     if (nextPageRead.current !== 0) {
       return;
     }
+    onAsk?.();
     nextPageReads.current += 1;
     const read = nextPageReads.current;
     nextPageRead.current = read;
@@ -278,6 +282,7 @@ export function FondPaymentList({
           type="button"
           variant="secondary"
           onClick={() => {
+            onAsk?.();
             setAttempt((n) => n + 1);
           }}
         >

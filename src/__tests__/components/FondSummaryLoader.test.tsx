@@ -13,6 +13,7 @@ vi.mock('@/hooks/useFondSpotRate', () => ({
 
 const list = vi.hoisted(() => ({
   refresh: (): Promise<void> => Promise.resolve(),
+  ask: (): void => undefined,
 }));
 
 vi.mock('@/components/FondPaymentList', () => ({
@@ -20,12 +21,15 @@ vi.mock('@/components/FondPaymentList', () => ({
     username,
     rateDay,
     onRefresh,
+    onAsk,
   }: {
     username: string;
     rateDay: FiatRateDay | null;
     onRefresh: () => Promise<void>;
+    onAsk: () => void;
   }) => {
     list.refresh = onRefresh;
+    list.ask = onAsk;
     return (
       <div data-testid="fond-payment-list" data-usd={rateDay?.usd}>
         {username}
@@ -115,7 +119,7 @@ describe('FondSummaryLoader', () => {
     expect(screen.getByText('$189.00')).toBeTruthy();
   });
 
-  it('gives the payment list the same spot and reads it again with each event', async () => {
+  it('gives the payment list the same spot and reads it again with each event and each asked page', async () => {
     spot.value = { sats: 100_000_000, usd: '100000', chf: null, eur: null, php: null };
     vi.mocked(fetchFondSummary).mockResolvedValue(SUMMARY);
     renderWithLocale(<FondSummaryLoader username="tondo-fond" />);
@@ -123,6 +127,8 @@ describe('FondSummaryLoader', () => {
     expect(spot.refresh).not.toHaveBeenCalled();
     await act(() => list.refresh());
     expect(spot.refresh).toHaveBeenCalledTimes(1);
+    list.ask();
+    expect(spot.refresh).toHaveBeenCalledTimes(2);
   });
 
   it('shows a ₿0 fee with its fiat figure', async () => {
@@ -176,6 +182,7 @@ describe('FondSummaryLoader', () => {
       expect(screen.getByRole('heading', { name: 'tondo-fond' })).toBeTruthy();
     });
     expect(fetchFondSummary).toHaveBeenCalledTimes(2);
+    expect(spot.refresh).toHaveBeenCalledTimes(1);
   });
 
   it('renders German copy for the tiles', async () => {

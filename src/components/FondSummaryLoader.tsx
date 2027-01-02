@@ -61,7 +61,8 @@ function FiatLine({
  * grant-payout line with the stored USD figure from the api. When the payment
  * list below hears of a change, the totals and the spot are read again with it;
  * a 404 of the totals then shows the not-found sentence too. The totals and the
- * list use the same spot ({@link useFondSpotRate}).
+ * list use the same spot ({@link useFondSpotRate}); **Show more** and
+ * **Try again** read it again too.
  *
  * A new component rather than `StatsDashboard`, which is the ink marketing
  * stats page with charts and a fiat picker, and rather than
@@ -153,6 +154,7 @@ export function FondSummaryLoader({ username }: { username: string }): ReactElem
         <Button
           type="button"
           onClick={() => {
+            refreshSpot();
             setAttempt((n) => n + 1);
           }}
         >
@@ -243,7 +245,12 @@ export function FondSummaryLoader({ username }: { username: string }): ReactElem
       <p className="text-center text-sm text-app-muted">
         {t('fond.payoutsPaid', { count: ready.payoutsPaid, usd: `${ready.payoutsPaidUsd} USD` })}
       </p>
-      <FondPaymentList username={ready.username} rateDay={rateDay} onRefresh={refreshSummary} />
+      <FondPaymentList
+        username={ready.username}
+        rateDay={rateDay}
+        onRefresh={refreshSummary}
+        onAsk={refreshSpot}
+      />
     </Card>
   );
 }

@@ -1,7 +1,6 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useFondSpotRate } from '@/hooks/useFondSpotRate';
-import { SPOT_REFRESH_MS } from '@/hooks/useSpotRate';
 import type { FxSpot } from '@/lib/api-types';
 
 vi.mock('@/lib/api', () => ({ fetchFxSpot: vi.fn() }));
@@ -45,16 +44,31 @@ describe('useFondSpotRate', () => {
     expect(result.current.rateDay?.chf).toBe('81000.00');
   });
 
-  it('does not let the price grow old on a page without events, and stops after unmount', async () => {
-    vi.useFakeTimers();
+  it('reads the price when the page comes to the front again, not when it is hidden or closed', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    const turn = (state: DocumentVisibilityState): void => {
+      visibility.mockReturnValue(state);
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    };
     const { result, unmount } = renderHook(() => useFondSpotRate());
     await answer(0, '80000.00');
-    await act(async () => vi.advanceTimersByTimeAsync(SPOT_REFRESH_MS));
+    turn('hidden');
+    expect(reads).toHaveLength(1);
+    turn('visible');
     await answer(1, '81000.00');
     expect(result.current.rateDay?.chf).toBe('81000.00');
     unmount();
-    await vi.advanceTimersByTimeAsync(2 * SPOT_REFRESH_MS);
+    turn('visible');
     expect(reads).toHaveLength(2);
+  });
+
+  it('reads the price by no timer', async () => {
+    vi.useFakeTimers();
+    renderHook(() => useFondSpotRate());
+    await answer(0, '80000.00');
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(reads).toHaveLength(1);
   });
 
   it('keeps the last price when a read fails or has no price', async () => {

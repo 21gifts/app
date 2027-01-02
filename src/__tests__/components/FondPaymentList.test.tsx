@@ -347,13 +347,16 @@ describe('FondPaymentList', () => {
     vi.mocked(fetchFondPayments)
       .mockRejectedValueOnce(new Error('503'))
       .mockResolvedValueOnce(PAYMENTS);
-    renderWithLocale(<FondPaymentList username="tondo-fond" />);
+    const onAsk = vi.fn();
+    renderWithLocale(<FondPaymentList username="tondo-fond" onAsk={onAsk} />);
     expect(
       await screen.findByText('Could not load the Fond payments. Please try again.'),
     ).toBeTruthy();
+    expect(onAsk).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Private')).toBeTruthy();
     expect(fetchFondPayments).toHaveBeenCalledTimes(2);
+    expect(onAsk).toHaveBeenCalledTimes(1);
   });
 
   it('treats a null first page as an error', async () => {
@@ -396,14 +399,17 @@ describe('FondPaymentList', () => {
       .mockResolvedValueOnce({ payments: [PAYMENTS.payments[0]!], next: 'cursor-2' })
       .mockRejectedValueOnce(new FondPaymentsError(503))
       .mockResolvedValueOnce({ payments: [PAYMENTS.payments[1]!], next: null });
-    renderWithLocale(<FondPaymentList username="tondo-fond" />);
+    const onAsk = vi.fn();
+    renderWithLocale(<FondPaymentList username="tondo-fond" onAsk={onAsk} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    expect(onAsk).toHaveBeenCalledTimes(1);
     expect(
       await screen.findByText('Could not load the Fond payments. Please try again.'),
     ).toBeTruthy();
     expect(screen.getByText('Private')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onAsk).toHaveBeenCalledTimes(2);
     expect(await screen.findByText('Alice')).toBeTruthy();
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
     expect(fetchFondPayments).toHaveBeenLastCalledWith('tondo-fond', 'cursor-2');

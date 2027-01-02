@@ -531,6 +531,27 @@ test('Function: useFondSpotRate — the price of the totals and the rows follows
   await expect(page.getByText('$420.00')).toBeVisible();
 });
 
+test('Function: useFondSpotRate — Show more and a return to the page read the price again', async ({
+  page,
+}) => {
+  let usd = '100000.00';
+  await page.route('**/fx/spot', async (route) => {
+    await route.fulfill({
+      json: { asOf: SUMMARY.balanceSyncedAt, source: 'e2e', rates: { USD: usd } },
+    });
+  });
+  await page.goto(`/fonds/${FOND_USERNAME}`);
+  const payments = page.getByRole('region', { name: 'Payments' });
+  await expect(page.getByText('$210.00')).toBeVisible();
+  await expect(payments.getByText('Checking for new payments…')).toHaveCount(0);
+  usd = '200000.00';
+  await payments.getByRole('button', { name: 'Show more' }).click();
+  await expect(page.getByText('$420.00')).toBeVisible();
+  usd = '300000.00';
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByText('$630.00')).toBeVisible();
+});
+
 test('Function: useFondPaymentEvents — a failed comparison says so and Check again repeats it', async ({
   page,
 }) => {
